@@ -114,7 +114,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | extension | a spec 1, JS-only add-on under `extensions/<id>/` | spec 1 plugin |
 | source plugin | supplies library tracks (Subsonic, stem server, Jellyfin, Plex) | source, connection |
 | pack | a visualizer from bootleg-vizualizer | visualizer pack |
-| medium | a paired card or drive, identified by the id in its `device.toml` | card, playback medium, device |
+| medium | a paired card or drive, identified by the id in its `device.toml`; **user-facing text says "device"** (owner, 2026-11-28) | card, playback medium, device |
 | player | the hardware a medium is used in | device |
 | self-test | the headless desktop run started with `BOOTLEG_SELFTEST` | desktop self-test |
 | stem server | bootleg-stemserver, a library source | bootleg stem server |
@@ -201,6 +201,7 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 | 2026-11-28 | Commit subjects plain or `scope: sentence`, body states cause and verification | owner statement | decided |
 | 2026-11-28 | US English for new text; existing spelling listed, not converted; shipped keys never change | owner statement | decided |
 | 2026-11-28 | Home remote address left out of this public file | publishing playbook, boundary pass | agent-decided, unreviewed |
+| 2026-11-28 | User-facing text calls the player and its storage a **device**, not a "card": many players have only internal storage ("referring the device as a device is probably best, since many will not have a card"). Code identifiers and file formats keep their names. | owner statement | decided |
 
 ## Lessons
 * Update `vendor/bootleg-vizualizer/` only by `git subtree pull` (upstream's `bin/sync-consumers.mjs --apply` does it): 0.10.0 went in as a plain copy, so the 0.10.1 pull conflicted on every file both sides had changed (resolved to upstream, 2026-11-28).

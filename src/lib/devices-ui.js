@@ -196,12 +196,12 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
 
   async function paint() {
     if (root.hidden) return;
-    if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Players, cards and drives'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
+    if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists();
     const paired = media.filter(m => m.paired), others = media.filter(m => !m.paired);
     const away = Object.values(known()).filter(k => !paired.some(m => m.id === k.id));
     root.replaceChildren(h('div', { class: 'settings devices' },
-      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Players, cards and drives'), h('button', { class: 'btn', onclick: refresh }, loading ? 'Looking…' : 'Refresh'),
+      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Devices'), h('button', { class: 'btn', onclick: refresh }, loading ? 'Looking…' : 'Refresh'),
         h('button', { class: 'btn', title: 'Pair a folder that isn’t listed (a player mounted somewhere else)', onclick: async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); } }, 'Use a folder…')),
       h('div', { class: 'muted small' }, 'bootleg only ever replaces or removes files it put on a device itself (it keeps a list in a hidden .bootleg folder there). Your own files are never touched.'),
       players.el,
@@ -210,7 +210,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, 'Pairing writes only a .bootleg folder on it.'), pairForm(m))),
       away.length ? h('h3', {}, 'Paired, not connected') : '',
       ...away.map(k => h('div', { class: 'srow' }, h('span', {}, h('b', {}, k.name), h('small', {}, `Last seen ${new Date(k.lastSeen).toLocaleString()}${k.player ? ` in ${k.player}` : ''} at ${k.volume}`)), h('button', { class: 'link', onclick: () => { forget(k.id); paint(); } }, 'forget'))),
-      !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No players, cards or drives found.'), h('br'), 'Connect a player, put in an SD card or plug in a USB drive, then press Refresh. (Phones over MTP and sync over Wi-Fi come later.)') : ''));
+      !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. (Phones over MTP and sync over Wi-Fi come later.)') : ''));
   }
 
   return {
