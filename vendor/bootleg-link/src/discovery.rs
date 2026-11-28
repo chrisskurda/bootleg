@@ -32,6 +32,15 @@ impl Drop for Announce {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found { pub name: String, pub id: String, pub addrs: Vec<IpAddr>, pub port: u16, pub caps: String, pub v: String }
 
+/// Answers come in pieces (name and port, then the address; repeats without it): a player's addresses accumulate and
+/// are never replaced by an empty set; the rest is the latest answer.
+pub fn merge(out: &mut Vec<Found>, f: Found) {
+    match out.iter_mut().find(|x| x.id == f.id) {
+        Some(old) => { let mut addrs = old.addrs.clone(); for a in &f.addrs { if !addrs.contains(a) { addrs.push(*a) } } *old = Found { addrs, ..f }; }
+        None => out.push(f),
+    }
+}
+
 /// Listen for players for `wait`, and return each one heard (by id).
 pub fn browse(wait: Duration) -> Result<Vec<Found>, String> {
     let daemon = ServiceDaemon::new().map_err(|e| format!("mdns: {e}"))?;
@@ -43,7 +52,7 @@ pub fn browse(wait: Duration) -> Result<Vec<Found>, String> {
                 let id = s.get_property_val_str("id").unwrap_or_default().to_string();
                 let name = mdns_sd::instance_name_unescaped(s.get_fullname()).trim_end_matches(&format!(".{SERVICE}")).to_string();
                 let f = Found { name, id: id.clone(), addrs: s.get_addresses_v4().into_iter().map(IpAddr::V4).collect(), port: s.get_port(), caps: s.get_property_val_str("caps").unwrap_or_default().into(), v: s.get_property_val_str("v").unwrap_or_default().into() };
-                out.retain(|x| x.id != id); out.push(f);
+                merge(&mut out, f);
             }
             Ok(_) => {}
             Err(_) => break,

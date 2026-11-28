@@ -112,3 +112,15 @@ fn announce_and_browse() {
     let me = me.unwrap(); assert_eq!((me.port, me.caps.as_str(), me.name.as_str(), me.v.as_str()), (48123, "remote", "Link test player", "1"));
     drop(a);
 }
+
+#[test]
+fn discovery_answers_in_pieces_keep_their_address() {
+    use discovery::{merge, Found};
+    let f = |addrs: Vec<IpAddr>| Found { name: "Tab".into(), id: "pod-1".into(), addrs, port: 8897, caps: "remote".into(), v: "1".into() };
+    let ip: IpAddr = "192.168.0.165".parse().unwrap();
+    let mut out = vec![];
+    merge(&mut out, f(vec![])); assert!(out[0].addrs.is_empty());
+    merge(&mut out, f(vec![ip])); assert_eq!(out[0].addrs, vec![ip]);
+    merge(&mut out, f(vec![])); assert_eq!(out[0].addrs, vec![ip], "a later answer without the address doesn't wipe it");
+    assert_eq!(out.len(), 1);
+}
