@@ -64,13 +64,15 @@ A new corner radius in a stylesheet must be written `calc(Npx * var(--r, 1))`; `
 | 2026-11-28 | Themes are colors only; everything else is a skin. Colors are `#rrggbb` only. Tints are derived by the front end. Media surfaces stay dark. | agent-decided, unreviewed |
 | 2026-11-28 | The six themes, their names, and their palettes. | agent-decided, unreviewed |
 | 2026-11-28 | Skins: "includes color schemes, can add to UI within limits, update graphics/wordmarks as long as bootleg branding retained"; first one "monochrome scanline ... original ipod inspired". | decided (owner's notes) |
-| 2026-11-28 | What "within limits" means in skin format 1: a skin contains its theme; four font families, three corner shapes, three wordmark treatments, three effects, one graphic slot given as path data; no CSS, script, font files, or images; unknown tokens fall back to defaults. | agent-decided, unreviewed |
-| 2026-11-28 | The Scanline skin: its name, its gray-green palette, and its choices. It recalls early one-color displays in general and uses no other maker's marks, names, artwork, or typefaces. | agent-decided, unreviewed |
+| 2026-11-28 | What "within limits" means in skin format 1: a skin contains its theme; four font families, three corner shapes, three wordmark treatments, three effects, one graphic slot given as path data; no CSS, script, font files, or images; unknown tokens fall back to defaults. | decided (agent's design; owner, 2026-11-28, after trying it: "skins too") |
+| 2026-11-28 | The Scanline skin: its name, its gray-green palette, and its choices. It recalls early one-color displays in general and uses no other maker's marks, names, artwork, or typefaces. | decided (agent's design; owner, 2026-11-28: "scanline looks good i like it") |
 
 ## Plan (owner's notes of 2026-11-28; nothing below is built)
 1. **More for skins to choose from.** Format 1 has one graphic slot and three effects. More slots (player-bar icons, the empty-library picture) and effects can be added without a new version.
 2. **A versioned skin template and a web-based skinning tool**, built on the same formats and validation cases, with a way to load a theme or skin from a file.
 3. **Every supported platform.** The mini player follows the desktop look today. bootleg-pod and the Car Thing app still carry hand-copied palettes; each needs readers of the formats that pass `theme_cases.json` and `skin_cases.json`, or constants generated from the files.
 4. **A tab for each paired device, and device profiles.** A profile is a data file per kind of player: hardware facts, supported features, and notes for that platform (the owner's example: on the R36S, a headphone amplifier is recommended). The Devices page gets a tab per paired device showing its profile. bootleg-pod's plan already names profiles as plain data files; the format's home is to be settled with it.
+
+**On hold (owner, 2026-11-28):** item 4, the device tab and device profiles. It is needed, and it is being worked on in another session; do not start it from here until the owner says so.
 
 **On hold:** a skin for proposed partner content (DankPods). It uses a real person's brand, so it waits for permission recorded in writing, with who gave it, when, and how to withdraw it.

@@ -170,6 +170,7 @@ Most serious first. All found 2026-11-28 by reading; nothing was run.
 None.
 
 ## On hold
+* **The per-device tab and device profiles** — owner, 2026-11-28: needed, but "being worked on in another session so wait on that". Do not start it in a themes or skins session. See `docs/THEMES.md`.
 * **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
 
 ## Handoff
