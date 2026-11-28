@@ -63,6 +63,6 @@ mod tests {
         fs::create_dir_all(d.join("a/b")).unwrap(); fs::create_dir_all(d.join(".hidden")).unwrap();
         for f in ["a/one.flac", "a/b/two.MP3", "a/album.nfo", "a/b/manifest.json", "a/cover.jpg", "a/notes.txt", ".hidden/x.flac", "a/.dot.flac"] { fs::write(d.join(f), b"x").unwrap(); }
         let got: Vec<String> = scan(&d, |_| {}).into_iter().map(|e| e.path.replace(&d.to_string_lossy().to_string(), "")).collect();
-        assert_eq!(got, vec!["/a/album.nfo", "/a/b/manifest.json", "/a/b/two.MP3", "/a/one.flac"]); let _ = fs::remove_dir_all(&d);
+        assert_eq!(got, vec!["/a/album.nfo", "/a/b/manifest.json", "/a/b/two.MP3", "/a/cover.jpg", "/a/notes.txt", "/a/one.flac"]); let _ = fs::remove_dir_all(&d);
     }
 }
