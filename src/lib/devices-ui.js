@@ -112,11 +112,15 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   function pairForm(m) {
     const name = h('input', { value: m.label, 'aria-label': 'Name' }), mode = h('select', { 'aria-label': 'Mode' }, ...Object.entries(MODES).map(([k, x]) => h('option', { value: k }, x.label)));
     const folder = h('input', { value: 'Music/bootleg', 'aria-label': 'Folder on the device', title: 'bootleg’s music goes in this folder on the device' });
+    // storage on a device over Wi-Fi (link:…): the device asks the person holding it, and nothing is written without a yes there
+    const wifi = m.volume.startsWith('link:'), hint = h('span', { class: 'muted small' });
     return h('div', { class: 'lib-head' }, name, mode, folder,
-      h('button', { class: 'btn primary', onclick: async () => {
+      h('button', { class: 'btn primary', onclick: async ev => {
+        const b = ev.currentTarget; b.disabled = true;
+        if (wifi) { b.textContent = 'Waiting for the device…'; hint.textContent = ' Confirm on the device: press A or tap Set up (within a minute).'; }
         try { const n = await invoke('device_pair', { volume: m.volume, name: name.value || m.label, mode: mode.value, root: folder.value, kind: null }); remember(n); toast(`Paired ${n.name}`); refresh(); }
-        catch (e) { toast(String(e.message || e), true); }
-      } }, 'Pair'));
+        catch (e) { toast(String(e.message || e), true); b.disabled = false; b.textContent = 'Pair'; hint.textContent = ''; }
+      } }, 'Pair'), hint);
   }
 
   function planBox(m) {
@@ -208,7 +212,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       players.el,
       ...paired.map(m => pairedCard(m, playlists)),
       others.length ? h('h3', {}, 'Not paired') : '',
-      ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, 'Pairing writes only a .bootleg folder on it.'), pairForm(m))),
+      ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, m.volume.startsWith('link:') ? 'Over Wi-Fi: the device asks before anything is written. Pairing writes only a .bootleg folder on it.' : 'Pairing writes only a .bootleg folder on it.'), pairForm(m))),
       away.length ? h('h3', {}, 'Paired, not connected') : '',
       ...away.map(k => h('div', { class: 'srow' }, h('span', {}, h('b', {}, k.name), h('small', {}, `Last seen ${new Date(k.lastSeen).toLocaleString()}${k.player ? ` in ${k.player}` : ''} at ${k.volume}`)), h('button', { class: 'link', onclick: () => { forget(k.id); paint(); } }, 'forget'))),
       !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. (Phones over MTP and sync over Wi-Fi come later.)') : ''));

@@ -98,8 +98,12 @@ pub async fn devices_list(known: Vec<String>) -> Vec<Medium> {
 }
 
 #[tauri::command]
-pub fn device_pair(volume: String, name: String, mode: String, root: String, kind: Option<String>) -> Result<Medium, String> {
-    if crate::link_sync::split(&volume).is_some() { return Err("pairing or unpairing storage over Wi-Fi isn't available yet: do it with the device's storage connected to this computer".into()) }
+pub async fn device_pair(app: tauri::AppHandle, volume: String, name: String, mode: String, root: String, kind: Option<String>) -> Result<Medium, String> {
+    // storage on a paired device over Wi-Fi: the device asks the person holding it, and sets itself up (SAFE-BOOTLEG-015)
+    if let Some((id, path)) = crate::link_sync::split(&volume) { mode.parse::<Mode>()?; return crate::link_sync::pair(app, id, path, name, mode, root).await }
+    pair_local(volume, name, mode, root, kind)
+}
+pub(crate) fn pair_local(volume: String, name: String, mode: String, root: String, kind: Option<String>) -> Result<Medium, String> {
     let v = PathBuf::from(&volume);
     let mode: Mode = mode.parse()?;
     Device::init(&v, &name, kind.as_deref().unwrap_or("generic"), mode, &root).map_err(|e| e.to_string())?;
@@ -109,7 +113,7 @@ pub fn device_pair(volume: String, name: String, mode: String, root: String, kin
 /// Remove the pairing (`.bootleg/`). The music bootleg put there stays, as ordinary files.
 #[tauri::command]
 pub fn device_unpair(volume: String) -> Result<(), String> {
-    if crate::link_sync::split(&volume).is_some() { return Err("pairing or unpairing storage over Wi-Fi isn't available yet: do it with the device's storage connected to this computer".into()) }
+    if crate::link_sync::split(&volume).is_some() { return Err("unpairing storage over Wi-Fi isn't available: do it on the device, or with its storage connected to this computer".into()) }
     let v = PathBuf::from(&volume);
     if !Device::is_paired(&v) {
         return Err("not paired".into());
@@ -397,7 +401,7 @@ mod tests {
         std::fs::create_dir_all(&vol).unwrap();
         std::fs::create_dir_all(&lib).unwrap();
         std::fs::write(lib.join("x.mp3"), b"mp3!").unwrap();
-        let m = device_pair(vol.display().to_string(), "Card".into(), "mirror".into(), "Music/bootleg".into(), None).unwrap();
+        let m = pair_local(vol.display().to_string(), "Card".into(), "mirror".into(), "Music/bootleg".into(), None).unwrap();
         assert!(m.paired && m.mode == "mirror");
         let mut patch = serde_json::Map::new();
         patch.insert("select".into(), serde_json::json!({ "min_rating": 4, "starred": true }));

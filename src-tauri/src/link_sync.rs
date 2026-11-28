@@ -42,9 +42,10 @@ impl<'a> Session<'a> {
     }
     fn send(&self, v: &Value) -> Result<(), String> { self.app.state::<Links>().sessions.lock().unwrap().get_mut(&self.handle).ok_or("the device disconnected")?.send(&v.to_string()).map_err(|e| e.to_string()) }
     fn send_bin(&self, b: &[u8]) -> Result<(), String> { self.app.state::<Links>().sessions.lock().unwrap().get_mut(&self.handle).ok_or("the device disconnected")?.send_bytes(b).map_err(|e| e.to_string()) }
-    fn wait(&self, want: &str, mut on_other: impl FnMut(&Value)) -> Result<Value, String> {
+    fn wait(&self, want: &str, on_other: impl FnMut(&Value)) -> Result<Value, String> { self.wait_for(want, REPLY_WAIT, on_other) }
+    fn wait_for(&self, want: &str, limit: Duration, mut on_other: impl FnMut(&Value)) -> Result<Value, String> {
         loop {
-            let v = self.rx.recv_timeout(REPLY_WAIT).map_err(|_| "the device stopped answering".to_string())?;
+            let v = self.rx.recv_timeout(limit).map_err(|_| "the device stopped answering".to_string())?;
             match v["type"].as_str().unwrap_or("") { t if t == want => return Ok(v), "sync.error" => return Err(v["error"].as_str().unwrap_or("error on the device").to_string()), _ => on_other(&v) }
         }
     }
@@ -86,6 +87,21 @@ pub fn settings(app: &AppHandle, id: &str, path: &str, patch: serde_json::Map<St
     Session::open(app, id)?.ask(json!({ "type": "sync.config", "volume": path, "text": c.to_toml()? }), "sync.config")?;
     let name = crate::link::link_devices(app.clone()).into_iter().find(|d| d.id() == id).map(|d| d.name().to_string()).unwrap_or_default();
     state(app, id)?.iter().find(|s| s["volume"] == path).map(|s| medium_of(id, &name, s)).ok_or("that storage is gone from the device".into())
+}
+
+/// Set up storage on a paired device for sync (link protocol §6a, 6). The device asks the person holding it first and
+/// writes nothing without a yes (bootleg-pod SAFE-POD-013); this waits for that answer.
+pub async fn pair(app: AppHandle, id: String, path: String, name: String, mode: String, root: String) -> Result<Medium, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = Session::open(&app, &id)?;
+        s.send(&json!({ "type": "sync.pair", "volume": path, "name": name, "mode": mode, "root": root }))?;
+        // the device's question stays up for a minute (bootleg_link::PAIR_WAIT); allow for that and the setup itself
+        let r = s.wait_for("sync.pair", bootleg_link::PAIR_WAIT + Duration::from_secs(20), |_| {})?;
+        if r["ok"] != true { return Err(r["error"].as_str().unwrap_or("not set up").to_string()) }
+        drop(s);
+        let dev_name = crate::link::link_devices(app.clone()).into_iter().find(|d| d.id() == id).map(|d| d.name().to_string()).unwrap_or_default();
+        state(&app, &id)?.iter().find(|x| x["volume"] == path).map(|x| medium_of(&id, &dev_name, x)).ok_or("that storage is gone from the device".into())
+    }).await.map_err(|e| e.to_string())?
 }
 
 pub async fn plan(app: AppHandle, id: String, path: String, items: Vec<ItemIn>, playlists: Vec<PlaylistIn>) -> Result<PlanOut, String> {
