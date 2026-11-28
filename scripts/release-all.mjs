@@ -79,7 +79,8 @@ async function ask(question) {
 
 // ---- the visualizer copies in every consumer --------------------------------------------------------------------
 function readVendorReport(vizualizer, extraArgs = []) {
-  const r = capture('node', ['bin/sync-consumers.mjs', '--json', ...extraArgs], vizualizer);
+  // this checkout is the bootleg being built, wherever it is (a worktree is not beside the visualizer checkout)
+  const r = capture('node', ['bin/sync-consumers.mjs', '--json', '--path', `bootleg=${root}`, ...extraArgs], vizualizer);
   if (r.status > 1 || !r.out) return null;
   const report = JSON.parse(r.out);
   return report.schema === 1 ? report : null;
