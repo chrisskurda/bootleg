@@ -50,26 +50,34 @@ export function initDJ({ player, h, fmt, settings, onSettings = () => {} }) {
     els = { a, b, X, badge, fade, match };
   }
 
+  // Runs every frame while DJ mode is on, so each part is redrawn only when what it shows has changed: the waveform when
+  // the playhead reaches the next pixel (a few times a second, not 60), the texts when their words change.
+  const setText = (el, t) => { if (el._t !== t) el.textContent = el._t = t; };
   function paintDeck(E) {
     const deck = E.deck, cv = E.cv, w = Math.round((cv.clientWidth || 300) * devicePixelRatio), H = Math.round(64 * devicePixelRatio);
-    if (cv.width !== w || cv.height !== H) { cv.width = w; cv.height = H; }
-    const c = cv.getContext('2d'), W = cv.width, css = n => getComputedStyle(root).getPropertyValue(n); c.clearRect(0, 0, W, H);
-    const peaks = deck.wavePeaks(), dur = deck.dur();
-    if (peaks) {
-      const px = deck.pos() / dur * W, bar = deck.bpm() ? 240 / deck.bpm() / dur * W : 0, played = css('--accent'), wave = css('--faint');
-      for (let x = 0; x < W; x++) { const v = peaks[Math.floor(x / W * peaks.length)]; c.fillStyle = x < px ? played : wave; c.fillRect(x, H / 2 - v * H * 0.45, 1, Math.max(1, v * H * 0.9)); }
-      if (bar * 4 > 6) { c.fillStyle = css('--line'); for (let x = 0; x < W; x += bar * 4) c.fillRect(Math.round(x), 0, 1, H); }   // a line every 4 bars
-      c.fillStyle = css('--ink'); c.fillRect(px, 0, Math.max(1, devicePixelRatio), H);
-    } else { c.fillStyle = css('--muted'); c.font = `${12 * devicePixelRatio}px sans-serif`; c.fillText(deck.loading ? 'loading…' : 'empty: use A / B in the queue, or play a track', 8, H / 2 + 4); }
-    const it = deck.item; E.title.textContent = it ? `${it.title}${it.artist ? ' — ' + it.artist : ''}` : '';
-    E.play.textContent = deck.playing ? '❚❚' : '▶';
+    const peaks = deck.wavePeaks(), dur = deck.dur(), px = peaks ? deck.pos() / dur * w : 0, bar = peaks && deck.bpm() ? 240 / deck.bpm() / dur * w : 0;
+    const sig = peaks ? `${w}|${H}|${Math.floor(px)}|${bar.toFixed(2)}|${peaks.length}` : `${w}|${H}|${deck.loading ? 'loading' : 'empty'}`;
+    if (E._peaks !== peaks || E._sig !== sig) {
+      E._peaks = peaks; E._sig = sig; if (cv.width !== w || cv.height !== H) { cv.width = w; cv.height = H; }
+      const c = cv.getContext('2d'), W = cv.width, st = getComputedStyle(root), css = n => st.getPropertyValue(n); c.clearRect(0, 0, W, H);
+      if (peaks) {
+        const col = x => { const v = peaks[Math.floor(x / W * peaks.length)]; c.fillRect(x, H / 2 - v * H * 0.45, 1, Math.max(1, v * H * 0.9)); };
+        const split = Math.max(0, Math.min(W, Math.ceil(px)));      // columns left of the playhead are "played"
+        c.fillStyle = css('--accent'); for (let x = 0; x < split; x++) col(x); c.fillStyle = css('--faint'); for (let x = split; x < W; x++) col(x);
+        if (bar * 4 > 6) { c.fillStyle = css('--line'); for (let x = 0; x < W; x += bar * 4) c.fillRect(Math.round(x), 0, 1, H); }   // a line every 4 bars
+        c.fillStyle = css('--ink'); c.fillRect(px, 0, Math.max(1, devicePixelRatio), H);
+      } else { c.fillStyle = css('--muted'); c.font = `${12 * devicePixelRatio}px sans-serif`; c.fillText(deck.loading ? 'loading…' : 'empty: use A / B in the queue, or play a track', 8, H / 2 + 4); }
+    }
+    const it = deck.item; setText(E.title, it ? `${it.title}${it.artist ? ' — ' + it.artist : ''}` : '');
+    setText(E.play, deck.playing ? '❚❚' : '▶');
     const bars = it && deck.bpm() ? deck.pos() * deck.bpm() / 240 : 0;
-    E.info.replaceChildren(h('span', {}, it ? `${fmt(deck.pos())} / ${fmt(dur)}` : ''), h('span', {}, it && deck.bpm() ? `bar ${Math.floor(bars) + 1}.${Math.floor((bars % 1) * 4) + 1}` : ''));
+    if (!E.info1) { E.info.replaceChildren(E.info1 = h('span'), E.info2 = h('span')); E.key.replaceChildren(E.key1 = h('span'), E.key2 = h('span')); }
+    setText(E.info1, it ? `${fmt(deck.pos())} / ${fmt(dur)}` : ''); setText(E.info2, it && deck.bpm() ? `bar ${Math.floor(bars) + 1}.${Math.floor((bars % 1) * 4) + 1}` : '');
     const semi = Math.round(12 * Math.log2(deck.rate));
-    E.key.replaceChildren(h('span', {}, it ? `${deck.bpm() ? deck.eff().toFixed(1) + ' BPM' : 'BPM ?'} (${deck.rate >= 1 ? '+' : ''}${((deck.rate - 1) * 100).toFixed(1)} %)` : ''),
-      h('span', {}, it && it.key ? (semi ? `${keyName(it.key)} → ${keyName(it.key, semi)}` : keyName(it.key) || it.key) : ''));
-    if (document.activeElement !== E.tempo) E.tempo.value = deck.rate;
-    for (const b of ['lo', 'mid', 'hi']) { if (document.activeElement !== E['eq_' + b]) E['eq_' + b].value = deck.eq[b]; E['kill_' + b].classList.toggle('on', !!deck.kill[b]); }
+    setText(E.key1, it ? `${deck.bpm() ? deck.eff().toFixed(1) + ' BPM' : 'BPM ?'} (${deck.rate >= 1 ? '+' : ''}${((deck.rate - 1) * 100).toFixed(1)} %)` : '');
+    setText(E.key2, it && it.key ? (semi ? `${keyName(it.key)} → ${keyName(it.key, semi)}` : keyName(it.key) || it.key) : '');
+    if (document.activeElement !== E.tempo && +E.tempo.value !== deck.rate) E.tempo.value = deck.rate;
+    for (const b of ['lo', 'mid', 'hi']) { const sl = E['eq_' + b]; if (document.activeElement !== sl && +sl.value !== deck.eq[b]) sl.value = deck.eq[b]; E['kill_' + b].classList.toggle('on', !!deck.kill[b]); }
     E.root.classList.toggle('live', deck === player.djMain());
   }
 

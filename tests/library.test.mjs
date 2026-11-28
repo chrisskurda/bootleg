@@ -48,4 +48,9 @@ t('re-reading the tags (a rescan) and .nfo passes keep the edit; a field the sou
 l.setEdit('file:/E/a.flac#1000', { album: 'Album' }); t('dropping one field\'s edit reverts just that field', ea.title === 'Teh Song' && ea.album === 'Album');
 l.setEdit('file:/E/a.flac#1000', null); t('removing all edits restores the source tags', ea.title === 'Teh Song' && ea.album === 'Albm' && !ea.orig && !ea.edited);
 l.setEdit('file:/E/z.flac#1000', { title: 'x' }); t('an edit for a track that is not in the library is kept for later and harms nothing', l.edits.has('file:/E/z.flac#1000'));
+// tags are read in the order the files were found, except for what is asked for first (the rows on screen, the playing track)
+{ const order = [], lp = new Library(); lp.concurrency = 1; lp._tagsOf = async src => { order.push(src.name); await new Promise(r => setTimeout(r, 1)); return { title: src.name }; };
+  lp.add(Array.from({ length: 30 }, (_, i) => src(`/Q/a/${String(i).padStart(2, '0')}.flac`)), 'music'); const want = [lp.tracks[25], lp.tracks[27]], moved = lp.prioritize([null, ...want, lp.tracks[0]]);
+  await new Promise(r => { const w = () => (lp.tracks.every(x => x.tagged) ? r() : setTimeout(w, 5)); w(); });
+  t('prioritize(): what is on screen is read before the rest of the queue', moved === 2 && order[0] === '00.flac' && order[1] === '25.flac' && order[2] === '27.flac' && order[3] === '01.flac' && order.length === 30, order.slice(0, 5).join(' ')); }
 setTimeout(() => { console.log(bad ? `\n${bad} FAILED` : '\nall library tests pass'); process.exit(bad ? 1 : 0); }, 50);

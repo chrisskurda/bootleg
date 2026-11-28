@@ -1,7 +1,8 @@
 // The library: plain tracks and stem renders, found in the sources you add. Tags are read in the background,
 // remembered in a persistent cache (validated by size + mtime), and .nfo files in the folders add/fill metadata.
 import { readTags } from './tags.js';
-import { AUDIO_RE, NFO_RE, PKG_RE } from './source.js';
+import { AUDIO_RE, NFO_RE, PKG_RE, SIDE_RE, IMG_RE } from './source.js';
+import { parseSetName, parseTrackName, parseInfo, parseChecksums, checksumKind, readSidecar, matchSetlist, groupShows, describe, isBareTrackName, findDate, SIDECAR } from './performances.js';
 import { openPackage } from './stempkg.js';
 import { NullCache } from './cache.js';
 import { parseNfo } from './nfo.js';
@@ -40,7 +41,8 @@ export class Library extends EventTarget {
   constructor() {
     super(); this.tracks = []; this.renders = []; this.videos = []; this._n = 0; this._seen = new Set(); this._byPath = new Map(); this._q = []; this._busy = 0; this.total = 0; this.done = 0; this._pending = false;
     this._covers = new Map(); this._coverP = new Map(); this.cache = new NullCache(); this.fileCache = new Map(); this._dirty = []; this._flushT = 0;
-    this.stats = { read: 0, cached: 0 }; this.concurrency = 6; this.useNfo = true; this.nfoFill = true; this.nfos = new Map(); this._nfoT = 0; this.scope = 'all'; this.ver = 0; this._memo = {}; this.nativeReader = null; this.includeRenders = true; this.edits = new Map(); this.editKey = () => null;
+    this.stats = { read: 0, cached: 0 }; this.concurrency = 6; this.useNfo = true; this.nfoFill = true; this.nfos = new Map(); this._nfoT = 0; this.scope = 'all'; this.ver = 0; this._memo = {}; this.nativeReader = null; this.tagPool = null; this.includeRenders = true; this.edits = new Map(); this.editKey = () => null;
+    this.side = new Map(); this.filesets = new Map(); this.usePerf = true; this.perfFill = true; this._perfT = 0;      // performances: per-folder side files (info .txt, checksums, bootleg.json, images) and the filesets found
   }
   _changed() { this.ver++; if (this._pending) return; this._pending = true; requestAnimationFrame(() => { this._pending = false; this.dispatchEvent(new Event('change')); }); }
   async attachCache(cache) { this.cache = cache; this.fileCache = await cache.loadFiles(); for (const [k, b] of await cache.loadCovers()) this._covers.set(k, URL.createObjectURL(b)); }
@@ -67,14 +69,16 @@ export class Library extends EventTarget {
     const { renderDirs, renderFiles } = this._findRenders(fresh, libId);
     for (const s of fresh) {
       if (NFO_RE.test(s.name)) { const n = { kind: 'nfo', src: s, dir: dirOf(s.path), parsed: null }; this._byPath.set(s.path, n); this._enqueue(() => this._loadNfo(n)); continue; }
+      if (!s.meta && (SIDE_RE.test(s.name) || IMG_RE.test(s.name))) { this._addSide(s); continue; }      // performances' side files (and covers)
       if (s.meta?.video || (!s.meta && VIDEO_RE.test(s.name))) { const v = { id: 'v' + (++this._n), kind: 'video', src: s, libs: new Set([libId]) }; this._applyVideo(v, s); this.videos.push(v); this._byPath.set(s.path, v); continue; }
       if (!(s.meta || AUDIO_RE.test(s.name)) || renderFiles.has(s.path) || renderDirs.some(d => s.path.startsWith(d + '/'))) continue;     // plain tracks: audio that is not part of a stem set
       const t = { id: 't' + (++this._n), kind: 'track', src: s, title: titleFromFile(s), artist: '', album: '', year: '', track: 0, disc: 0, genre: '', bpm: undefined, key: '', duration: undefined, coverUrl: null, tagged: false, nfo: null, libs: new Set([libId]) };
       this.tracks.push(t); this._byPath.set(s.path, t);
       const rec = this.fileCache.get(s.path);
       if (s.meta) this._applyRemote(t, s);
-      else if (rec && rec.kind === 'track' && same(rec, s)) { this._applyTags(t, rec.data); this.stats.cached++; } else this._enqueue(() => this._loadTags(t));
+      else if (rec && rec.kind === 'track' && same(rec, s)) { this._applyTags(t, rec.data); this.stats.cached++; } else this._enqueue(() => this._loadTags(t), t);
     }
+    if (fresh.length) this._perfSoon();
     this._changed(); return { tracks: this.tracks.length, renders: this.renders.length };
   }
   // Finds stem sets among newly-seen files and creates one library item for each:
@@ -116,7 +120,12 @@ export class Library extends EventTarget {
     }
     return { tracks: this.tracks.length, renders: this.renders.length };
   }
-  _enqueue(job) { if (!this._q.length && !this._busy) { this.total = 0; this.done = 0; } this.total++; this._q.push(job); this._pump(); }
+  _enqueue(job, forItem = null) { if (!this._q.length && !this._busy) { this.total = 0; this.done = 0; } this.total++; job.for = forItem; this._q.push(job); this._pump(); }
+  // Tags still waiting to be read: these items (what is on screen, what is playing) go first.
+  prioritize(items) {
+    if (!this._q.length) return 0; const want = new Set(); for (const t of items) if (t && t.kind === 'track' && !t.tagged) want.add(t); if (!want.size) return 0;
+    const first = [], rest = []; for (const j of this._q) (want.has(j.for) ? first : rest).push(j); if (first.length) this._q = first.concat(rest); return first.length;
+  }
   _pump() {
     const limit = this.nativeReader ? Math.max(this.concurrency, 192) : this.concurrency;      // native reading batches many files per call
     while (this._busy < limit && this._q.length) { const j = this._q.shift(); this._busy++; j().catch(() => {}).finally(() => { this._busy--; this.done++; if (!this._busy && !this._q.length) this.flush(); this._changed(); this._pump(); }); }
@@ -134,7 +143,8 @@ export class Library extends EventTarget {
   }
   async _tagsOf(src) {
     let g = null; if (this.nativeReader && src.kind === 'tauri') g = await this.nativeReader(src.path);
-    return g || await readTags(src.reader());                                    // web, or a format the native reader can't handle
+    if (!g && src.blob && this.tagPool && !this.tagPool.broken) { try { return await this.tagPool.read(src.blob); } catch { /* read it here instead */ } }      // web: in a worker
+    return g || await readTags(src.reader());                                    // a format the native reader can't handle, or no workers
   }
   async _loadTags(t) {
     const g = await this._tagsOf(t.src);
@@ -173,7 +183,7 @@ export class Library extends EventTarget {
     const list = this.nfos.get(n.dir) || []; this.nfos.set(n.dir, [...list.filter(x => x !== n), n]); this._nfoSoon();
   }
   _nfoSoon() { if (this._nfoT) return; this._nfoT = setTimeout(() => { this._nfoT = 0; this.tracks.forEach(t => this._nfoFor(t)); this._changed(); }, 50); }
-  _nfoFor(t) { if (t._src) { Object.assign(t, t._src); t._nfoFilled = null; } this._nfoFill(t); this._applyEdits(t); }
+  _nfoFor(t) { if (t._src) { Object.assign(t, t._src); t._nfoFilled = null; t._perfFilled = null; } this._nfoFill(t); this._perfFillTrack(t); this._applyEdits(t); }
   // t.orig: what the source (+ .nfo) says, kept only for edited tracks — the editor shows it, and a future tag writer diffs against it
   _applyEdits(t) { const e = t.kind === 'track' && this.edits.get(this.editKey(t)); if (!e) { t.orig = null; t.edited = null; return; } t.orig = pickFields(t); Object.assign(t, e); t.edited = new Set(Object.keys(e)); t._hay = null; }
   // edits: Map(notes key → { field: value }). setEdit(key, null) removes a track's edits.
@@ -196,9 +206,68 @@ export class Library extends EventTarget {
   }
   setNfoOptions({ useNfo, nfoFill }) { this.useNfo = useNfo; this.nfoFill = nfoFill; this._nfoSoon(); }
 
+  // ---- performances (performances.js, docs/PERFORMANCES.md): etree filesets → shows
+  // A folder is a fileset when it has bootleg.json, an etree / dated name, etree-named tracks, or a dated info .txt, plus audio.
+  _addSide(s) {
+    const dir = dirOf(s.path), e = { kind: 'side', src: s, dir }, m = this.side.get(dir) || this.side.set(dir, { txt: [], sums: [], json: null, images: [] }).get(dir);
+    if (s.name === SIDECAR) m.json = e; else if (IMG_RE.test(s.name)) m.images.push(e); else if (checksumKind(s.name)) m.sums.push(e); else m.txt.push(e);
+    this._byPath.set(s.path, e);
+  }
+  _dropSide(e) { const m = this.side.get(e.dir); if (!m) return; if (m.json === e) m.json = null; for (const k of ['txt', 'sums', 'images']) m[k] = m[k].filter(x => x !== e); const fs = this.filesets.get(e.dir); if (fs) fs.loaded = false; }
+  _perfSoon() { if (this._perfT) return; this._perfT = setTimeout(() => { this._perfT = 0; this._findFilesets(); }, 60); }
+  // the folder a track belongs to as a fileset: its own, or the one above (sets split into disc folders: …/d1/, …/CD2/)
+  _fsDirOf(path) { const d = dirOf(path); if (this.filesets.has(d)) return d; const up = dirOf(d); return /^(d(isc)?|cd|set)\s*\d+$/i.test(d.split('/').pop()) && this.filesets.has(up) ? up : null; }
+  _findFilesets() {
+    const audio = new Map();
+    for (const t of this.tracks) if (!t.remote) { let d = dirOf(t.src.path); if (/^(d(isc)?|cd|set)\s*\d+$/i.test(d.split('/').pop())) d = dirOf(d); (audio.get(d) || audio.set(d, []).get(d)).push(t); }
+    const keep = new Set(), picDirs = [...this.side].filter(([d, m]) => m.images.length && /\/(photos?|pictures|images|artwork|scans)$/i.test(d));      // found once, not per fileset
+    for (const [dir, ts] of audio) {
+      const side = this.side.get(dir), name = dir.split('/').pop(), set = parseSetName(name);
+      const txt = (side?.txt || []).filter(e => !checksumKind(e.src.name) && !/ffp/i.test(e.src.name));
+      const datedTxt = txt.find(e => findDate(e.src.name) || /^[a-z]+\d{2,4}-\d{2}-\d{2}/i.test(e.src.name) || /info|setlist|notes/i.test(e.src.name));
+      const etreeNames = ts.filter(t => parseTrackName(t.src.name)?.etree).length >= Math.max(1, ts.length / 2);
+      if (!(side?.json || set || etreeNames || datedTxt)) continue;
+      keep.add(dir);
+      let fs = this.filesets.get(dir); if (!fs) { fs = { dir, name, set, info: null, side: null, sums: {}, sumKind: '', loaded: false, tracks: [], images: [], match: new Map() }; this.filesets.set(dir, fs); }
+      fs.set = set; fs.tracks = ts; fs.images = [...(side?.images || []), ...picDirs.filter(([d]) => d.startsWith(dir + '/')).flatMap(([, m]) => m.images)].map(e => e.src);
+      fs.infoSrc = (txt.find(e => e.src.name.replace(/\.txt$/i, '') === name.split('.')[0]) || datedTxt || (txt.length === 1 ? txt[0] : null))?.src || null;
+      fs.sumSrcs = [...(side?.sums || []), ...txt.filter(e => /ffp/i.test(e.src.name))].map(e => e.src); fs.jsonSrc = side?.json?.src || null;
+      if (!fs.loaded) { fs.loaded = true; this._enqueue(() => this._loadFileset(fs)); } else this._matchFileset(fs);
+    }
+    for (const d of [...this.filesets.keys()]) if (!keep.has(d)) this.filesets.delete(d);
+    for (const v of this.videos) if (!v.remote) { const d = dirOf(v.src.path); v.perf = this.filesets.has(d) ? d : this.filesets.has(dirOf(d)) ? dirOf(d) : null; }
+    this._nfoSoon();
+  }
+  async _loadFileset(fs) {
+    const read = async (src, kind, parse) => { const rec = this.fileCache.get(src.path); if (rec && rec.kind === kind && same(rec, src)) return rec.data; const data = parse(await src.text()); this._remember({ path: src.path, size: src.size, mtime: src.mtime || 0, kind, data }); return data; };
+    try { fs.info = fs.infoSrc ? await read(fs.infoSrc, 'perf-info', parseInfo) : null; } catch { fs.info = null; }
+    try { fs.side = fs.jsonSrc ? await read(fs.jsonSrc, 'perf-side', t => readSidecar(t)) : null; } catch { fs.side = null; }
+    fs.sums = {}; fs.sumKind = '';
+    for (const src of fs.sumSrcs || []) { try { const c = await read(src, 'perf-sums', t => parseChecksums(t, checksumKind(src.name) || (/ffp/i.test(src.name) ? 'ffp' : ''))); Object.assign(fs.sums, c.sums); fs.sumKind ||= c.kind; } catch { /* unreadable checksum file */ } }
+    if (fs.info && Object.keys(fs.info.checksums?.ffp || {}).length && !Object.keys(fs.sums).length) { fs.sums = { ...fs.info.checksums.ffp }; fs.sumKind = 'ffp'; }
+    this._matchFileset(fs); this._nfoSoon();
+  }
+  _matchFileset(fs) { const setlist = fs.side?.setlist?.length ? fs.side.setlist : fs.info?.setlist || []; const m = matchSetlist(setlist, fs.tracks.map(t => t.src)); fs.match = new Map([...m].map(([src, e]) => [src.path, e])); fs.setlist = setlist; }
+  // tags win; the fileset only fills what is missing (a bare "ph2000-04-20d1t01" file name counts as missing)
+  _perfFillTrack(t) {
+    if (t.kind !== 'track' || !this.usePerf || !this.filesets.size || t.remote) { t.perf = null; return; }
+    const dir = this._fsDirOf(t.src.path), fs = dir && this.filesets.get(dir); if (!fs) { t.perf = null; return; }
+    const entry = fs.match.get(t.src.path) || null, d = describe(fs), n = parseTrackName(t.src.name); t.perf = { dir, entry };
+    if (!this.perfFill) return;
+    const fill = (k, v) => { if (v === '' || v == null || v === 0) return; t[k] = v; (t._perfFilled ||= new Set()).add(k); };
+    const base = t.src.name.replace(/\.[^.]+$/, '');
+    if (entry && (!t.title || isBareTrackName(t.title) || t.title === base)) fill('title', entry.title);
+    if (!t.artist) fill('artist', d.artist); if (!t.album && d.date) fill('album', `${d.date} - ${d.venue || 'unknown venue'}`); if (!t.year && d.date) fill('year', d.date.slice(0, 4));
+    if (!t.track && (entry?.track || n?.track)) fill('track', entry?.track || n.track); if (!t.disc && (entry?.disc || n?.disc)) fill('disc', entry?.disc || n.disc);
+  }
+  setPerfOptions({ usePerf = true, perfFill = true } = {}) { this.usePerf = usePerf; this.perfFill = perfFill; this._nfoSoon(); }
+  // shows: filesets grouped by artist + date (sources of one show together), newest first; only those with tracks in scope
+  get shows() { return this._memoed('shows', () => groupShows([...this.filesets.values()].filter(fs => fs.tracks.some(t => this.scope === 'all' || t.libs.has(this.scope))))); }
+  filesetOf(dir) { return this.filesets.get(dir) || null; }
+
   // ---- keeping up with the disk
   _update(old, s) {
-    old.src = s; if (old.kind === 'video') { this._applyVideo(old, s); return; } if (old.kind === 'track' && s.meta) this._applyRemote(old, s); else if (old.kind === 'track') { old.tagged = false; this._enqueue(() => this._loadTags(old)); } else if (old.kind === 'nfo') this._enqueue(() => this._loadNfo(old)); else if (old.kind === 'render') { old.src = s; this._enqueue(() => this._loadRender(old)); }
+    old.src = s; if (old.kind === 'video') { this._applyVideo(old, s); return; } if (old.kind === 'track' && s.meta) this._applyRemote(old, s); else if (old.kind === 'track') { old.tagged = false; this._enqueue(() => this._loadTags(old), old); } else if (old.kind === 'nfo') this._enqueue(() => this._loadNfo(old)); else if (old.kind === 'side') { const fs = this.filesets.get(old.dir) || this.filesets.get(dirOf(old.dir)); if (fs) { fs.loaded = false; this._perfSoon(); } } else if (old.kind === 'render') { old.src = s; this._enqueue(() => this._loadRender(old)); }
   }
   // Drop everything under `root` that a fresh scan no longer finds (deleted/moved files). Returns how many entries went away.
   removeMissing(root, present, libId = 'music') {
@@ -206,7 +275,8 @@ export class Library extends EventTarget {
     for (const [p, e] of this._byPath) if (under(p) && !present.has(p)) { if (e.libs && (e.libs.delete(libId), e.libs.size)) continue; gone.push([p, e]); }
     if (!gone.length) return 0; const dead = new Set(gone.map(x => x[1]));
     this.tracks = this.tracks.filter(t => !dead.has(t)); this.renders = this.renders.filter(r => !dead.has(r)); this.videos = this.videos.filter(v => !dead.has(v));
-    for (const [p, e] of gone) { this._byPath.delete(p); this._seen.delete(p); this.fileCache.delete(p); if (e.kind === 'nfo') { this.nfos.set(e.dir, (this.nfos.get(e.dir) || []).filter(x => x !== e)); } }
+    for (const [p, e] of gone) { this._byPath.delete(p); this._seen.delete(p); this.fileCache.delete(p); if (e.kind === 'nfo') { this.nfos.set(e.dir, (this.nfos.get(e.dir) || []).filter(x => x !== e)); } if (e.kind === 'side') this._dropSide(e); }
+    if (gone.some(([, e]) => e.kind === 'side' || e.kind === 'track')) this._perfSoon();
     for (const p of [...this._seen]) if (under(p) && !present.has(p)) this._seen.delete(p);
     this.cache.delFiles(gone.map(x => x[0])).catch(() => {}); this._nfoSoon(); this._changed(); return gone.length;
   }
@@ -233,5 +303,5 @@ export class Library extends EventTarget {
   _albums() { const m = new Map(); for (const t of this.sortedTracks()) { const k = (t.albumArtist || t.artist || '') + '\u0000' + (t.album || ''); if (!t.album) continue; if (!m.has(k)) m.set(k, { key: k, album: t.album, artist: t.albumArtist || t.artist, coverUrl: t.coverUrl, tracks: [] }); const a = m.get(k); a.tracks.push(t); a.coverUrl ||= t.coverUrl; } return [...m.values()]; }
   // Remove a library's claim on everything; entities no library claims any more go away (their cache entries stay: another library or a re-add may want them).
   dropLibrary(libId) { const dead = new Set(); for (const [p, e] of this._byPath) if (e.libs) { e.libs.delete(libId); if (!e.libs.size) { dead.add(e); this._byPath.delete(p); this._seen.delete(p); } } this.tracks = this.tracks.filter(t => !dead.has(t)); this.renders = this.renders.filter(r => !dead.has(r)); this.videos = this.videos.filter(v => !dead.has(v)); this._changed(); return dead.size; }
-  clear() { this.tracks = []; this.renders = []; this.videos = []; this._seen.clear(); this._byPath.clear(); this.nfos.clear(); this._changed(); }
+  clear() { this.tracks = []; this.renders = []; this.videos = []; this._seen.clear(); this._byPath.clear(); this.nfos.clear(); this.side.clear(); this.filesets.clear(); this._changed(); }
 }
