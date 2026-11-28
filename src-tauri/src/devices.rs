@@ -30,6 +30,8 @@ pub struct Medium {
     pub keep_free: String,
     pub max_use: Option<u8>,
     pub codecs: Vec<String>,
+    /// file and folder names in plain ASCII (simple players)
+    pub ascii: bool,
     pub last_sync: Option<u64>,
     pub free: Option<u64>,
     pub total: Option<u64>,
@@ -62,6 +64,7 @@ pub(crate) fn fill_config(m: &mut Medium, c: &bootleg_sync::config::DeviceConfig
     m.keep_free = match &c.fill.keep_free { Some(Size::Bytes(n)) => n.to_string(), Some(Size::Text(s)) => s.clone(), None => String::new() };
     m.max_use = c.fill.max_use;
     m.codecs = c.profile.codecs.clone();
+    m.ascii = c.profile.ascii;
     m.last_sync = c.last_sync;
 }
 
@@ -121,7 +124,7 @@ pub fn device_unpair(volume: String) -> Result<(), String> {
     std::fs::remove_dir_all(Device::meta_dir_of(&v)).map_err(|e| e.to_string())
 }
 
-/// Change a paired card's settings. Keys: name, mode, root, playlists, stems, keep_free, max_use, codecs, select.
+/// Change a paired card's settings. Keys: name, mode, root, playlists, stems, keep_free, max_use, codecs, ascii, select.
 #[tauri::command]
 pub fn device_settings(app: tauri::AppHandle, volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
     if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::settings(&app, &id, &path, patch) }
@@ -146,7 +149,12 @@ pub(crate) fn patch_config(c: &mut bootleg_sync::config::DeviceConfig, patch: se
             "root" => c.root = clean_root(&s()?),
             "stems" => c.stems = val.as_bool().unwrap_or(false),
             "playlists" => c.playlists = serde_json::from_value(val).map_err(|e| e.to_string())?,
-            "codecs" => c.profile.codecs = serde_json::from_value(val).map_err(|e| e.to_string())?,
+            "codecs" => {
+                let v: Vec<String> = serde_json::from_value(val).map_err(|e| e.to_string())?;
+                if v.is_empty() { return Err("choose at least one format the player plays".into()) }
+                c.profile.codecs = v;
+            }
+            "ascii" => c.profile.ascii = val.as_bool().unwrap_or(false),
             "keep_free" => {
                 let t = s()?;
                 if t.trim().is_empty() { c.fill.keep_free = None } else {

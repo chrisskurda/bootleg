@@ -10,6 +10,10 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 
 import { initPlayers } from './players-ui.js';
 
+// formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
+const CODECS = ['mp3', 'flac', 'm4a', 'ogg', 'opus', 'wav'];
+const SIMPLE = { codecs: ['mp3', 'wav'], ascii: true };
+
 export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
@@ -149,13 +153,20 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   function pairForm(m) {
     const name = h('input', { value: m.label, 'aria-label': 'Name' }), mode = h('select', { 'aria-label': 'Mode' }, ...Object.entries(MODES).map(([k, x]) => h('option', { value: k }, x.label)));
     const folder = h('input', { value: 'Music/bootleg', 'aria-label': 'Folder on the device', title: 'bootleg’s music goes in this folder on the device' });
+    // what plays it: a simple player (a USB/SD speaker, a car stereo) gets MP3 and WAV only, plain names, a short folder
+    const what = h('select', { 'aria-label': 'What plays it', onchange: () => { if (what.value === 'simple' && folder.value === 'Music/bootleg') folder.value = 'Music'; if (what.value !== 'simple' && folder.value === 'Music') folder.value = 'Music/bootleg'; } },
+      h('option', { value: '' }, 'A phone, handheld or bootleg-pod'), h('option', { value: 'simple' }, 'A simple player: speaker, car stereo'));
     // storage on a device over Wi-Fi (link:…): the device asks the person holding it, and nothing is written without a yes there
     const wifi = m.volume.startsWith('link:'), hint = h('span', { class: 'muted small' });
-    return h('div', { class: 'lib-head' }, name, mode, folder,
+    return h('div', { class: 'lib-head' }, name, what, mode, folder,
       h('button', { class: 'btn primary', onclick: async ev => {
         const b = ev.currentTarget; b.disabled = true;
         if (wifi) { b.textContent = 'Waiting for the device…'; hint.textContent = ' Confirm on the device: press A or tap Set up (within a minute).'; }
-        try { const n = await invoke('device_pair', { volume: m.volume, name: name.value || m.label, mode: mode.value, root: folder.value, kind: null }); remember(n); toast(`Paired ${n.name}`); refresh(); }
+        try {
+          let n = await invoke('device_pair', { volume: m.volume, name: name.value || m.label, mode: mode.value, root: folder.value, kind: what.value || null });
+          if (what.value === 'simple') n = await invoke('device_settings', { volume: n.volume, patch: SIMPLE });
+          remember(n); toast(`Paired ${n.name}`); refresh();
+        }
         catch (e) { toast(String(e.message || e), true); b.disabled = false; b.textContent = 'Pair'; hint.textContent = ''; }
       } }, 'Pair'), hint);
   }
@@ -218,7 +229,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const player = m.players?.length ? m.players.map(p => `${p.name || p.id}${p.app ? ` (${p.app})` : ''}, ${ago(p.last_seen)}`).join('; ') : 'No player has reported in. bootleg-pod does; other players work without it.';
     const plBoxes = playlists.length ? plPicker(m, playlists) : h('span', { class: 'muted small' }, 'No playlists yet (Playlists → save the queue).');
     return h('div', { class: 'lib-card dv-card' + (m.error ? ' bad' : '') },
-      h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, m.kind), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
+      h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, m.kind === 'simple' ? 'simple player' : m.kind), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
       bar(m),
       m.error ? h('div', { class: 'err' }, m.error) : '',
       m.recovered ? h('div', { class: 'small muted' }, m.recovered) : '',
@@ -228,6 +239,9 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       row('Also rated', 'Every track with at least this rating.', h('select', { onchange: e => set(m, { select: { ...sel, min_rating: +e.target.value } }) }, ...Object.entries(RATINGS).map(([k, l]) => h('option', { value: k, selected: +k === (+sel.min_rating || 0) }, l)))),
       row('Also starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
       offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(/[:(]/)[0].trim() || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',
+      h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Plays'), h('small', {}, 'The formats this player can play. Tracks in other formats are skipped: bootleg doesn’t convert files yet (server tracks can come as MP3, see Server tracks).')),
+        h('span', { class: 'dv-pls' }, ...CODECS.map(c => h('button', { class: 'mini' + ((m.codecs || []).includes(c) ? ' on' : ''), title: (m.codecs || []).includes(c) ? 'Plays it: click to stop sending it' : 'Doesn’t play it: click to send it', onclick: () => set(m, { codecs: (m.codecs || []).includes(c) ? m.codecs.filter(x => x !== c) : [...(m.codecs || []), c] }) }, c.toUpperCase())),
+          h('label', { class: 'small', title: 'Names without accents or other characters simple players can’t show' }, h('input', { type: 'checkbox', checked: !!m.ascii, onchange: e => set(m, { ascii: e.target.checked }) }), ' plain names'))),
       row('Stems', 'Stem sets go as their mix and details by default (a few MB). With this on, their stems go too.', h('input', { type: 'checkbox', checked: m.stems, onchange: e => set(m, { stems: e.target.checked }) })),
       row('Keep free', 'Space to leave free on the device (e.g. 2GB). Fill and Add stop there.', h('input', { value: m.keep_free, placeholder: '0', style: 'width:90px', onchange: e => set(m, { keep_free: e.target.value }) })),
       m.outbox ? h('div', { class: 'dv-out' }, h('span', {}, `${m.outbox.toLocaleString()} ${m.outbox === 1 ? 'play, rating or note' : 'plays, ratings and notes'} from the player waiting.`), h('button', { class: 'btn', onclick: async () => { await bringBack(m).catch(e => toast(String(e), true)); refresh(); } }, 'Bring them in')) : '',
