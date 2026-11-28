@@ -1,6 +1,6 @@
 # bootleg skin format 1
 
-Status: **draft**, 2026-11-28. Implemented by the desktop bootleg app (`src/lib/skins.js` there). Not yet read by bootleg-pod or the Car Thing app.
+Status: **draft**, 2026-11-28. Implemented by the desktop bootleg app (`src/lib/skins.js` there) and by bootleg-pod (`crates/pod/src/theme.rs`, which draws part of it: see its header). Not yet read by the Car Thing app.
 
 A skin changes more of a bootleg player's look than a theme can. It is one JSON file that **contains a complete theme** (`theme_format.md`) and adds a short, fixed list of other choices: the font family, the shape of corners, how the wordmark is drawn, named effects, and a few named graphics.
 
@@ -31,9 +31,9 @@ One JSON object, UTF-8, in a file named `<id>.json`.
 | Field | Required | Rule |
 |---|---|---|
 | `format` | yes | exactly `bootleg-skin` |
-| `version` | yes | integer `1`. Other values: §7. |
+| `version` | yes | integer `1`, read as in the theme format (`1.0` is `1`). Other values: §7. |
 | `id` | yes | same rule as a theme id. Stable: settings refer to a skin by id. |
-| `name` | yes | 1 to 40 characters, shown to the user. |
+| `name` | yes | shown to the user; same length rule as a theme name (1 to 40 UTF-16 code units). |
 | `theme` | yes | a complete theme document that passes every rule of `theme_format.md`. Its `id` and `name` are not shown; by convention they repeat the skin's. |
 | `type` | no | an object; §2 |
 | `shape` | no | an object; §3 |

@@ -247,6 +247,183 @@
    "result": "ok"
   },
   {
+   "name": "a name of 20 characters outside the basic plane is 40 UTF-16 units: allowed",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "ok"
+  },
+  {
+   "name": "a name of 21 such characters is 42 units: too long",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵🎵",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "name"
+  },
+  {
+   "name": "a version written as 1.0 is the integer 1 (JSON does not tell them apart)",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1.0,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "ok"
+  },
+  {
    "name": "an array is not a skin",
    "skin": [],
    "result": "not_object"

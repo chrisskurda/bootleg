@@ -1,6 +1,6 @@
 # bootleg theme format 1
 
-Status: **draft**, 2026-11-28. Implemented by the desktop bootleg app (`src/lib/themes.js` there). Not yet read by bootleg-pod or the Car Thing app.
+Status: **draft**, 2026-11-28. Implemented by the desktop bootleg app (`src/lib/themes.js` there) and by bootleg-pod (`crates/pod/src/theme.rs`). Not yet read by the Car Thing app.
 
 A theme is a color scheme for a bootleg player: one small JSON file that names a color for each role the interface uses. The same file is meant to drive every bootleg front end (desktop and web, the mini player, bootleg-pod, the Car Thing app), each drawing with its own engine.
 
@@ -27,9 +27,9 @@ One JSON object, UTF-8, in a file named `<id>.json`.
 | Field | Type | Rule |
 |---|---|---|
 | `format` | string | exactly `bootleg-theme` |
-| `version` | integer | `1`. See §4 for other values. |
+| `version` | integer | `1`. JSON does not tell `1` from `1.0`, so a whole number written with a fraction part is the same integer; `1.5` is not a version. See §4 for other values. |
 | `id` | string | 1 to 40 characters from `a-z`, `0-9`, `-`; starts with a letter or digit. Stable: settings refer to a theme by id. |
-| `name` | string | 1 to 40 characters, shown to the user. |
+| `name` | string | shown to the user. 1 to 40 long, counted in UTF-16 code units so that every reader draws the line at the same place (most characters are one unit; an emoji is usually two). |
 | `scheme` | string | `dark` or `light`: whether the theme's surfaces are dark or light. Front ends use it for native controls and to pick a theme when following the system setting. |
 | `colors` | object | every key in §2, each a color in the form of §3. |
 
