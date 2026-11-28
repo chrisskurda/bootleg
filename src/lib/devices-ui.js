@@ -1,6 +1,7 @@
 // The Devices page: pair SD cards and USB-storage players, choose what goes on each, sync, and bring back what was
 // played and rated on them. Desktop only. Logic: devices.js; the card itself: src-tauri/src/devices.rs.
 import { filesFor, selectionFor, hasSelection, mergeOutbox, notesFor, human, MODES } from '/lib/devices.js';
+import { ALL, forDevice, addTo, ensure, rename as renamePlaylist, findMusic } from '/lib/device-playlists.js';
 import { QUALITIES } from '/lib/offline.js';
 import { searchPlaylists, summaryOf } from '/lib/playlist-search.js';
 
@@ -12,9 +13,10 @@ import { initPlayers } from './players-ui.js';
 export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
-  const known = () => store.get('devices.known', {});          // paired media this computer has seen, by id
-  const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: m.players?.[0]?.name || k[m.id]?.player || '' }; store.set('devices.known', k); };
-  const forget = id => { const k = known(); delete k[id]; store.set('devices.known', k); };
+  const known = () => store.get('devices.known', {});
+  let knownList = null;                                          // known() as a list, for the many → device buttons (cleared when it changes)          // paired media this computer has seen, by id
+  const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: m.players?.[0]?.name || k[m.id]?.player || '' }; store.set('devices.known', k); knownList = null; };
+  const forget = id => { const k = known(); delete k[id]; store.set('devices.known', k); knownList = null; };
   const state = new Map();                                       // volume → { plan, busy, progress, confirm, msg }
   const st = v => { if (!state.has(v)) state.set(v, {}); return state.get(v); };
   let media = [], loading = false, timer = 0;
@@ -25,6 +27,41 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     try { const [local, wifi] = await Promise.all([invoke('devices_list', { known: Object.values(known()).map(k => k.volume).filter(v => !v.startsWith('link:')) }), invoke('link_media').catch(() => [])]); media = [...local, ...wifi]; media.filter(m => m.paired && m.id).forEach(remember); }
     catch (e) { toast('Devices: ' + (e.message || e), true); }
     loading = false; paint();
+    for (const m of media.filter(m => m.paired && m.id)) await playlistDefaults(m).catch(e => toast(`${m.name}: ${e.message || e}`, true));
+  }
+  // the first time bootleg sees a device, its own playlist and "All devices" go into its selection (device-playlists.js);
+  // after that the selection is the user's, so removing one sticks
+  async function playlistDefaults(m) {
+    const done = store.get('devices.playlistDefaults', {});
+    if (done[m.id] || st(m.volume).busy) return;
+    const names = [await ensure(notes, forDevice(m)), await ensure(notes, ALL)], have = m.playlists || [];
+    const add = names.filter(n => !have.includes(n));
+    if (add.length) await set(m, { playlists: [...add, ...have] });
+    done[m.id] = Date.now(); store.set('devices.playlistDefaults', done);
+  }
+  // put tracks on a device playlist (and that playlist into the device's selection when the device is here)
+  async function sendTo(target, tracks) {
+    const { added, playlist } = await addTo(notes, target, tracks.map(keyOf));
+    const here = target.id === ALL.id ? media.filter(m => m.paired && m.id) : media.filter(m => m.paired && target.id === forDevice(m).id);
+    for (const m of here) if (!(m.playlists || []).includes(playlist.name)) await set(m, { playlists: [playlist.name, ...(m.playlists || [])] });
+    toast(added ? `${plural(added, 'track')} added to “${playlist.name}”: they go on with the next sync` : `Already on “${playlist.name}”`);
+    paint();
+  }
+  // "→ device" for library rows and albums: All devices, or one paired device
+  function sendButton(getTracks, cls = 'mini') {
+    if (!invoke) return '';
+    const devs = knownList ||= Object.values(known());
+    if (!devs.length) return '';
+    const b = h('button', { class: cls, title: 'Put on a device: adds to a device playlist, synced with the device', onclick: e => {
+      e.stopPropagation();
+      const close = () => pick.replaceWith(b);
+      const go = t => async ev => { ev.stopPropagation(); close(); try { await sendTo(t, getTracks()); } catch (err) { toast(String(err.message || err), true); } };
+      const pick = h('span', { class: 'dv-send' }, h('span', { class: 'muted small' }, 'to '),
+        h('button', { class: 'mini', onclick: go(ALL) }, 'All devices'), ...devs.map(d => h('button', { class: 'mini', onclick: go(forDevice(d)) }, d.name)),
+        h('button', { class: 'mini', title: 'Cancel', onclick: ev => { ev.stopPropagation(); close(); } }, '✕'));
+      b.replaceWith(pick);
+    } }, '→ device');
+    return b;
   }
 
   // ---- selection → files
@@ -154,15 +191,24 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const results = h('div', { class: 'dv-plres' });
     const show = () => {
       const q = (s.plq || '').trim();
-      if (!q) { results.replaceChildren(h('span', { class: 'muted small' }, `${playlists.length.toLocaleString()} playlists. Type to find one by its name, or by a track, artist or album in it.`)); return; }
+      if (!q) { results.replaceChildren(h('span', { class: 'muted small' }, `${playlists.length.toLocaleString()} playlists. Type to find one by its name, or by a track, artist or album in it; or an artist, album or track to put on “${forDevice(m).name}”.`)); return; }
       const found = searchPlaylists(playlists.filter(p => !m.playlists.includes(p.name)), q, resolve), top = found.slice(0, 15);
-      results.replaceChildren(...top.map(({ p, tracks, hits, nameHit }) => h('div', { class: 'dv-plhit' },
+      // artists, albums and tracks go onto this device's own playlist
+      const mus = findMusic([...lib.tracks, ...lib.renders], q, 5), mine = forDevice(m);
+      const addMusic = (label, sub, tracks) => h('div', { class: 'dv-plhit' }, h('button', { class: 'mini', onclick: () => { s.plq = ''; sendTo(mine, tracks).catch(e => toast(String(e.message || e), true)); } }, '+ add'),
+        h('span', {}, h('b', {}, label), ' ', h('span', { class: 'muted small' }, sub)));
+      const music = [...mus.artists.map(a => addMusic(a.name, `artist · ${plural(a.tracks.length, 'track')}`, a.tracks)),
+        ...mus.albums.map(a => addMusic(a.name, `album${a.artist ? ' by ' + a.artist : ''} · ${plural(a.tracks.length, 'track')}`, a.tracks)),
+        ...mus.tracks.map(t => addMusic(t.title, `track${t.artist ? ' by ' + t.artist : ''}`, [t]))];
+      results.replaceChildren(
+        music.length ? h('div', { class: 'muted small' }, `Artists, albums and tracks (onto “${mine.name}”)`) : '', ...music,
+        top.length ? h('div', { class: 'muted small' }, 'Playlists') : '',...top.map(({ p, tracks, hits, nameHit }) => h('div', { class: 'dv-plhit' },
         h('button', { class: 'mini', onclick: () => { s.plq = ''; set(m, { playlists: [...m.playlists, p.name] }); } }, '+ add'),
         h('span', {}, h('b', {}, p.name), p.server ? h('span', { class: 'chip' }, '☁ server') : '', ' ', h('span', { class: 'muted small' }, `${p.items.length.toLocaleString()} tracks · ${summaryOf(tracks).artists || 'none in the library'}`),
           !nameHit && hits.length ? h('div', { class: 'small' }, `${hits.length} matching: ${hits.slice(0, 3).map(t => t.title + (t.artist ? ' — ' + t.artist : '')).join(' · ')}${hits.length > 3 ? ' …' : ''}`) : ''))),
-        found.length > top.length ? h('span', { class: 'muted small' }, `…and ${found.length - top.length} more: type more to narrow it down.`) : '', found.length ? '' : h('span', { class: 'muted small' }, 'No playlist matches.'));
+        found.length > top.length ? h('span', { class: 'muted small' }, `…and ${found.length - top.length} more: type more to narrow it down.`) : '', found.length || music.length ? '' : h('span', { class: 'muted small' }, 'Nothing matches.'));
     };
-    const input = h('input', { type: 'search', placeholder: 'Find a playlist to add…', value: s.plq || '', 'aria-label': 'Find a playlist to add', oninput: e => { s.plq = e.target.value; show(); } });
+    const input = h('input', { type: 'search', placeholder: 'Find a playlist, artist, album or track…', value: s.plq || '', 'aria-label': 'Find a playlist, artist, album or track to add', oninput: e => { s.plq = e.target.value; show(); } });
     show();
     return h('div', { class: 'dv-pick' }, chosen, input, results);
   }
@@ -172,16 +218,16 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const player = m.players?.length ? m.players.map(p => `${p.name || p.id}${p.app ? ` (${p.app})` : ''}, ${ago(p.last_seen)}`).join('; ') : 'No player has reported in. bootleg-pod does; other players work without it.';
     const plBoxes = playlists.length ? plPicker(m, playlists) : h('span', { class: 'muted small' }, 'No playlists yet (Playlists → save the queue).');
     return h('div', { class: 'lib-card dv-card' + (m.error ? ' bad' : '') },
-      h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: e => set(m, { name: e.target.value }) }), h('span', { class: 'chip' }, m.kind), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
+      h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, m.kind), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
       bar(m),
       m.error ? h('div', { class: 'err' }, m.error) : '',
       m.recovered ? h('div', { class: 'small muted' }, m.recovered) : '',
       h('div', { class: 'small muted' }, 'Player: ', player),
       row('Mode', MODES[m.mode]?.hint, h('select', { onchange: e => set(m, { mode: e.target.value }) }, ...Object.entries(MODES).map(([k, x]) => h('option', { value: k, selected: k === m.mode }, x.label)))),
-      row('Playlists', 'Copied in this order, first ones first when space runs out. Each is also written to the device as an .m3u8.', plBoxes),
+      h('div', { class: 'srow col' }, h('span', {}, h('b', {}, 'Playlists'), h('small', {}, `Copied in this order, first ones first when space runs out. Each is also written to the device as an .m3u8. “${forDevice(m).name}” and “${ALL.name}” are this device’s own: add artists, albums or tracks to them here or with → device in the library.`)), plBoxes),
       row('Also rated', 'Every track with at least this rating.', h('select', { onchange: e => set(m, { select: { ...sel, min_rating: +e.target.value } }) }, ...Object.entries(RATINGS).map(([k, l]) => h('option', { value: k, selected: +k === (+sel.min_rating || 0) }, l)))),
       row('Also starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
-      offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(':')[0] || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',
+      offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(/[:(]/)[0].trim() || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',
       row('Stems', 'Stem sets go as their mix and details by default (a few MB). With this on, their stems go too.', h('input', { type: 'checkbox', checked: m.stems, onchange: e => set(m, { stems: e.target.checked }) })),
       row('Keep free', 'Space to leave free on the device (e.g. 2GB). Fill and Add stop there.', h('input', { value: m.keep_free, placeholder: '0', style: 'width:90px', onchange: e => set(m, { keep_free: e.target.value }) })),
       m.outbox ? h('div', { class: 'dv-out' }, h('span', {}, `${m.outbox.toLocaleString()} ${m.outbox === 1 ? 'play, rating or note' : 'plays, ratings and notes'} from the player waiting.`), h('button', { class: 'btn', onclick: async () => { await bringBack(m).catch(e => toast(String(e), true)); refresh(); } }, 'Bring them in')) : '',
@@ -215,11 +261,11 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, m.volume.startsWith('link:') ? 'Over Wi-Fi: the device asks before anything is written. Pairing writes only a .bootleg folder on it.' : 'Pairing writes only a .bootleg folder on it.'), pairForm(m))),
       away.length ? h('h3', {}, 'Paired, not connected') : '',
       ...away.map(k => h('div', { class: 'srow' }, h('span', {}, h('b', {}, k.name), h('small', {}, `Last seen ${new Date(k.lastSeen).toLocaleString()}${k.player ? ` in ${k.player}` : ''} at ${k.volume}`)), h('button', { class: 'link', onclick: () => { forget(k.id); paint(); } }, 'forget'))),
-      !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. (Phones over MTP and sync over Wi-Fi come later.)') : ''));
+      !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. A device running bootleg-pod on this network syncs over Wi-Fi once paired (above). (Phones over MTP come later.)') : ''));
   }
 
   return {
     shown() { paint(); refresh(); players.shown(); clearInterval(timer); timer = setInterval(() => { if (root.hidden) clearInterval(timer); else if (![...state.values()].some(s => s.busy)) refresh(); }, 15000); },
-    refresh,
+    refresh, sendButton,
   };
 }
