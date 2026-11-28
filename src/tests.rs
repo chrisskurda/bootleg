@@ -117,7 +117,7 @@ fn announce_and_browse() {
 fn discovery_answers_in_pieces_keep_their_address() {
     use discovery::{merge, Found};
     let f = |addrs: Vec<IpAddr>| Found { name: "Tab".into(), id: "pod-1".into(), addrs, port: 8897, caps: "remote".into(), v: "1".into() };
-    let ip: IpAddr = "192.168.0.165".parse().unwrap();
+    let ip: IpAddr = "192.0.2.65".parse().unwrap();      // a documentation address (RFC 5737)
     let mut out = vec![];
     merge(&mut out, f(vec![])); assert!(out[0].addrs.is_empty());
     merge(&mut out, f(vec![ip])); assert_eq!(out[0].addrs, vec![ip]);
