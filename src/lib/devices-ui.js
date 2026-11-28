@@ -7,7 +7,10 @@ import { searchPlaylists, summaryOf } from '/lib/playlist-search.js';
 const RATINGS = { 0: 'Off', 3: '★★★ and up', 3.5: '★★★½ and up', 4: '★★★★ and up', 4.5: '★★★★½ and up', 5: '★★★★★ only' };
 const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; return d < 90 ? 'just now' : d < 5400 ? Math.round(d / 60) + ' min ago' : d < 129600 ? Math.round(d / 3600) + ' h ago' : new Date(s * 1000).toLocaleDateString(); };
 
+import { initPlayers } from './players-ui.js';
+
 export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null }) {
+  const players = initPlayers({ h, toast });      // Players on this network (bootleg-pod over the link)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const known = () => store.get('devices.known', {});          // paired media this computer has seen, by id
   const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: m.players?.[0]?.name || k[m.id]?.player || '' }; store.set('devices.known', k); };
@@ -201,6 +204,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Players, cards and drives'), h('button', { class: 'btn', onclick: refresh }, loading ? 'Looking…' : 'Refresh'),
         h('button', { class: 'btn', title: 'Pair a folder that isn’t listed (a player mounted somewhere else)', onclick: async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); } }, 'Use a folder…')),
       h('div', { class: 'muted small' }, 'bootleg only ever replaces or removes files it put on a device itself (it keeps a list in a hidden .bootleg folder there). Your own files are never touched.'),
+      players.el,
       ...paired.map(m => pairedCard(m, playlists)),
       others.length ? h('h3', {}, 'Not paired') : '',
       ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, 'Pairing writes only a .bootleg folder on it.'), pairForm(m))),
@@ -210,7 +214,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   }
 
   return {
-    shown() { paint(); refresh(); clearInterval(timer); timer = setInterval(() => { if (root.hidden) clearInterval(timer); else if (![...state.values()].some(s => s.busy)) refresh(); }, 15000); },
+    shown() { paint(); refresh(); players.shown(); clearInterval(timer); timer = setInterval(() => { if (root.hidden) clearInterval(timer); else if (![...state.values()].some(s => s.busy)) refresh(); }, 15000); },
     refresh,
   };
 }

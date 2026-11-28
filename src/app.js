@@ -39,6 +39,7 @@ import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadat
 import { Secrets, connKey, splitConfig, fullConfig, migrateConnections } from '/lib/secrets.js';
 import { VideoLinks } from '/lib/videos.js';
 import { initVideos } from '/lib/videos-ui.js';
+import { linkAvailable, pairedPlayers, LinkSocket } from '/lib/link.js';
 import { initShows } from '/lib/shows-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -465,6 +466,8 @@ const extApi = (id, meta = {}) => ({
   id, player, library: lib, toast,
   viz: { get pack() { return viz.pack; }, get packs() { return viz.packs; }, setPack: pid => viz.setPack(pid), onFrame: cb => viz.onFrame(cb) },
   settings: { get: (k, d) => store.get(`ext.${id}.${k}`, d), set: (k, v) => store.set(`ext.${id}.${k}`, v) },
+  // bootleg-pod players paired on the Devices page (src/lib/link.js): their sessions look like WebSockets; desktop only
+  link: linkAvailable() ? { players: () => pairedPlayers(), socket: playerId => new LinkSocket(playerId) } : null,
   secrets: secrets.scoped(id),       // every extension and plugin: passwords, tokens, keys, in the OS keychain (docs/SECRETS.md)
   ui: { addView: v => addExtView(id, v), openExternal: url => openExternal(url) },      // openExternal: https links, in the user's browser
   audio: { get context() { return feed.ctx; }, insert: (node, out) => player.insert(node, out) },

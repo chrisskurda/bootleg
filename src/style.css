@@ -332,3 +332,7 @@ textarea { width: 100%; box-sizing: border-box; background: var(--well); color: 
 
 /* Settings → Appearance */
 .themepick { display: flex; align-items: center; gap: 10px; } .swatches { display: inline-flex; border: 1px solid var(--line); border-radius: calc(6px * var(--r, 1)); overflow: hidden; } .swatches i { width: 16px; height: 18px; display: block; }
+
+/* Devices → Players on this network (players-ui.js) */
+.lib-card.players { margin: 10px 0; } .player-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; flex-wrap: wrap; } .player-row .grow { flex: 1; }
+.paircode { font-weight: 650; color: var(--accent); }

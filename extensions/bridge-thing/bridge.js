@@ -11,8 +11,9 @@ export const packBands = a => b64(Uint8Array.from(a, byte));
 export const packWave = a => b64(Uint8Array.from(a, v => byte((v + 1) / 2)));
 
 export class Bridge {
-  constructor({ player, viz, url = BRIDGE_URL }) {
-    Object.assign(this, { player, viz, url }); this.ws = null; this.frames = false; this.lastFrame = -Infinity; this.coverFor = null; this.timer = null; this.sig = ''; this.off = null;
+  // `socket(url)`: what to connect with (a WebSocket by default; a bootleg-pod player's encrypted link: api.link.socket)
+  constructor({ player, viz, url = BRIDGE_URL, socket = u => new WebSocket(u) }) {
+    Object.assign(this, { player, viz, url, makeSocket: socket }); this.ws = null; this.frames = false; this.lastFrame = -Infinity; this.coverFor = null; this.timer = null; this.sig = ''; this.off = null;
     this._onChange = () => this.sendState(); this._onSeek = () => this.sendState(true);
     player.addEventListener('change', this._onChange); player.addEventListener('seek', this._onSeek);
     this.tick = setInterval(() => { if (this.open && player.playing) this.sendState(true); }, 1000);   // keep the device's playhead honest
@@ -23,7 +24,7 @@ export class Bridge {
   start() { if (this.ws || this.timer) return; this._connect(); }
   stop() { clearTimeout(this.timer); this.timer = null; this._frames(false); try { this.ws?.close(); } catch { /* closed */ } this.ws = null; }
   _connect() {
-    this.timer = null; let ws; try { ws = new WebSocket(this.url); } catch { this._retry(); return; }
+    this.timer = null; let ws; try { ws = this.makeSocket(this.url); } catch { this._retry(); return; }
     this.ws = ws;
     ws.onopen = () => { this.sig = ''; this.coverFor = null; this.sendState(true); };
     ws.onmessage = e => { try { this._cmd(JSON.parse(e.data)); } catch { /* malformed */ } };

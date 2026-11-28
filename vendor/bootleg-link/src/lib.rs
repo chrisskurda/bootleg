@@ -1,0 +1,251 @@
+//! bootleg link protocol 1 (`contracts/link_protocol.md`): how a computer running bootleg and a player find each other
+//! on the local network (mDNS), pair once with a code confirmed on the player, and talk over Noise XX (encrypted and
+//! mutually authenticated). The player side (`accept`) and the computer side (`connect`) are both here, so the desktop
+//! app vendors this crate instead of re-implementing it.
+//!
+//! Safety (bootleg-pod AGENTS.md): SAFE-POD-011 — only a confirmed pairing adds a peer; `Peers::add` is the only writer
+//! and the player calls it only after the user pressed A; a computer refuses a known player whose key changed
+//! (`check_player`). SAFE-POD-012 — `local_peer` refuses addresses outside the player's own subnets.
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+pub mod discovery;
+
+pub const VERSION: u32 = 1;
+pub const DEFAULT_PORT: u16 = 8897;
+const NOISE: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
+const PROLOGUE: &[u8] = b"bootleg-link/1";
+const MAX_FRAME: usize = 65535;
+/// a chunk's plaintext: one flag byte + data, and Noise adds a 16-byte tag
+const CHUNK: usize = MAX_FRAME - 16 - 1;
+const MAX_MESSAGE: usize = 4 << 20;
+/// How long the player waits for the user to accept a pairing (spec §5)
+pub const PAIR_WAIT: Duration = Duration::from_secs(60);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn b64() -> base64::engine::GeneralPurpose { base64::engine::general_purpose::STANDARD }
+fn noise_err(e: snow::Error) -> String { format!("noise: {e}") }
+
+// ------------------------------------------------------------------ identity and peers
+/// A long-term X25519 key pair (spec §1).
+#[derive(Clone)]
+pub struct Identity { pub private: Vec<u8>, pub public: Vec<u8> }
+impl Identity {
+    pub fn generate() -> Result<Identity, String> {
+        let k = snow::Builder::new(NOISE.parse().map_err(noise_err)?).generate_keypair().map_err(noise_err)?;
+        Ok(Identity { private: k.private, public: k.public })
+    }
+    /// The player's key file (64 bytes: private, then public), made on first use with mode 0600.
+    pub fn load_or_create(file: &Path) -> Result<Identity, String> {
+        if let Ok(b) = std::fs::read(file) { if b.len() == 64 { return Ok(Identity { private: b[..32].to_vec(), public: b[32..].to_vec() }) } }
+        let id = Identity::generate()?;
+        if let Some(d) = file.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+        let tmp = file.with_extension("tmp");
+        std::fs::write(&tmp, [id.private.as_slice(), id.public.as_slice()].concat()).map_err(|e| e.to_string())?;
+        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
+        std::fs::rename(&tmp, file).map_err(|e| e.to_string())?;
+        Ok(id)
+    }
+    pub fn public_b64(&self) -> String { use base64::Engine; b64().encode(&self.public) }
+}
+
+/// What each side says about itself in the handshake (spec §4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hello { pub v: u32, pub id: String, pub name: String, pub app: String }
+impl Hello { pub fn new(id: &str, name: &str, app: &str) -> Hello { Hello { v: VERSION, id: id.into(), name: name.into(), app: app.into() } } }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Peer { pub key: String, pub id: String, pub name: String, pub paired: u64 }
+
+/// The paired peers (spec §1), kept in a JSON file (atomic writes).
+#[derive(Debug, Default)]
+pub struct Peers { file: Option<PathBuf>, pub list: Vec<Peer> }
+impl Peers {
+    pub fn load(file: Option<&Path>) -> Peers {
+        let list = file.and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Peers { file: file.map(Path::to_path_buf), list }
+    }
+    pub fn known(&self, key: &[u8]) -> Option<&Peer> { use base64::Engine; let k = b64().encode(key); self.list.iter().find(|p| p.key == k) }
+    pub fn by_id(&self, id: &str) -> Option<&Peer> { self.list.iter().find(|p| p.id == id) }
+    /// Add a peer. Only ever called after the user confirmed the pairing code (SAFE-POD-011).
+    pub fn add(&mut self, key: &[u8], hello: &Hello) -> Result<(), String> {
+        use base64::Engine;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        self.list.retain(|p| p.key != b64().encode(key));
+        self.list.push(Peer { key: b64().encode(key), id: hello.id.clone(), name: hello.name.clone(), paired: now });
+        self.save()
+    }
+    pub fn forget(&mut self, id: &str) -> Result<(), String> { self.list.retain(|p| p.id != id); self.save() }
+    fn save(&self) -> Result<(), String> {
+        let Some(f) = &self.file else { return Ok(()) };
+        if let Some(d) = f.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+        let tmp = f.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.list).unwrap_or_default()).and_then(|_| std::fs::rename(&tmp, f)).map_err(|e| e.to_string())
+    }
+}
+
+/// The pairing code both screens show (spec §5): the first four bytes of the handshake hash, mod 1,000,000.
+pub fn pairing_code(hash: &[u8]) -> String {
+    let n = u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) % 1_000_000;
+    format!("{:03} {:03}", n / 1000, n % 1000)
+}
+
+// ------------------------------------------------------------------ frames and the encrypted connection
+fn write_frame(s: &mut TcpStream, b: &[u8]) -> io::Result<()> { s.write_all(&(b.len() as u16).to_be_bytes())?; s.write_all(b) }
+fn read_frame(s: &mut TcpStream) -> io::Result<Vec<u8>> {
+    let mut n = [0u8; 2]; s.read_exact(&mut n)?;
+    let mut b = vec![0u8; u16::from_be_bytes(n) as usize]; s.read_exact(&mut b)?; Ok(b)
+}
+
+/// An established link: whole JSON messages in, whole messages out, chunked into Noise transport frames (spec §6).
+/// Each direction counts its own nonces, so `split` gives a reader and a writer for two threads (a blocking reader never
+/// holds up sending, and never loses half a frame to a read timeout). A replayed or reordered frame fails to decrypt.
+pub struct Conn { reader: Reader, writer: Writer }
+pub struct Reader { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64, partial: Vec<u8> }
+pub struct Writer { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64 }
+impl Writer {
+    pub fn send(&mut self, msg: &str) -> io::Result<()> {
+        let bytes = msg.as_bytes(); let mut buf = vec![0u8; MAX_FRAME];
+        if bytes.is_empty() { return self.chunk(&[1], &mut buf) }
+        let mut chunks = bytes.chunks(CHUNK).peekable();
+        while let Some(c) = chunks.next() {
+            let mut plain = Vec::with_capacity(c.len() + 1); plain.push(chunks.peek().is_none() as u8); plain.extend_from_slice(c);
+            self.chunk(&plain, &mut buf)?;
+        }
+        Ok(())
+    }
+    fn chunk(&mut self, plain: &[u8], buf: &mut [u8]) -> io::Result<()> {
+        let n = self.state.write_message(self.nonce, plain, buf).map_err(|e| io::Error::other(noise_err(e)))?;
+        self.nonce += 1;
+        write_frame(&mut self.stream, &buf[..n])
+    }
+    /// Close both directions (the reader's blocking read returns).
+    pub fn shutdown(&self) { let _ = self.stream.shutdown(std::net::Shutdown::Both); }
+}
+impl Reader {
+    /// The next whole message (blocks).
+    pub fn recv(&mut self) -> io::Result<String> {
+        loop {
+            let frame = read_frame(&mut self.stream)?;
+            let mut plain = vec![0u8; frame.len()];
+            let n = self.state.read_message(self.nonce, &frame, &mut plain).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, noise_err(e)))?;
+            self.nonce += 1;
+            if n == 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "empty chunk")) }
+            self.partial.extend_from_slice(&plain[1..n]);
+            if self.partial.len() > MAX_MESSAGE { return Err(io::Error::new(io::ErrorKind::InvalidData, "message too large")) }
+            if plain[0] == 1 { let m = std::mem::take(&mut self.partial); return String::from_utf8(m).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)) }
+        }
+    }
+}
+impl Conn {
+    pub fn send(&mut self, msg: &str) -> io::Result<()> { self.writer.send(msg) }
+    pub fn recv(&mut self) -> io::Result<String> { self.reader.recv() }
+    pub fn split(self) -> (Reader, Writer) { (self.reader, self.writer) }
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> { self.writer.stream.peer_addr() }
+    pub fn set_read_timeout(&self, t: Option<Duration>) { let _ = self.reader.stream.set_read_timeout(t); }
+    pub fn try_clone_stream(&self) -> io::Result<TcpStream> { self.writer.stream.try_clone() }
+}
+
+/// A finished handshake: the connection, who is on the other end (key and hello), and the pairing code.
+pub struct Handshaken { pub conn: Conn, pub peer_key: Vec<u8>, pub peer: Hello, pub code: String }
+
+fn builder() -> Result<snow::Builder<'static>, String> {
+    snow::Builder::new(NOISE.parse().map_err(noise_err)?).prologue(PROLOGUE).map_err(noise_err)
+}
+fn finish(hs: snow::HandshakeState, stream: TcpStream, peer: Hello) -> Result<Handshaken, String> {
+    let code = pairing_code(hs.get_handshake_hash());
+    let peer_key = hs.get_remote_static().ok_or("no remote key")?.to_vec();
+    let state = std::sync::Arc::new(hs.into_stateless_transport_mode().map_err(noise_err)?);
+    stream.set_read_timeout(None).ok();
+    let reader = Reader { stream: stream.try_clone().map_err(|e| e.to_string())?, state: state.clone(), nonce: 0, partial: vec![] };
+    Ok(Handshaken { conn: Conn { reader, writer: Writer { stream, state, nonce: 0 } }, peer_key, peer, code })
+}
+fn hello_of(b: &[u8]) -> Result<Hello, String> { serde_json::from_slice(b).map_err(|e| format!("bad hello: {e}")) }
+
+/// Player side: run the Noise XX handshake as responder (after `local_peer` said yes). Pairing is decided by the caller.
+pub fn accept(mut stream: TcpStream, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok(); stream.set_nodelay(true).ok();
+    let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_responder().map_err(noise_err)?;
+    let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
+    let m1 = read_frame(&mut stream).map_err(|e| e.to_string())?; hs.read_message(&m1, &mut payload).map_err(noise_err)?;
+    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut stream, &buf[..n]).map_err(|e| e.to_string())?;
+    let m3 = read_frame(&mut stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m3, &mut payload).map_err(noise_err)?;
+    let peer = hello_of(&payload[..p])?;
+    finish(hs, stream, peer)
+}
+/// Computer side: connect and run the handshake as initiator. Then read the player's `{"ok":…}` (it may wait for a pairing press).
+pub fn connect(addr: SocketAddr, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
+    let mut stream = TcpStream::connect_timeout(&addr, HANDSHAKE_TIMEOUT).map_err(|e| format!("{addr}: {e}"))?;
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok(); stream.set_nodelay(true).ok();
+    let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_initiator().map_err(noise_err)?;
+    let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
+    let n = hs.write_message(&[], &mut buf).map_err(noise_err)?; write_frame(&mut stream, &buf[..n]).map_err(|e| e.to_string())?;
+    let m2 = read_frame(&mut stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
+    let peer = hello_of(&payload[..p])?;
+    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut stream, &buf[..n]).map_err(|e| e.to_string())?;
+    finish(hs, stream, peer)
+}
+/// Computer side, before trusting a player: a player id paired before must show the same key (spec §5). Never replaced silently.
+pub fn check_player(peers: &Peers, h: &Handshaken) -> Result<bool, String> {
+    use base64::Engine;
+    match peers.by_id(&h.peer.id) {
+        Some(p) if p.key == b64().encode(&h.peer_key) => Ok(true),
+        Some(_) => Err(format!("{}: this player's key changed; forget it and pair again if that is expected", h.peer.name)),
+        None => Ok(false),
+    }
+}
+
+/// The player's answer after the handshake (spec §5)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Verdict { pub ok: bool, #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub paired: bool, #[serde(default, skip_serializing_if = "Option::is_none")] pub reason: Option<String> }
+impl Verdict {
+    pub fn ok() -> Verdict { Verdict { ok: true, paired: false, reason: None } }
+    pub fn paired() -> Verdict { Verdict { ok: true, paired: true, reason: None } }
+    pub fn no(reason: &str) -> Verdict { Verdict { ok: false, paired: false, reason: Some(reason.into()) } }
+}
+
+// ------------------------------------------------------------------ the listener and its guards
+/// Bind the player's port: 8897 when free, else any free port (it is announced either way).
+pub fn listen() -> io::Result<TcpListener> { TcpListener::bind(("0.0.0.0", DEFAULT_PORT)).or_else(|_| TcpListener::bind(("0.0.0.0", 0))) }
+
+/// Is `ip` inside one of these networks (address, netmask)? Loopback always is.
+pub fn in_subnets(ip: IpAddr, nets: &[(IpAddr, IpAddr)]) -> bool {
+    if ip.is_loopback() { return true }
+    let ip = match ip { IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)), v => v };
+    nets.iter().any(|(net, mask)| match (ip, net, mask) {
+        (IpAddr::V4(a), IpAddr::V4(n), IpAddr::V4(m)) => u32::from(a) & u32::from(*m) == u32::from(*n) & u32::from(*m),
+        (IpAddr::V6(a), IpAddr::V6(n), IpAddr::V6(m)) => u128::from(a) & u128::from(*m) == u128::from(*n) & u128::from(*m),
+        _ => false,
+    })
+}
+/// SAFE-POD-012: the peer must be on one of this machine's own local networks (spec §3). Fails closed when interfaces can't be read.
+pub fn local_peer(ip: IpAddr) -> bool {
+    let nets: Vec<(IpAddr, IpAddr)> = match if_addrs::get_if_addrs() {
+        Ok(v) => v.into_iter().map(|i| match i.addr { if_addrs::IfAddr::V4(a) => (IpAddr::V4(a.ip), IpAddr::V4(a.netmask)), if_addrs::IfAddr::V6(a) => (IpAddr::V6(a.ip), IpAddr::V6(a.netmask)) }).collect(),
+        Err(_) => vec![],
+    };
+    in_subnets(ip, &nets)
+}
+
+/// Pairing prompts: one at a time, and an address refused three times in a minute is ignored for five (spec §5).
+const REFUSALS: usize = 3;
+const REFUSALS_WINDOW: Duration = Duration::from_secs(60);
+const BLOCK_FOR: Duration = Duration::from_secs(300);
+#[derive(Default)]
+pub struct Gate { refused: HashMap<IpAddr, Vec<Instant>> }
+impl Gate {
+    pub fn allows(&mut self, ip: IpAddr) -> bool {
+        let v = self.refused.entry(ip).or_default();
+        v.retain(|t| t.elapsed() < BLOCK_FOR + REFUSALS_WINDOW);
+        // blocked while any three refusals fell within one minute and the third is under five minutes old
+        !v.windows(REFUSALS).any(|w| w[REFUSALS - 1].duration_since(w[0]) <= REFUSALS_WINDOW && w[REFUSALS - 1].elapsed() < BLOCK_FOR)
+    }
+    pub fn refused(&mut self, ip: IpAddr) { self.refused.entry(ip).or_default().push(Instant::now()) }
+}
+
+#[cfg(test)]
+mod tests;

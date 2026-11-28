@@ -86,9 +86,9 @@ They stay where they are; this layer does not restate them.
 | Load-bearing identifier | `org.skurda.bootleg` (Tauri `identifier`; also the keychain service name) |
 | Package / crate names | `bootleg` (npm and Cargo), `bootleg-plugin-api` (`src-tauri/plugin-api`) |
 | Configuration and data directory | the operating system's app-data folder for the identifier; IndexedDB inside the webview. No path is defined in the repository. |
-| Keychain account names | `source/<plugin>/<connection>`, `plugin/<id>/<name>` |
+| Keychain account names | `source/<plugin>/<connection>`, `plugin/<id>/<name>`, `link/identity` (this computer's link key) |
 | Environment variable prefix | `BOOTLEG_` (`BOOTLEG_SELFTEST*`, `BOOTLEG_SECRETS`, `BOOTLEG_CD_*`, `BOOTLEG_CAPTURE_*`, `BOOTLEG_CHECK_OFFLINE`, `BOOTLEG_LAN_LOG`, `BOOTLEG_JELLYFIN_*`, `BOOTLEG_PLEX_URL`); `SELFTEST_ALLOW_NO_AUTOPLAY` is the one without it |
-| Ports | 8800 dev server (loopback, `scripts/serve.mjs`); 8899 Car Thing bridge (the extension dials out); LAN media server and media proxy take an ephemeral port; 8766 is the stem server's |
+| Ports | 8800 dev server (loopback, `scripts/serve.mjs`); 8899 Car Thing bridge (the extension dials out); 8897 bootleg-pod players' link (dialled out; found by mDNS `_bootleg-link._tcp`); LAN media server and media proxy take an ephemeral port; 8766 is the stem server's |
 | Tag patterns | `v<x.y.z>` (app); `plugin/<id>/v…` and `ext/<id>/v…` are planned in `docs/UPDATES.md` and not in use |
 | On removable media | `.bootleg/` at the volume root; managed folder default `Music/bootleg` |
 | File formats | `bootleg-stem` (manifest `format`), `.bstem`, `.bsong`, `bootleg-notes` v1 |
@@ -106,6 +106,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
 | Vendored theme and skin formats, standard themes and skins | each format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js`, `SKIN_VERSION` in `src/lib/skins.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
+| Vendored bootleg-link | 0.1.0 (link protocol 1) | `vendor/bootleg-link/Cargo.toml` | bootleg-pod's | upstream has no tags; source commit in the vendoring commit message |
 
 ## Glossary
 | Canonical name | Meaning | Aliases |
@@ -144,13 +145,14 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 * `[SAFE-BOOTLEG-011]` **An experimental plugin is never shown as supported; "supported" needs a hardware log row.** Documented only, not enforced in code (`docs/PLUGIN-SPEC.md` §7).
 * `[SAFE-BOOTLEG-012]` **A theme that fails the format check is never applied, in whole or in part.** `applyTheme` in `src/lib/themes.js` (it calls `checkTheme` first); `tests/themes.test.mjs` ("refused whole") and `tests/themes.browser.test.mjs` (the stored-theme case) fail without it. Reason: theme values are written into the page's styles, and themes will come from other people.
 * `[SAFE-BOOTLEG-013]` **A skin never puts its own text on the page: every choice is looked up in the reader's lists, the one free-form value is checked path data, and a skin that fails the check is refused whole.** `applySkin`, `skinChoices`, and `PATH_RULE` in `src/lib/skins.js`; `tests/skins.test.mjs` ("refused whole", "unknown choices put nothing on the page") and the stored-skin case in `tests/themes.browser.test.mjs` fail without it. A skin format with a field for CSS, script, markup, fonts, or images would break this rule.
+* `[SAFE-BOOTLEG-014]` **bootleg talks to a bootleg-pod player only over the link (encrypted, mutually authenticated), only after the user paired it with a code confirmed on the player, and refuses a paired player whose key changed.** Owner go, 2026-11-28 (bootleg-pod SAFE-POD-011). Enforcement: `link_open` / `link_pair` in `src-tauri/src/link.rs` (`bootleg_link::check_player`; `Peers::add` only after the player answered `paired`); tests in `vendor/bootleg-link/src/tests.rs`. The computer's key rests in the OS credential store (`link/identity`).
 
 ## Contract gaps
 Most serious first. All found 2026-11-28 by reading; nothing was run.
 1. **Publishing playbook, Boundary pass; §6 Machine Facts Stay Out of Tracked Files** — a private LAN address at `docs/PLAN.md:134` and a link to the private home remote at `docs/STEM-FORMAT.md:4`, both in a public repository and its public history — found 2026-11-28.
 2. **§8 Vendored Code Is Read-Only; vendoring playbook, Read-only, pinned to a tag** — `vendor/bootleg-vizualizer/` was edited in place in `849c0ba` (version raised to 0.10.0, packs added, `core/pack-runtime.js` changed); upstream is at 0.9.4 and has no tags, so the copy matches no published version and no check proves equality — found 2026-11-28.
 3. **§1 Home Remote First / Commit, Push, and Publish Are Separate Approvals** — `origin` has two push addresses, so no push can reach the home remote alone and every push publishes; no private checkpoint is possible — found 2026-11-28.
-4. **§6 Local Listeners Authenticate; Threat Model Before Design** — `src-tauri/src/lan.rs:67` binds all interfaces with only an unguessable address as protection; the `bridge-thing` extension sends its key in a plain `ws://` address (`extensions/bridge-thing/extension.json:13`); no threat model document exists for either, and neither is in the user documentation as a security trade-off — found 2026-11-28.
+4. **§6 Local Listeners Authenticate; Threat Model Before Design** — *Bridge half being closed on branch `link` (2026-11-28): handhelds are reached over the link (threat model: bootleg-pod `contracts/link_protocol.md` §7), not by a `ws://` address with a key; the Car Thing app address on loopback is unchanged. The LAN media server half stays open.* Original finding: `src-tauri/src/lan.rs:67` binds all interfaces with only an unguessable address as protection; the `bridge-thing` extension sends its key in a plain `ws://` address (`extensions/bridge-thing/extension.json:13`); no threat model document exists for either, and neither is in the user documentation as a security trade-off — found 2026-11-28.
 5. **§6 Security Trade-Offs Are Documented** — the webview content security policy is switched off (`src-tauri/tauri.conf.json:11`) without a documented reason — found 2026-11-28.
 6. **§1 Flaky Means Broken; §1a Never weaken a check with a retry** — `scripts/selftest.sh:31-32` relaunches the app once when autoplay is refused, with the cause described as "sometimes"; `.github/workflows/build.yml:79` lets the Windows self-test fail without failing the build, and no known-failures list names it (§7) — found 2026-11-28.
 7. **§8 A Release Is a Tag; §1 Atomic Commits** — `v0.5.0` and `v0.6.0` are lightweight tags, not annotated; the 0.6.0 commit `7438186` holds the feature and the release together (14 files); 20 commits and about 30 changelog lines sit unreleased on `main` — found 2026-11-28.
