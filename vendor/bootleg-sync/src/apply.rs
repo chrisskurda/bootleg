@@ -71,6 +71,7 @@ fn copy_hashing(src: &Path, range: Option<(u64, u64)>, dest: &Path) -> Result<(u
 /// Hash a file as the medium has it now: past this computer's cache (macOS F_NOCACHE; Linux drops the file's clean
 /// cached pages first), so a write the card got wrong is seen, not the copy still in memory.
 pub fn read_back_hash(p: &Path) -> Result<(u64, String)> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     use std::os::unix::io::AsRawFd;
     let mut f = std::fs::File::open(p).map_err(|e| io_err(p, e))?;
     #[cfg(target_os = "macos")]
@@ -107,6 +108,7 @@ fn prune_empty(dev: &Device, rel: &str) {
 }
 
 pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transcoder: Option<&dyn Transcoder>) -> Result<Report> {
+    let _running = crate::applying::begin(&dev.volume).ok_or_else(|| Error::Refused("a sync is already running on this device".into()))?;
     if let Some(n) = plan.short_by {
         if dev.config.mode == Mode::Mirror {
             return Err(Error::Refused(format!("the selection does not fit: {n} bytes short. Choose less, free space, or use fill mode")));

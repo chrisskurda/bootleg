@@ -10,6 +10,7 @@
 //! let report = apply(&mut dev, &p, &mut (), None).unwrap();
 //! ```
 pub mod apply;
+pub mod applying;
 pub mod config;
 pub mod disk;
 pub mod journal;
@@ -126,7 +127,11 @@ impl Device {
         let config = DeviceConfig::parse(&text).map_err(|e| Error::Parse(file.clone(), e))?;
         let manifest = Manifest::load(&Self::meta_dir_of(volume).join("manifest.jsonl"), &config.id)?;
         let mut d = Device { volume: volume.to_path_buf(), config, manifest, recovered: None };
-        d.recovered = journal::recover(&mut d)?;
+        // a sync running now in this process is not interrupted: recovering it would delete its temporary copies,
+        // rewrite the manifest under it and end its journal (seen as "No such file" on rename, 2026-11-28)
+        if !applying::is_applying(volume) {
+            d.recovered = journal::recover(&mut d)?;
+        }
         Ok(d)
     }
 

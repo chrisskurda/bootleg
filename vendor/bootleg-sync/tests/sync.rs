@@ -333,3 +333,42 @@ fn read_back_hash_matches_what_was_written() {
     assert_eq!(n, data.len() as u64);
     assert_eq!((n, h), bootleg_sync::hash_file(&p).unwrap());
 }
+
+/// Opening the device while a sync runs (a page refresh, a settings change, the computer asking over Wi-Fi) must not
+/// "recover" the running sync: that deleted its temporary copies and ended its journal (2026-11-28).
+#[test]
+fn opening_during_a_sync_leaves_it_alone() {
+    struct Peek { vol: PathBuf, seen: usize }
+    impl bootleg_sync::apply::Progress for Peek {
+        fn step(&mut self, _done: usize, _total: usize, what: &str) {
+            if !what.starts_with("copy") { return }
+            let d = Device::open(&self.vol).unwrap();
+            assert!(d.recovered.is_none(), "a running sync was treated as interrupted: {:?}", d.recovered);
+            assert!(self.vol.join(".bootleg/journal.jsonl").exists(), "the running sync's journal was ended");
+            self.seen += 1;
+        }
+    }
+    let t = fixture();
+    let mut dev = Device::init(&t.vol, "Card", "test", Mode::Add, "Music").unwrap();
+    let items = [t.track("A/1.flac", &[1; 3000]), t.track("A/2.flac", &[2; 3000]), t.track("A/3.flac", &[3; 3000])];
+    let p = plan(&dev, &items, &[], &BIG, &PlanOptions::default()).unwrap();
+    let mut peek = Peek { vol: t.vol.clone(), seen: 0 };
+    let r = apply(&mut dev, &p, &mut peek, None).unwrap();
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    assert_eq!((peek.seen, r.copied), (3, 3));
+    // and a second sync on the same device while one runs is refused
+    struct Again { vol: PathBuf, refused: bool }
+    impl bootleg_sync::apply::Progress for Again {
+        fn step(&mut self, _: usize, _: usize, _: &str) {
+            if self.refused { return }
+            let mut d = Device::open(&self.vol).unwrap();
+            let empty = plan(&d, &[], &[], &BIG, &PlanOptions::default()).unwrap();
+            self.refused = matches!(apply(&mut d, &empty, &mut (), None), Err(Error::Refused(_)));
+        }
+    }
+    let more = [t.track("A/4.flac", &[4; 3000])];
+    let p = plan(&dev, &more, &[], &BIG, &PlanOptions::default()).unwrap();
+    let mut again = Again { vol: t.vol.clone(), refused: false };
+    apply(&mut dev, &p, &mut again, None).unwrap();
+    assert!(again.refused);
+}
