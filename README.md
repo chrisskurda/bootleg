@@ -50,6 +50,7 @@ npm install
 npm run dev            # build + serve the web app at http://localhost:8800
 npm test               # unit + browser end-to-end tests (needs Chrome and ffmpeg)
 npx tauri build        # the desktop app (needs Rust; see src-tauri/)
+npm run release:all    # every release build in one folder: desktop, bootleg-pod, visualizer (docs/RELEASING.md)
 ```
 `scripts/selftest.sh <built app>` and `scripts/linux/test.sh` run a headless self-test of the desktop app; `npm run perf` checks the performance budget.
 

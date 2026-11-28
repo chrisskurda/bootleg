@@ -16,7 +16,9 @@
     "perf": "node tests/perf.mjs 20000 --cpu 4",
     "check:version": "node scripts/check-version.mjs",
     "demo-library": "node scripts/make-demo-library.mjs cache/demo-library",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "release:build": "bash scripts/release-build.sh",
+    "release:all": "node scripts/release-all.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.6",

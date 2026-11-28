@@ -7,3 +7,5 @@ vendor/bootleg-vizualizer/cache/
 cache/
 plugins/*/native/target/
 src-tauri/plugin-api/target/
+release/
+release-all/
