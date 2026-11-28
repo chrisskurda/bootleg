@@ -1,5 +1,5 @@
 // Bridge: state snapshots and command handling against a fake player (no sockets, no DOM).
-import { Bridge } from './bridge.js';
+import { Bridge } from '../../src/lib/remote-bridge.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'PASS  ' : 'FAIL  ') + m); if (!c) fail++; };
 globalThis.setInterval = () => 0;
 const calls = [];

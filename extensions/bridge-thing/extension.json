@@ -3,14 +3,14 @@
   "name": "Car Thing bridge",
   "version": "0.3.0",
   "entry": "index.js",
-  "description": "Lets a Spotify Car Thing running the bootleg-bridge-thing app, or a bootleg-pod handheld, control playback and show what is playing. Connects to the bridgething desktop app on this computer, and to every handheld paired on the Devices page (encrypted).",
+  "description": "Lets a Spotify Car Thing running the bootleg-bridge-thing app control playback and show what is playing, through the bridgething desktop app on this computer. (bootleg-pod devices don't need this: pairing one on the Devices page brings remote control.)",
   "settings": [
     {
       "key": "url",
       "label": "Bridge addresses",
       "type": "text",
       "default": "ws://127.0.0.1:8899/bootleg",
-      "hint": "Where the bridgething desktop app listens (ws://127.0.0.1:8899/bootleg). Handhelds don't go here: pair them on the Devices page (Players on this network) and they connect by themselves."
+      "hint": "Where the bridgething desktop app listens (ws://127.0.0.1:8899/bootleg)."
     }
   ]
 }

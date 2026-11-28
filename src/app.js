@@ -38,7 +38,7 @@ import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadat
 import { Secrets, connKey, splitConfig, fullConfig, migrateConnections } from '/lib/secrets.js';
 import { VideoLinks } from '/lib/videos.js';
 import { initVideos } from '/lib/videos-ui.js';
-import { linkAvailable, pairedPlayers, LinkSocket } from '/lib/link.js';
+import { startRemoteLinks } from '/lib/remote-link.js';
 import { initShows } from '/lib/shows-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -464,8 +464,6 @@ const extApi = (id, meta = {}) => ({
   id, player, library: lib, toast,
   viz: { get pack() { return viz.pack; }, get packs() { return viz.packs; }, setPack: pid => viz.setPack(pid), onFrame: cb => viz.onFrame(cb) },
   settings: { get: (k, d) => store.get(`ext.${id}.${k}`, d), set: (k, v) => store.set(`ext.${id}.${k}`, v) },
-  // bootleg-pod players paired on the Devices page (src/lib/link.js): their sessions look like WebSockets; desktop only
-  link: linkAvailable() ? { players: () => pairedPlayers(), socket: playerId => new LinkSocket(playerId) } : null,
   secrets: secrets.scoped(id),       // every extension and plugin: passwords, tokens, keys, in the OS keychain (docs/SECRETS.md)
   ui: { addView: v => addExtView(id, v), openExternal: url => openExternal(url) },      // openExternal: https links, in the user's browser
   audio: { get context() { return feed.ctx; }, insert: (node, out) => player.insert(node, out) },
@@ -692,7 +690,9 @@ async function saveText(name, text, mime, fullPath) {
 }
 const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0) => acts.now(ts, i), shareOpts: () => settings, offline: () => offline });
 offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player });     // Settings → Offline (desktop)
-devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, offline });     // players and SD cards (desktop)
+// paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
+const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
+devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, offline, remotes });     // players and SD cards (desktop)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
   connTitle: id => libs.allConnections().find(c => c.conn.id === id)?.conn.title || '', spectroMode: () => settings.spectro,

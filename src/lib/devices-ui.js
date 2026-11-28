@@ -9,8 +9,8 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 
 import { initPlayers } from './players-ui.js';
 
-export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null }) {
-  const players = initPlayers({ h, toast });      // Players on this network (bootleg-pod over the link)
+export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null }) {
+  const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const known = () => store.get('devices.known', {});          // paired media this computer has seen, by id
   const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: m.players?.[0]?.name || k[m.id]?.player || '' }; store.set('devices.known', k); };
