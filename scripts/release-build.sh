@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Release build of the bootleg desktop app for the machine this runs on, with the same steps CI runs
 # (.github/workflows/build.yml): tests, native plugin tests, the Tauri build, and the self-test of the built app.
-#   scripts/release-build.sh [--skip-tests]
+#   scripts/release-build.sh [--skip-tests] [--no-install]
+#     on macOS (not in CI) the built app also replaces /Applications/bootleg.app; the old one goes to the Trash (owner, 2026-11-28)
 #     macOS  → release/bootleg-<version>-macos-<arch>.zip                 (the .app, zipped)
 #     Linux  → release/bootleg-<version>-linux-<arch>.deb and .AppImage
 #     Windows: use scripts/release-build.ps1 (docs/RELEASING.md)
@@ -13,10 +14,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SKIP_TESTS=0
+SKIP_TESTS=0; INSTALL=1
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
+    --no-install) INSTALL=0 ;;
     *) echo "release-build: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -108,4 +110,9 @@ else
 fi
 
 write_manifest complete
+# install on this Mac: the previous copy is moved to the Trash (recoverable), never deleted
+if [ "$(uname -s)" = Darwin ] && [ "$INSTALL" = 1 ] && [ -z "${CI:-}" ]; then
+  if [ -d /Applications/bootleg.app ]; then mv /Applications/bootleg.app "$HOME/.Trash/bootleg $(date +%Y-%m-%d\ %H.%M.%S).app"; fi
+  ditto "$BUNDLE_DIR/macos/bootleg.app" /Applications/bootleg.app && echo "installed: /Applications/bootleg.app (the previous one is in the Trash; quit and reopen bootleg to use this build)"
+fi
 echo; echo "bootleg $VERSION ($(git rev-parse --short HEAD)$SUFFIX) for $TARGET → $OUT/"; ls -la "$OUT"

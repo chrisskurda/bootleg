@@ -30,6 +30,8 @@ The command expects the `bootleg-vizualizer` and `bootleg-pod` checkouts beside 
 
 Options: `--only visualizer,desktop,pod` · `--skip-tests` (recorded as skipped, never as passed) · `--import <dir>` · `--out <dir>` · `--publish`.
 
+On a Mac (outside CI) `scripts/release-build.sh` also installs the app it built: the previous `/Applications/bootleg.app` goes to the Trash and the new one takes its place (owner, 2026-11-28); `--no-install` skips that. *Not yet run* (added 2026-11-28).
+
 A build from a tree with uncommitted changes carries `-dirty` in its file name and `"dirty": true` in the manifest.
 
 ## Building the other desktop targets

@@ -155,3 +155,6 @@ Planned 2026-11-26, nothing built. Phones and tablets could run everything the d
 - **Order:** (1) native audio engine shared with pod, (2) Android build of the mobile profile with server streaming, (3) phone as a network sync target with the offline subset, (4) iOS for personal installs only, until the audio engine and plugin story are proven.
 - **Test devices:** the Android range already listed in bootleg-pod's plan (Snapdragon 600-series to ~Gen 1).
 - **Open:** whether bootleg-pod keeps an Android shell at all (see its plan), and whether tablets get the full studio views.
+
+## Open: keychain prompts on every new build (owner, 2026-11-28)
+Opening a newly built bootleg asks for the login password once per stored secret (4+ times): macOS ties a keychain item's access to the app that made it, and builds are signed ad hoc, so each build is a stranger. Fixes to weigh: sign local builds with one stable self-made certificate ("Always Allow" then survives rebuilds), and keep all of bootleg's secrets in a single keychain item (one prompt at most). Not started.
