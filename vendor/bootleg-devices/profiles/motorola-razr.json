@@ -1,0 +1,41 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "motorola-razr",
+  "name": "Motorola razr (flip phone)",
+  "match": {
+    "os": "android",
+    "model": [
+      "razr"
+    ]
+  },
+  "support": "untested",
+  "tier": "full",
+  "hardware": {
+    "screen": {
+      "value": "1080x2640 inside, 1056x1066 outside",
+      "source": "measured, 2026-11-28 (razr+ 2023, adb)"
+    },
+    "touch": {
+      "value": "touch only",
+      "source": "measured, 2026-11-28"
+    }
+  },
+  "features": {
+    "remote": true,
+    "sync_card": false,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": true
+  },
+  "notes": [
+    {
+      "text": "Two screens: a tall portrait one inside and a nearly square one outside; the app has to handle switching between them when the phone is folded or opened.",
+      "source": "measured, 2026-11-28"
+    },
+    {
+      "text": "Android 13 on the razr+ 2023; no card slot, so Wi-Fi sync is the way music gets on.",
+      "source": "measured, 2026-11-28"
+    }
+  ]
+}
