@@ -10,6 +10,7 @@
 //! let report = apply(&mut dev, &p, &mut (), None).unwrap();
 //! ```
 pub mod apply;
+pub mod appledouble;
 pub mod applying;
 pub mod config;
 pub mod disk;

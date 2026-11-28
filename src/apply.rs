@@ -36,6 +36,8 @@ pub struct Report {
     /// files that read back wrong once and were written again (a medium that does this is worth testing)
     pub rewritten: usize,
     pub cancelled: bool,
+    /// macOS `._` companions of bootleg's own files removed (appledouble.rs)
+    pub companions_removed: usize,
 }
 
 /// Copy `src` (or just `range` = (offset, length) of it) to `dest`, hashing what was written.
@@ -154,6 +156,8 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
             Op::Delete { path, .. } => {
                 progress.step(i, total, &format!("delete {path}"));
                 let abs = dev.abs(path);
+                // its macOS companion goes with it (a Mac removes it itself; another computer would leave it behind)
+                crate::appledouble::remove_companion(&abs);
                 match std::fs::remove_file(&abs) {
                     Ok(()) => {}
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -240,5 +244,7 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
         dev.save_config()?;
     }
     journal::end(dev)?;
+    // last, after every write: the macOS companions of bootleg's own files and folders (owner amendment, 2026-11-28)
+    r.companions_removed = crate::appledouble::clean(dev);
     Ok(r)
 }
