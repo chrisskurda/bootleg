@@ -1,8 +1,8 @@
 // The mini player window: a small remote for the player in the main window (same origin, over a BroadcastChannel —
 // see lib/mini-host.js). It looks like the Car Thing app's Now page; it is drawn at 800×480 and scaled to the window.
 import { MINI_CHANNEL } from '/lib/mini-host.js';
-import { followStoredTheme } from '/lib/themes.js';
-followStoredTheme();
+import { followStoredLook } from '/lib/skins.js';
+followStoredLook();
 const $ = s => document.querySelector(s), T = window.__TAURI__;
 const ICONS = { play: 'M8 5v14l11-7z', pause: 'M6 5h4v14H6zM14 5h4v14h-4z', next: 'M6 5v14l9-7zM17 5h2v14h-2z', prev: 'M18 5v14l-9-7zM5 5h2v14H5z',
   shuffle: 'M16 3h5v5l-1.8-1.8L4 21.4 2.6 20 17.8 4.8zM3 4.4 4.4 3l5 5-1.4 1.4zM15 15l1.4-1.4 3.8 3.8L21 16v5h-5l1.8-1.8z', repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z',

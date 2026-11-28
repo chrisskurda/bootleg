@@ -8,9 +8,8 @@ export const THEME_VERSION = 1;
 /** The color roles of format 1, in the order of theme_format.md §2 (the order failures are reported in). */
 export const COLOR_KEYS = ['bg', 'well', 'rail', 'panel', 'panel2', 'hover', 'line', 'stage', 'ink', 'muted', 'faint',
   'accent', 'accent_hover', 'on_accent', 'accent2', 'sel', 'sel_line', 'ok', 'warn', 'bad', 'star', 'info'];
-/** Where the main window leaves the theme in use, for the mini player window (and for the next start, before the catalog loads). */
+/** Where the main window leaves the look in use (a theme or a skin), for the mini player window and for the next start, before the catalog loads. skins.js reads it. */
 export const STORED_THEME_KEY = 'theme.applied';
-const STORAGE_PREFIX = 'bootleg.';     // app.js's settings store writes its keys under this
 const ID_RULE = /^[a-z0-9][a-z0-9-]{0,39}$/, COLOR_RULE = /^#[0-9a-fA-F]{6}$/, NAME_MAX = 40;
 
 /**
@@ -71,14 +70,4 @@ export function applyTheme(theme, root = document.documentElement) {
   for (const [k, v] of Object.entries(cssVars(theme))) root.style.setProperty(k, v);
   root.style.colorScheme = theme.scheme; root.dataset.theme = theme.id;
   return true;
-}
-/**
- * For a window that has no settings of its own (the mini player): use the theme the main window left in storage, and
- * follow it when it changes. Storage that is missing or unreadable leaves the default theme from theme.css.
- */
-export function followStoredTheme(storage = globalThis.localStorage, root = document.documentElement) {
-  const key = STORAGE_PREFIX + STORED_THEME_KEY;
-  const use = raw => { try { if (raw) applyTheme(JSON.parse(raw), root); } catch { /* not JSON: keep the current theme */ } };
-  try { use(storage.getItem(key)); } catch { /* storage blocked: keep the default */ }
-  addEventListener('storage', e => { if (e.key === key) use(e.newValue); });
 }

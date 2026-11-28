@@ -10,19 +10,19 @@
   /* The mini player: the Car Thing app's Now page (bootleg-bridge-thing), drawn at its 800×480 size and scaled to the window. */
   :root { --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }      /* colors: the theme (theme.css is the default; mini.js follows the main window's choice) */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font: 16px system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font: 16px var(--sans, system-ui, -apple-system, "Segoe UI", sans-serif); -webkit-font-smoothing: antialiased; user-select: none; }
   button { font: inherit; color: inherit; cursor: pointer; }
   #stage { position: absolute; left: 0; top: 0; width: 800px; height: 480px; transform-origin: 0 0; }
   .top { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; -webkit-app-region: drag; }
   .top button, .top .pill { -webkit-app-region: no-drag; }
   .wordmark { font-size: 18px; letter-spacing: .025em; } .wordmark b { color: var(--accent); }
-  .pills { display: flex; gap: 8px; } .pill { border-radius: 99px; background: var(--panel2); padding: 4px 12px; font-size: 14px; color: var(--muted); } .pill.ok { color: var(--ok); }
+  .pills { display: flex; gap: 8px; } .pill { border-radius: calc(99px * var(--r, 1)); background: var(--panel2); padding: 4px 12px; font-size: 14px; color: var(--muted); } .pill.ok { color: var(--ok); }
   .now { display: flex; gap: 24px; height: 440px; padding: 8px 20px 0; }
   .left { width: 248px; flex: none; display: flex; flex-direction: column; gap: 10px; }
-  .art { width: 248px; height: 248px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(135deg, var(--sel), color-mix(in srgb, var(--accent2) 14%, var(--panel))); padding: 0; display: grid; place-items: center; font-size: 60px; color: var(--faint); }
+  .art { width: 248px; height: 248px; border-radius: calc(16px * var(--r, 1)); overflow: hidden; border: 1px solid var(--line); background: linear-gradient(135deg, var(--sel), color-mix(in srgb, var(--accent2) 14%, var(--panel))); padding: 0; display: grid; place-items: center; font-size: 60px; color: var(--faint); }
   .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .btn { height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); font-size: 18px; transition: transform .1s; }
+  .btn { height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: calc(12px * var(--r, 1)); border: 1px solid var(--line); background: var(--panel2); font-size: 18px; transition: transform .1s; }
   .btn:hover { background: var(--hover); } .btn:active { transform: scale(.95); } .btn.on { border-color: var(--sel-line); background: var(--sel); color: var(--accent); } .btn.off { opacity: .4; }
   .right { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding-bottom: 12px; }
   .meta { min-height: 118px; }
@@ -31,15 +31,16 @@
   .album { font-size: 15px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .idle { padding-top: 24px; font-size: 24px; color: var(--muted); }
   .slider { position: relative; height: 56px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
-  .slider .trk { height: 12px; width: 100%; border-radius: 99px; background: var(--panel2); overflow: hidden; } .slider .fill { height: 100%; border-radius: 99px; background: var(--accent); width: 0; }
+  .slider .trk { height: 12px; width: 100%; border-radius: calc(99px * var(--r, 1)); background: var(--panel2); overflow: hidden; } .slider .fill { height: 100%; border-radius: calc(99px * var(--r, 1)); background: var(--accent); width: 0; }
   .slider .knob { position: absolute; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; border: 2px solid var(--bg); background: var(--ink); left: 0; }
   .times { margin-top: -4px; display: flex; justify-content: space-between; font: 14px var(--mono); color: var(--muted); } .times .pills .pill { font-family: system-ui, sans-serif; }
   .row { display: flex; align-items: center; gap: 12px; }
-  .big { height: 96px; flex: 1; } .play { height: 96px; flex: 1.5; display: grid; place-items: center; border-radius: 16px; border: 0; background: var(--accent); color: var(--on-accent); transition: transform .1s; } .play:active { transform: scale(.95); }
+  .big { height: 96px; flex: 1; } .play { height: 96px; flex: 1.5; display: grid; place-items: center; border-radius: calc(16px * var(--r, 1)); border: 0; background: var(--accent); color: var(--on-accent); transition: transform .1s; } .play:active { transform: scale(.95); }
   .vol .btn { width: 64px; } .vol .slider { flex: 1; min-width: 0; } .vol .n { width: 48px; text-align: right; font-family: var(--mono); color: var(--muted); }
   [hidden] { display: none !important; }
   .wait { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 48px; background: var(--bg); } .wait .wordmark { font-size: 48px; } .wait .msg { margin-top: 16px; font-size: 24px; color: var(--muted); }
 </style>
+<link rel="stylesheet" href="/skin.css">
 </head>
 <body>
 <div id="stage">

@@ -1,0 +1,20 @@
+/* bootleg — what a skin can change besides colors (skin format 1, vendor/bootleg-ui/skin_format.md). lib/skins.js sets
+   the attributes and variables used here from a checked skin; nothing in this file runs unless a skin is in use.
+   Shared by the main window and the mini player. Corner shape needs no rule: radii are written as calc(Npx * var(--r, 1)). */
+:root { --inv-bg: var(--ink); --inv-ink: var(--bg); }      /* fixed at the root, so a reversed row can still name the page's own colors */
+
+/* wordmark treatments: the text stays "bootleg" with "leg" set apart */
+[data-wordmark="mono"] .wordmark { font-family: var(--mono); letter-spacing: 0; }
+[data-wordmark="block"] .wordmark b { background: var(--accent); color: var(--on-accent); padding: 0 .28em; margin-left: .14em; border-radius: calc(4px * var(--r, 1)); }
+
+/* effects */
+/* scanlines: drawn over everything and never in the way of a click. Dialogs in the browser's top layer sit above them. */
+[data-effects~="scanlines"] body::after { content: ""; position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 2px, color-mix(in srgb, var(--ink) 10%, transparent) 2px 3px); }
+[data-effects~="glow"] .wordmark b, [data-effects~="glow"] h1, [data-effects~="glow"] h2 { text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 75%, transparent); }
+/* inverse selection: the row's own text roles are pointed at the page background, so everything inside it reverses with it */
+[data-effects~="inverse_selection"] :is(.nav.on, .row.playing, .qi.cur, .srow2.sel, .orow.sel, .arow.sel, .seg button.on, .pltracks li.hit, .btn.on) { background: var(--inv-bg); border-color: var(--inv-bg); color: var(--inv-ink); --ink: var(--inv-ink); --muted: var(--inv-ink); --faint: var(--inv-ink); --accent: var(--inv-ink); --star: var(--inv-ink); --dim: color-mix(in srgb, var(--inv-ink) 45%, var(--inv-bg)); }
+
+/* graphics: the mark where there is no cover picture. The glyph in the markup is hidden (font-size 0 must beat the
+   size rules of each cover variant, hence !important) and the skin's outline is drawn in the text color instead. */
+[data-graphics~="cover_placeholder"] .cover.ph, [data-graphics~="cover_placeholder"] .art:not(:has(img)) { font-size: 0 !important; }
+[data-graphics~="cover_placeholder"] .cover.ph::before, [data-graphics~="cover_placeholder"] .art:not(:has(img))::before { content: ""; width: 42%; aspect-ratio: 1; background: currentColor; -webkit-mask: var(--ph-mask) center / contain no-repeat; mask: var(--ph-mask) center / contain no-repeat; }

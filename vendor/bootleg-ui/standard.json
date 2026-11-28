@@ -5,6 +5,7 @@
     "light": "bootleg-light"
   },
   "themes": [ "bootleg-dark", "bootleg-light", "midnight", "ember", "moss", "paper" ],
+  "skins": [ "scanline" ],
   "legibility": [
     {
       "fg": [ "ink" ],

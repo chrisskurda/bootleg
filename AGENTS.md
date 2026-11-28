@@ -42,7 +42,7 @@ They stay where they are; this layer does not restate them.
 * `docs/SECRETS.md` — where secrets rest and how plugins reach them.
 * `docs/STEM-FORMAT.md` — stem format version 1 (versions 2 and 3 live in bootleg-stemserver's `contracts/song_format.md`).
 * `docs/VIDEOS.md`, `docs/plugins/*.md` — per-feature and per-plugin rules, including each plugin's hardware log.
-* `docs/THEMES.md` — how the app uses themes, the theme decisions, and the plan for skins, device tabs, and device profiles. The theme format itself is `vendor/bootleg-ui/theme_format.md` (canonical in bootleg-pod's `contracts/ui/`).
+* `docs/THEMES.md` — how the app uses themes and skins, the decisions, and the plan for the skinning tool, other platforms, device tabs, and device profiles. The formats themselves are `vendor/bootleg-ui/theme_format.md` and `skin_format.md` (canonical in bootleg-pod's `contracts/ui/`).
 * `docs/PLAN.md` — design notes, dated decisions, status. The only decision record in the repository.
 * `vendor/bootleg-vizualizer/VENDORING.md`, `vendor/bootleg-sync/README.md` — how each vendored tree is meant to be updated.
 
@@ -104,7 +104,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
 | Extension `equalizer` | 0.1.0 | `extensions/equalizer/extension.json` | none | none yet |
 | Vendored bootleg-vizualizer | 0.10.0 | `vendor/bootleg-vizualizer/VERSION` | its own | upstream has no tags |
-| Vendored theme format and standard themes | format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js` | bootleg-pod's | upstream has no tags |
+| Vendored theme and skin formats, standard themes and skins | each format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js`, `SKIN_VERSION` in `src/lib/skins.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
 
 ## Glossary
@@ -123,7 +123,8 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Car Thing bridge | the `bridge-thing` extension, which connects out to the bootleg-bridge-thing app or a bootleg-pod handheld | bridge, bridgething |
 | Record plugin | plugin id `capture` | capture |
 | theme | a color scheme in theme format 1: 22 color roles, nothing else | color scheme, colorscheme |
-| skin | planned: a theme plus a fixed list of allowed changes (fonts, shapes, graphics, wordmark treatment, effects) | |
+| skin | a file in skin format 1: a theme plus choices from fixed lists (font family, corners, wordmark treatment, effects, cover placeholder) | |
+| look | what a window is wearing: a theme or a skin | |
 | device profile | planned: a data file per kind of player with its hardware facts, supported features, and platform notes | |
 | device tab | planned: the page for one paired device, showing its profile | |
 
@@ -142,6 +143,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 * `[SAFE-BOOTLEG-010]` **`vendor/` is read-only.** Documented only, not enforced in code (`README.md` "Vendored", `vendor/bootleg-vizualizer/VENDORING.md`), and currently broken; see Contract gaps. Enforced for `vendor/bootleg-ui/` alone since 2026-11-28: `tests/themes.test.mjs` compares every file with the hash in `SOURCE.json`.
 * `[SAFE-BOOTLEG-011]` **An experimental plugin is never shown as supported; "supported" needs a hardware log row.** Documented only, not enforced in code (`docs/PLUGIN-SPEC.md` §7).
 * `[SAFE-BOOTLEG-012]` **A theme that fails the format check is never applied, in whole or in part.** `applyTheme` in `src/lib/themes.js` (it calls `checkTheme` first); `tests/themes.test.mjs` ("refused whole") and `tests/themes.browser.test.mjs` (the stored-theme case) fail without it. Reason: theme values are written into the page's styles, and themes will come from other people.
+* `[SAFE-BOOTLEG-013]` **A skin never puts its own text on the page: every choice is looked up in the reader's lists, the one free-form value is checked path data, and a skin that fails the check is refused whole.** `applySkin`, `skinChoices`, and `PATH_RULE` in `src/lib/skins.js`; `tests/skins.test.mjs` ("refused whole", "unknown choices put nothing on the page") and the stored-skin case in `tests/themes.browser.test.mjs` fail without it. A skin format with a field for CSS, script, markup, fonts, or images would break this rule.
 
 ## Contract gaps
 Most serious first. All found 2026-11-28 by reading; nothing was run.
@@ -187,10 +189,10 @@ As of commit `a022fdb` (2026-11-28); read from a worktree of that commit, and no
 * Whether this file's gap list should be public as written, since merging it to `main` publishes it.
 * The "not yet asked" kickoff rows, first: localization intent, the weakest supported device, the installed copy on the owner's machine.
 
-**Themes (2026-11-28, branch `themes`, on top of the `performances` checkpoint `0d121df`):** built on the desktop and web app; see `docs/THEMES.md`. Still open: skins, the skin template and web tool, themes on bootleg-pod and the Car Thing app, device tabs and device profiles. `src/app.js` grew by five lines of wiring and is still over the size limit (gap 12). Found while verifying, not fixed: the desktop self-test is intermittent on this Mac with or without the theme work (the Plex music-video step times out; some runs stop early with most results missing), and its required-results check treats any non-empty value as a pass, so a `startup` value of `'error: …'` or `'timeout'` would count as passed (`scripts/selftest.sh:40`).
+**Themes (2026-11-28, branch `themes`, on top of the `performances` checkpoint `0d121df`):** built on the desktop and web app, skins included (skin format 1, the Scanline skin); see `docs/THEMES.md`. Still open: the skin template and web tool, loading a theme or skin from a file, themes and skins on bootleg-pod and the Car Thing app, device tabs and device profiles. `src/app.js` grew by five lines of wiring and is still over the size limit (gap 12). Found while verifying, not fixed: the desktop self-test is intermittent on this Mac with or without the theme work (the Plex music-video step times out; some runs stop early with most results missing), and its required-results check treats any non-empty value as a pass, so a `startup` value of `'error: …'` or `'timeout'` would count as passed (`scripts/selftest.sh:40`).
 
 **Unverified work (tier):**
-* Themes on Linux and Windows desktop builds — not built or run (the macOS desktop build was). `color-mix()` needs a current system webview; an old WebKitGTK would show tints wrong.
+* Themes and skins on Linux and Windows desktop builds — not built or run (the macOS desktop build was). `color-mix()` needs a current system webview; an old WebKitGTK would show tints wrong.
 * Themes with a real library, and the CD, Record, Library check and Scrobbling plugin pages in a light theme — the browser tests use generated fixtures; the plugin pages were not looked at in a light theme.
 * CD plugin on real drives — simulator only (`CHANGELOG.md` says "experimental until it has been checked on real drives").
 * Windows desktop self-test — runs in CI but may fail without blocking.

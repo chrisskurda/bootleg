@@ -1,0 +1,2073 @@
+{
+ "format": "bootleg-skin-cases",
+ "spec": "skin_format.md",
+ "reader_version": 1,
+ "tokens": {
+  "family": [
+   "sans",
+   "mono",
+   "serif",
+   "rounded"
+  ],
+  "corners": [
+   "soft",
+   "square",
+   "round"
+  ],
+  "wordmark": [
+   "standard",
+   "mono",
+   "block"
+  ],
+  "effects": [
+   "scanlines",
+   "glow",
+   "inverse_selection"
+  ],
+  "slots": [
+   "cover_placeholder"
+  ]
+ },
+ "cases": [
+  {
+   "name": "the scanline skin",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "ok"
+  },
+  {
+   "name": "only the required fields: every choice takes its default",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    }
+   },
+   "result": "ok"
+  },
+  {
+   "name": "unknown fields, slots and well-formed tokens are not errors",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "handwritten",
+     "size": "large"
+    },
+    "shape": {
+     "corners": "cut"
+    },
+    "wordmark": {
+     "style": "stencil"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection",
+     "rain"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     },
+     "future_slot": {
+      "path": "not checked"
+     }
+    },
+    "author": "someone"
+   },
+   "result": "ok"
+  },
+  {
+   "name": "empty effects and empty graphics",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [],
+    "graphics": {}
+   },
+   "result": "ok"
+  },
+  {
+   "name": "an array is not a skin",
+   "skin": [],
+   "result": "not_object"
+  },
+  {
+   "name": "null is not a skin",
+   "skin": null,
+   "result": "not_object"
+  },
+  {
+   "name": "a theme document is not a skin",
+   "skin": {
+    "format": "bootleg-theme",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "scheme": "light",
+    "colors": {
+     "bg": "#c3cbbb",
+     "well": "#cfd6c8",
+     "rail": "#b9c2b1",
+     "panel": "#cad1c3",
+     "panel2": "#b8c1af",
+     "hover": "#a9b3a0",
+     "line": "#8f9a86",
+     "stage": "#1a2017",
+     "ink": "#161c13",
+     "muted": "#3f4a3a",
+     "faint": "#5d6857",
+     "accent": "#161c13",
+     "accent_hover": "#2c3527",
+     "on_accent": "#c3cbbb",
+     "accent2": "#2f3a2a",
+     "sel": "#a9b3a0",
+     "sel_line": "#5d6857",
+     "ok": "#2a3324",
+     "warn": "#2a3324",
+     "bad": "#2a3324",
+     "star": "#161c13",
+     "info": "#2a3324"
+    }
+   },
+   "result": "format"
+  },
+  {
+   "name": "version as a string",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": "1",
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "version"
+  },
+  {
+   "name": "a newer version is refused",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 2,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "version_newer"
+  },
+  {
+   "name": "id with a path in it",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "../x",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "id"
+  },
+  {
+   "name": "empty name",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "name"
+  },
+  {
+   "name": "no theme",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "theme",
+   "detail": {
+    "result": "not_object"
+   }
+  },
+  {
+   "name": "a theme id in place of a theme",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": "bootleg-dark",
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "theme",
+   "detail": {
+    "result": "not_object"
+   }
+  },
+  {
+   "name": "a theme missing a color",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "theme",
+   "detail": {
+    "result": "color_missing",
+    "key": "star"
+   }
+  },
+  {
+   "name": "a theme with a color that could carry CSS",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "red; background: url(x)",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "theme",
+   "detail": {
+    "result": "color_invalid",
+    "key": "bg"
+   }
+  },
+  {
+   "name": "a theme of a newer theme version",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 2,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "theme",
+   "detail": {
+    "result": "version_newer"
+   }
+  },
+  {
+   "name": "type as a string",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": "mono",
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "type"
+  },
+  {
+   "name": "a font family that is not a token (a font stack)",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "Comic Sans MS, cursive"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "type"
+  },
+  {
+   "name": "a font family that tries to carry CSS",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "x;} body{display:none"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "type"
+  },
+  {
+   "name": "family as a number",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": 1
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "type"
+  },
+  {
+   "name": "shape as an array",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": [],
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "shape"
+  },
+  {
+   "name": "corners with an upper-case letter",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "Square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "shape"
+  },
+  {
+   "name": "corners as a pixel size",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "4px"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "shape"
+  },
+  {
+   "name": "wordmark as null",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": null,
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "wordmark"
+  },
+  {
+   "name": "a wordmark that tries to change the text",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "my player"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "wordmark"
+  },
+  {
+   "name": "a token longer than 24 characters",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "aaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "wordmark"
+  },
+  {
+   "name": "effects as an object",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": {
+     "scanlines": true
+    },
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "effects"
+  },
+  {
+   "name": "an effect twice",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "glow",
+     "glow"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "effects"
+  },
+  {
+   "name": "more than 8 effects",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "a",
+     "b",
+     "c",
+     "d",
+     "e",
+     "f",
+     "g",
+     "h",
+     "i"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "effects"
+  },
+  {
+   "name": "an effect that is not a token",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "<script>"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "effects"
+  },
+  {
+   "name": "graphics as an array",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": []
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "a slot given as a bare string",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": "M0 0z"
+    }
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "a path that is markup",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M0 0\"/><script>alert(1)</script>"
+     }
+    }
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "a path with a url in it",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M0 0 url(http://x)"
+     }
+    }
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "a path that does not start with a move",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "L5 5z"
+     }
+    }
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "an empty path",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": ""
+     }
+    }
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "a path longer than 2000 characters",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "light",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": [
+     "scanlines",
+     "inverse_selection"
+    ],
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M0 0 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1 l1 1"
+     }
+    }
+   },
+   "result": "graphics"
+  },
+  {
+   "name": "the first failing rule is reported: the theme before the effects",
+   "skin": {
+    "format": "bootleg-skin",
+    "version": 1,
+    "id": "scanline",
+    "name": "Scanline",
+    "theme": {
+     "format": "bootleg-theme",
+     "version": 1,
+     "id": "scanline",
+     "name": "Scanline",
+     "scheme": "auto",
+     "colors": {
+      "bg": "#c3cbbb",
+      "well": "#cfd6c8",
+      "rail": "#b9c2b1",
+      "panel": "#cad1c3",
+      "panel2": "#b8c1af",
+      "hover": "#a9b3a0",
+      "line": "#8f9a86",
+      "stage": "#1a2017",
+      "ink": "#161c13",
+      "muted": "#3f4a3a",
+      "faint": "#5d6857",
+      "accent": "#161c13",
+      "accent_hover": "#2c3527",
+      "on_accent": "#c3cbbb",
+      "accent2": "#2f3a2a",
+      "sel": "#a9b3a0",
+      "sel_line": "#5d6857",
+      "ok": "#2a3324",
+      "warn": "#2a3324",
+      "bad": "#2a3324",
+      "star": "#161c13",
+      "info": "#2a3324"
+     }
+    },
+    "type": {
+     "family": "mono"
+    },
+    "shape": {
+     "corners": "square"
+    },
+    "wordmark": {
+     "style": "mono"
+    },
+    "effects": "x",
+    "graphics": {
+     "cover_placeholder": {
+      "path": "M9 3h9v4h-6v10.5a3.5 3.5 0 1 1-3-3.46z"
+     }
+    }
+   },
+   "result": "theme",
+   "detail": {
+    "result": "scheme"
+   }
+  }
+ ]
+}

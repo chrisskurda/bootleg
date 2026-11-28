@@ -6,7 +6,7 @@ A theme is a color scheme for a bootleg player: one small JSON file that names a
 
 This directory is the canonical home of the format and of the standard themes. Other repositories carry a copy that names the commit it was taken from and is never edited there. Change the rules here first.
 
-**Themes are colors only.** Fonts, shapes, graphics, wordmark treatment, and effects belong to *skins*, a separate format layered on top of a theme (not defined yet). A theme cannot remove or restyle the bootleg wordmark.
+**Themes are colors only.** Fonts, shapes, graphics, wordmark treatment, and effects belong to *skins*, a separate format that contains a theme (`skin_format.md`). A theme cannot remove or restyle the bootleg wordmark.
 
 **The standard themes are bootleg's own.** Their palettes were made for bootleg. Published design systems were used as inspiration for how roles are organized, and nothing was copied from them: no palettes, names, or files (owner decision, 2026-11-28).
 
