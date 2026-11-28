@@ -141,6 +141,6 @@ const CSS = `
 .scrow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .scgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .sccard { background: var(--panel2); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; justify-items: start; } .sccard h4 { margin: 0; }
-.scok { color: #5fd28a; } .scbad { color: #ff8a8a; }
+.scok { color: var(--ok); } .scbad { color: var(--bad); }
 .sclog { list-style: none; margin: 0; padding: 0; font-size: 12px; display: grid; gap: 3px; max-height: 260px; overflow: auto; }
 `;

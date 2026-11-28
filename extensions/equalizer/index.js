@@ -25,8 +25,9 @@ export function activate(api) {
     if (!curve) return; const w = curve.width = curve.clientWidth * devicePixelRatio || 600, hgt = curve.height = 120 * devicePixelRatio, g = curve.getContext('2d'), n = 200;
     const fr = new Float32Array(n).map((_, i) => 20 * Math.pow(1000, i / (n - 1))), mag = new Float32Array(n).fill(1), m = new Float32Array(n), ph = new Float32Array(n);
     for (const b of filters) { b.getFrequencyResponse(fr, m, ph); for (let i = 0; i < n; i++) mag[i] *= m[i]; }
-    g.clearRect(0, 0, w, hgt); g.strokeStyle = '#272d42'; g.beginPath(); g.moveTo(0, hgt / 2); g.lineTo(w, hgt / 2); g.stroke();
-    g.strokeStyle = on ? '#ff5fd2' : '#5d6585'; g.lineWidth = 2 * devicePixelRatio; g.beginPath();
+    const themed = (name, fallback) => getComputedStyle(document.body).getPropertyValue(name).trim() || fallback;      // drawn in the theme's colors (as of this paint)
+    g.clearRect(0, 0, w, hgt); g.strokeStyle = themed('--line', '#272d42'); g.beginPath(); g.moveTo(0, hgt / 2); g.lineTo(w, hgt / 2); g.stroke();
+    g.strokeStyle = on ? themed('--accent2', '#ff5fd2') : themed('--faint', '#5d6585'); g.lineWidth = 2 * devicePixelRatio; g.beginPath();
     for (let i = 0; i < n; i++) { const db = 20 * Math.log10(mag[i]) + preamp, y = hgt / 2 - db / 15 * (hgt / 2); i ? g.lineTo(i / (n - 1) * w, y) : g.moveTo(0, y); } g.stroke();
   }
   const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v); } e.append(...kids); return e; };
@@ -37,7 +38,7 @@ export function activate(api) {
     const preIn = el('input', { type: 'range', min: -12, max: 6, step: 0.5, value: preamp, oninput: e => { preamp = +e.target.value; preOut.textContent = fmtDb(preamp); apply(); }, onchange: save }), preOut = el('span', { class: 'mono small' }, fmtDb(preamp));
     vals = BANDS.map((_, i) => el('span', { class: 'mono small' }, fmtDb(gains[i])));
     sliders = BANDS.map((f, i) => { const s = el('input', { type: 'range', min: -12, max: 12, step: 0.5, value: gains[i], 'aria-label': label(f) + ' Hz', oninput: e => { gains[i] = +e.target.value; vals[i].textContent = fmtDb(gains[i]); presetSel.value = ''; apply(); }, onchange: save }); return s; });
-    curve = el('canvas', { style: 'width:100%;height:120px;display:block;background:#0f1320;border-radius:8px;margin:12px 0' });
+    curve = el('canvas', { style: 'width:100%;height:120px;display:block;background:var(--well);border-radius:8px;margin:12px 0' });
     root.append(el('div', { style: 'max-width:760px;padding-top:14px' },
       el('div', { class: 'toolbar', style: 'display:flex;gap:12px;align-items:center;flex-wrap:wrap' }, el('h3', { style: 'margin:0' }, 'Equalizer'), el('label', { class: 'muted' }, onBox, ' on'), presetSel, el('label', { class: 'muted', style: 'display:flex;gap:6px;align-items:center' }, 'Preamp ', preIn, preOut)),
       curve,

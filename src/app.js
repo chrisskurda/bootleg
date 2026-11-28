@@ -8,6 +8,7 @@ import { h, plural } from '/lib/controls.js';
 import { MemoryBackend } from '/lib/notes.js';
 import { VirtualList } from '/lib/vlist.js';
 import { albumPane } from '/lib/album-pane.js';
+import { initThemes } from '/lib/themes-ui.js';
 import { albumKey } from '/lib/album-details.js';
 import { initNotes, trackKey, stars, migrateRemoteKeys } from '/lib/notes-ui.js';
 import { getSource, listSources, registerSource, unregisterSource } from '/lib/sources/index.js';
@@ -220,6 +221,7 @@ let metaChosen; try { metaChosen = new Chosen(SELF || !window.indexedDB ? new Ma
 if (TAURI) lib.nativeReader = makeNativeTagReader(() => [...lib._covers.keys()]); else lib.tagPool = makeTagPool();      // desktop: tags are read in Rust; web: in workers
 const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true };
 const settings = { ...DEFAULTS, ...store.get('settings', {}) };
+const themes = initThemes({ h, store, toast, get: () => settings.theme, set: id => { settings.theme = id; applySettings(); } });      // Settings → Appearance
 let cache; try { cache = SELF ? new LibCache('bootleg-selftest-' + Date.now()) : settings.cacheEnabled ? new LibCache() : new NullCache(); } catch { cache = new NullCache(); }
 function applySettings() { const inc = lib.includeRenders; lib.includeRenders = settings.includeRenders !== false; if (inc !== lib.includeRenders) lib._changed(); player.stemPolicy = settings.stemsLoad; applyTransition(); lib.concurrency = Math.max(1, Math.min(32, +settings.tagConcurrency || 6)); lib.setNfoOptions({ useNfo: settings.useNfo, nfoFill: settings.nfoFill }); lib.setPerfOptions({ usePerf: settings.usePerf !== false, perfFill: settings.perfFill !== false }); store.set('settings', settings); armRescan(); }
 function applyTransition() { const t = transitionOf(settings.transition, settings.matchTempo), c = player.transition; if (t.mode !== c.mode || t.seconds !== c.seconds || t.match !== c.match) player.setTransition(t); }
@@ -575,6 +577,7 @@ async function paintSettings() {
     L.roots.length ? h('div', { class: 'lib-roots' }, ...L.roots.map(r => h('span', {}, h('code', {}, r), ' ', h('button', { class: 'link', onclick: async () => { libs.removeRoot(L.id, r); if (!libs.ofRoot(r)) await cache.delIndex(r).catch(() => {}); lib.removeMissing(r, new Set(), L.id); renderAll(); paintSettings(); } }, 'remove')))) : h('div', { class: 'muted small' }, TAURI ? 'No folders yet.' : 'In the browser, files you add stay for this session (the desktop app remembers folders).')));
   const newName = h('input', { placeholder: 'New library name…', id: 'newLibName' }), newMode = h('select', { id: 'newLibMode' }, ...Object.entries(MODES).map(([k, m]) => h('option', { value: k }, m.label)));
   box.replaceChildren(
+    ...themes.rows(row),
     h('h3', {}, 'Libraries'), ...libCards,
     h('div', { class: 'lib-head' }, newName, newMode, h('button', { class: 'btn primary', id: 'newLibBtn', onclick: () => { const l = libs.add(newName.value, newMode.value); libs.setActive(l.id); lib.scope = l.id; paintLibSel(); renderAll(); paintSettings(); } }, 'Create library')),
     h('div', { class: 'muted small' }, 'Notes, ratings and tags belong to the recording, so they follow it across libraries. A library’s mode only chooses which fields and tools are offered.'),
@@ -842,6 +845,7 @@ async function selfTest(dir) {
       const res = await tf.apply(await tf.pending()); await wait(() => lt.tagged && !lt.edited && lt.title === 'Self Test Edited', 15000).catch(() => {});
       const back = await lib.nativeReader(lt.src.path); out.tagWrite = res.length === 1 && res[0].ok && back?.title === 'Self Test Edited' && String(back?.year) === '1999' && trackKey(lt) !== k0; if (!out.tagWrite) out.tagWriteDiag = JSON.stringify({ res: res.map(r => r.error || r.path), back: back && { title: back.title, year: back.year } });
     }
+    { const result = await themes.selfTest(); out.theme = result === true; if (!out.theme) out.themeDiag = String(result); }      // a light theme really recolors this webview (derived tints included), then the default comes back
     // minimizing the main window brings up the mini player, which connects back to the player; restoring puts it away
     // (a display with no window manager — CI's virtual one — cannot minimize: then the window is opened directly)
     try {
