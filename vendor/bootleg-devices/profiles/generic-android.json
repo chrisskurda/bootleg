@@ -1,0 +1,25 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "generic-android",
+  "name": "Android device",
+  "match": {
+    "os": "android"
+  },
+  "support": "untested",
+  "tier": "full",
+  "hardware": {},
+  "features": {
+    "remote": true,
+    "sync_card": true,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": true
+  },
+  "notes": [
+    {
+      "text": "pod leads on Android; almost any device runs it.",
+      "source": "owner, 2026-11-28"
+    }
+  ]
+}

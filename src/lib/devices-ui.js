@@ -21,7 +21,8 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
 
   async function refresh() {
     if (!invoke || loading) return; loading = true;
-    try { media = await invoke('devices_list', { known: Object.values(known()).map(k => k.volume) }); media.filter(m => m.paired && m.id).forEach(remember); }
+    // cards and drives on this computer, plus the storage of paired devices on the network (Wi-Fi sync: link_sync.rs)
+    try { const [local, wifi] = await Promise.all([invoke('devices_list', { known: Object.values(known()).map(k => k.volume).filter(v => !v.startsWith('link:')) }), invoke('link_media').catch(() => [])]); media = [...local, ...wifi]; media.filter(m => m.paired && m.id).forEach(remember); }
     catch (e) { toast('Devices: ' + (e.message || e), true); }
     loading = false; paint();
   }

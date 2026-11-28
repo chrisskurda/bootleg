@@ -1,0 +1,41 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "gammaos-mangmi-air-x",
+  "name": "Mangmi Air X (GammaOS, Android 14)",
+  "match": {
+    "os": "android",
+    "model": [
+      "GammaOS"
+    ]
+  },
+  "support": "experimental",
+  "tier": "full",
+  "hardware": {
+    "screen": {
+      "value": "1920x1080",
+      "source": "measured, 2026-11-28"
+    },
+    "touch": {
+      "value": "touchscreen",
+      "source": "measured, 2026-11-28"
+    },
+    "controls": {
+      "value": "built-in controller",
+      "source": "measured, 2026-11-28"
+    }
+  },
+  "features": {
+    "remote": true,
+    "sync_card": true,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": true
+  },
+  "notes": [
+    {
+      "text": "GammaOS can switch its controls to a virtual-mouse mode; pod then gets no button presses (touch still works).",
+      "source": "measured, 2026-11-28"
+    }
+  ]
+}

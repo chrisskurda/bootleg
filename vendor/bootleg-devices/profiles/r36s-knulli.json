@@ -1,0 +1,46 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "r36s-knulli",
+  "name": "R36S (Knulli)",
+  "match": {
+    "os": "linux",
+    "model": [
+      "R36S",
+      "RG351MP"
+    ]
+  },
+  "support": "experimental",
+  "tier": "floor",
+  "hardware": {
+    "soc": {
+      "value": "RK3326, quad Cortex-A35",
+      "source": "from memory (unverified)"
+    },
+    "memory": {
+      "value": "about 1 GB",
+      "source": "docs/PLAN.md"
+    },
+    "screen": {
+      "value": "640x480",
+      "source": "measured, docs/SPIKE.md"
+    }
+  },
+  "features": {
+    "remote": true,
+    "sync_card": true,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": false
+  },
+  "notes": [
+    {
+      "text": "A headphone amplifier is recommended.",
+      "source": "owner, 2026-11-28"
+    },
+    {
+      "text": "Network features need a USB Wi-Fi dongle (the one tried was flaky); no working USB device mode on this unit.",
+      "source": "measured, 2026-11-27"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "note": "A copy. Never edit these files here: change them in the source repository and run scripts/vendor-ui.mjs.",
+  "repository": "bootleg-pod",
+  "path": "contracts/devices",
+  "commit": "a1e9fbe13d06104f9191dbb482abbc82760a749e",
+  "date": "2026-11-28",
+  "files": {
+    "device_profile.md": "3f6a6fa5a0a6898e9c44f015ca2458ca91a383ca4778d73d20b85569d53599ae",
+    "profiles/fire-tablet.json": "71fd3443bdb809d5c7a2195fdf5a73e69b145865b81483c037577cfc818b594c",
+    "profiles/gammaos-mangmi-air-x.json": "eb69d58aa4283eb0f78d4d5a6e9adeda2fdc942dd26ba5b23b79e6aa8e28c203",
+    "profiles/generic-android.json": "d2e990c1ea030b9a25f73afe742eba33808c2b396cbab11552acb0e07c1387d5",
+    "profiles/generic-linux.json": "72122dd7b387ac9b7293ebbeafe7cf6a3294a7a54654cc58c590ff0039cdd0df",
+    "profiles/generic-macos.json": "6dc4315e8621c7f92fd494e11a4856b0dd56daf5034823e97dde80dcd071983a",
+    "profiles/r36s-knulli.json": "5859c371d9035c596afdd2d1a5fa13db4a4cdb2a46a6042dd3a53583611e6de6",
+    "profiles/raspberry-pi-zero.json": "729907540c5c3fe1cb0a53e634167cc77bd67629499c806708134b7f19980381",
+    "profiles/rg35xxh-knulli.json": "b16efbd95faf48eb81b2ed87d6b47b393867888d2c822c8bcf86f4c2a44ddaa1"
+  }
+}

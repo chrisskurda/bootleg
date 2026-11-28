@@ -106,6 +106,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
 | Vendored theme and skin formats, standard themes and skins | each format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js`, `SKIN_VERSION` in `src/lib/skins.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
+| Vendored device profiles | device profile format 1 | `vendor/bootleg-devices/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-link | 0.1.0 (link protocol 1) | `vendor/bootleg-link/Cargo.toml` | bootleg-pod's | upstream has no tags; source commit in the vendoring commit message |
 
 ## Glossary
@@ -126,8 +127,8 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | theme | a color scheme in theme format 1: 22 color roles, nothing else | color scheme, colorscheme |
 | skin | a file in skin format 1: a theme plus choices from fixed lists (font family, corners, wordmark treatment, effects, cover placeholder) | |
 | look | what a window is wearing: a theme or a skin | |
-| device profile | planned: a data file per kind of player with its hardware facts, supported features, and platform notes | |
-| device tab | planned: the page for one paired device, showing its profile | |
+| device profile | a data file per kind of player (device profile format 1, vendored in `vendor/bootleg-devices/`): how to recognize it, support level, tier, features, sourced notes | |
+| device tab | the details page for one paired device on the Devices page: what it reports, its profile, storage, remote | device page |
 
 ## Active Safety Constraints (Project-Specific Registry)
 > **Governance Rule:** Every feature, background job, script, and refactor in this repository MUST honor all constraints listed below and in the global registry. Entries are append-only: loosening or removing one needs an owner directive and a dated `docs/adr/` entry.
@@ -144,7 +145,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 * `[SAFE-BOOTLEG-010]` **`vendor/` is read-only.** Documented only, not enforced in code (`README.md` "Vendored", `vendor/bootleg-vizualizer/VENDORING.md`), and currently broken; see Contract gaps. Enforced for `vendor/bootleg-ui/` alone since 2026-11-28: `tests/themes.test.mjs` compares every file with the hash in `SOURCE.json`.
 * `[SAFE-BOOTLEG-011]` **An experimental plugin is never shown as supported; "supported" needs a hardware log row.** Documented only, not enforced in code (`docs/PLUGIN-SPEC.md` §7).
 * `[SAFE-BOOTLEG-012]` **A theme that fails the format check is never applied, in whole or in part.** `applyTheme` in `src/lib/themes.js` (it calls `checkTheme` first); `tests/themes.test.mjs` ("refused whole") and `tests/themes.browser.test.mjs` (the stored-theme case) fail without it. Reason: theme values are written into the page's styles, and themes will come from other people.
-* `[SAFE-BOOTLEG-015]` **Wi-Fi sync is offered only for paired devices on the link; bootleg sends a selection and file contents, and the device itself plans and applies (bootleg-pod SAFE-POD-013).** Owner go, 2026-11-28. Enforcement: to be added in `src-tauri/src/link.rs` with tests.
+* `[SAFE-BOOTLEG-015]` **Wi-Fi sync is offered only for paired devices on the link; bootleg sends a selection and file contents, and the device itself plans and applies (bootleg-pod SAFE-POD-013).** Owner go, 2026-11-28. Enforcement: `Session::open` in `src-tauri/src/link_sync.rs` takes only a session in `Links::ids`, which `link_open` in `src-tauri/src/link.rs` fills after `bootleg_link::check_player` and a paired answer (SAFE-BOOTLEG-014); `device_*` commands in `src-tauri/src/devices.rs` send `link:` volumes there and nowhere else, and `device_pair` refuses them. The plan, file and apply rules are the device's, tested by bootleg-pod `sync_link::tests::wifi_sync_plans_and_applies_on_the_player`. Not yet covered by a desktop-side test (the commands need a running app handle).
 * `[SAFE-BOOTLEG-013]` **A skin never puts its own text on the page: every choice is looked up in the reader's lists, the one free-form value is checked path data, and a skin that fails the check is refused whole.** `applySkin`, `skinChoices`, and `PATH_RULE` in `src/lib/skins.js`; `tests/skins.test.mjs` ("refused whole", "unknown choices put nothing on the page") and the stored-skin case in `tests/themes.browser.test.mjs` fail without it. A skin format with a field for CSS, script, markup, fonts, or images would break this rule.
 * `[SAFE-BOOTLEG-014]` **bootleg talks to a bootleg-pod player only over the link (encrypted, mutually authenticated), only after the user paired it with a code confirmed on the player, and refuses a paired player whose key changed.** Owner go, 2026-11-28 (bootleg-pod SAFE-POD-011). Enforcement: `link_open` / `link_pair` in `src-tauri/src/link.rs` (`bootleg_link::check_player`; `Peers::add` only after the player answered `paired`); tests in `vendor/bootleg-link/src/tests.rs`. The computer's key rests in the OS credential store (`link/identity`).
 

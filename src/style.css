@@ -336,3 +336,5 @@ textarea { width: 100%; box-sizing: border-box; background: var(--well); color: 
 /* Devices → Players on this network (players-ui.js) */
 .lib-card.players { margin: 10px 0; } .player-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; flex-wrap: wrap; } .player-row .grow { flex: 1; }
 .paircode { font-weight: 650; color: var(--accent); }
+.device-detail { margin: 4px 0 10px 18px; padding: 10px 12px; border-left: 2px solid var(--line); display: grid; gap: 4px; }
+.device-detail .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; font-size: 13px; } .device-detail .profile { margin: 6px 0; }

@@ -1,0 +1,25 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "generic-macos",
+  "name": "Mac (pod in a window)",
+  "match": {
+    "os": "macos"
+  },
+  "support": "experimental",
+  "tier": "full",
+  "hardware": {},
+  "features": {
+    "remote": true,
+    "sync_card": false,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": true
+  },
+  "notes": [
+    {
+      "text": "For trying pod and tablet-like shapes on a Mac.",
+      "source": "owner, 2026-11-28"
+    }
+  ]
+}

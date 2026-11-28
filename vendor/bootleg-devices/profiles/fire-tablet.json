@@ -1,0 +1,38 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "fire-tablet",
+  "name": "Amazon Fire tablet",
+  "match": {
+    "os": "android",
+    "model": [
+      "KFTUWI",
+      "KF"
+    ]
+  },
+  "support": "experimental",
+  "tier": "full",
+  "hardware": {
+    "screen": {
+      "value": "1200x1920",
+      "source": "measured, 2026-11-28 (KFTUWI)"
+    },
+    "touch": {
+      "value": "touch only",
+      "source": "measured, 2026-11-28"
+    }
+  },
+  "features": {
+    "remote": true,
+    "sync_card": true,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": true
+  },
+  "notes": [
+    {
+      "text": "Touch only: no buttons.",
+      "source": "measured, 2026-11-28"
+    }
+  ]
+}

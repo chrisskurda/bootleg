@@ -1,0 +1,20 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "generic-linux",
+  "name": "Linux handheld",
+  "match": {
+    "os": "linux"
+  },
+  "support": "untested",
+  "tier": "floor",
+  "hardware": {},
+  "features": {
+    "remote": true,
+    "sync_card": true,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": false
+  },
+  "notes": []
+}

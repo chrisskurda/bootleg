@@ -1,0 +1,33 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "rg35xxh-knulli",
+  "name": "RG35XX H (Knulli)",
+  "match": {
+    "os": "linux",
+    "model": [
+      "RG35XX H",
+      "RG35XXH"
+    ]
+  },
+  "support": "untested",
+  "tier": "floor",
+  "hardware": {
+    "soc": {
+      "value": "H700",
+      "source": "from memory (unverified)"
+    },
+    "wifi": {
+      "value": "built in",
+      "source": "owner, 2026-11-28"
+    }
+  },
+  "features": {
+    "remote": true,
+    "sync_card": true,
+    "sync_wifi": true,
+    "streaming": true,
+    "visualizers": false
+  },
+  "notes": []
+}

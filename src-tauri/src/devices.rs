@@ -49,6 +49,22 @@ fn mode_name(m: Mode) -> String {
     match m { Mode::Add => "add", Mode::Mirror => "mirror", Mode::Fill => "fill" }.into()
 }
 
+/// The page's view of a paired medium's settings (shared with Wi-Fi storage, link_sync.rs)
+pub(crate) fn fill_config(m: &mut Medium, c: &bootleg_sync::config::DeviceConfig) {
+    m.id = c.id.clone();
+    m.name = c.name.clone();
+    m.kind = c.kind.clone();
+    m.mode = mode_name(c.mode);
+    m.root = c.root.clone();
+    m.playlists = c.playlists.clone();
+    m.stems = c.stems;
+    m.select = c.extra.get("select").and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);
+    m.keep_free = match &c.fill.keep_free { Some(Size::Bytes(n)) => n.to_string(), Some(Size::Text(s)) => s.clone(), None => String::new() };
+    m.max_use = c.fill.max_use;
+    m.codecs = c.profile.codecs.clone();
+    m.last_sync = c.last_sync;
+}
+
 fn describe(volume: &Path) -> Medium {
     let d = disk::info(volume).ok();
     let mut m = Medium { volume: volume.display().to_string(), label: label_of(volume), free: d.map(|d| d.free), total: d.map(|d| d.total), fat32: d.map(|d| d.fat32).unwrap_or(false), ..Default::default() };
@@ -59,19 +75,7 @@ fn describe(volume: &Path) -> Medium {
     match Device::open(volume) {
         Err(e) => m.error = Some(e.to_string()),
         Ok(dev) => {
-            let c = &dev.config;
-            m.id = c.id.clone();
-            m.name = c.name.clone();
-            m.kind = c.kind.clone();
-            m.mode = mode_name(c.mode);
-            m.root = c.root.clone();
-            m.playlists = c.playlists.clone();
-            m.stems = c.stems;
-            m.select = c.extra.get("select").and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);
-            m.keep_free = match &c.fill.keep_free { Some(Size::Bytes(n)) => n.to_string(), Some(Size::Text(s)) => s.clone(), None => String::new() };
-            m.max_use = c.fill.max_use;
-            m.codecs = c.profile.codecs.clone();
-            m.last_sync = c.last_sync;
+            fill_config(&mut m, &dev.config);
             m.files = dev.manifest.len();
             m.bytes = dev.manifest.bytes();
             m.players = players::list(volume);
@@ -95,6 +99,7 @@ pub async fn devices_list(known: Vec<String>) -> Vec<Medium> {
 
 #[tauri::command]
 pub fn device_pair(volume: String, name: String, mode: String, root: String, kind: Option<String>) -> Result<Medium, String> {
+    if crate::link_sync::split(&volume).is_some() { return Err("pairing or unpairing storage over Wi-Fi isn't available yet: do it with the device's storage connected to this computer".into()) }
     let v = PathBuf::from(&volume);
     let mode: Mode = mode.parse()?;
     Device::init(&v, &name, kind.as_deref().unwrap_or("generic"), mode, &root).map_err(|e| e.to_string())?;
@@ -104,6 +109,7 @@ pub fn device_pair(volume: String, name: String, mode: String, root: String, kin
 /// Remove the pairing (`.bootleg/`). The music bootleg put there stays, as ordinary files.
 #[tauri::command]
 pub fn device_unpair(volume: String) -> Result<(), String> {
+    if crate::link_sync::split(&volume).is_some() { return Err("pairing or unpairing storage over Wi-Fi isn't available yet: do it with the device's storage connected to this computer".into()) }
     let v = PathBuf::from(&volume);
     if !Device::is_paired(&v) {
         return Err("not paired".into());
@@ -113,10 +119,21 @@ pub fn device_unpair(volume: String) -> Result<(), String> {
 
 /// Change a paired card's settings. Keys: name, mode, root, playlists, stems, keep_free, max_use, codecs, select.
 #[tauri::command]
-pub fn device_settings(volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
+pub fn device_settings(app: tauri::AppHandle, volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::settings(&app, &id, &path, patch) }
+    settings_local(volume, patch)
+}
+/// device_settings for storage on this computer
+pub(crate) fn settings_local(volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
     let v = PathBuf::from(&volume);
     let mut dev = Device::open(&v).map_err(|e| e.to_string())?;
-    let c = &mut dev.config;
+    patch_config(&mut dev.config, patch)?;
+    dev.save_config().map_err(|e| e.to_string())?;
+    Ok(describe(&v))
+}
+
+/// Apply the page's settings changes to a medium's config (shared with Wi-Fi storage)
+pub(crate) fn patch_config(c: &mut bootleg_sync::config::DeviceConfig, patch: serde_json::Map<String, Value>) -> Result<(), String> {
     for (k, val) in patch {
         let s = || val.as_str().map(String::from).ok_or_else(|| format!("{k}: expected text"));
         match k.as_str() {
@@ -141,8 +158,7 @@ pub fn device_settings(volume: String, patch: serde_json::Map<String, Value>) ->
             _ => return Err(format!("unknown setting {k}")),
         }
     }
-    dev.save_config().map_err(|e| e.to_string())?;
-    Ok(describe(&v))
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -192,7 +208,7 @@ fn plans() -> &'static Mutex<HashMap<u64, (PathBuf, Plan)>> {
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
-fn why(s: &Skip) -> &'static str {
+pub(crate) fn why(s: &Skip) -> &'static str {
     match s {
         Skip::NoSpace => "no room",
         Skip::NeedsTranscode => "the player can't play this format (no transcoding yet)",
@@ -220,7 +236,8 @@ pub fn items_from(input: Vec<ItemIn>) -> (Vec<Item>, Vec<Skipped>) {
 
 /// Work out a sync without changing anything. The plan is kept here and run by `device_apply`.
 #[tauri::command]
-pub async fn device_plan(volume: String, items: Vec<ItemIn>, playlists: Vec<PlaylistIn>) -> Result<PlanOut, String> {
+pub async fn device_plan(app: tauri::AppHandle, volume: String, items: Vec<ItemIn>, playlists: Vec<PlaylistIn>) -> Result<PlanOut, String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::plan(app, id, path, items, playlists).await }
     tauri::async_runtime::spawn_blocking(move || {
         let v = PathBuf::from(&volume);
         let dev = Device::open(&v).map_err(|e| e.to_string())?;
@@ -289,7 +306,8 @@ pub struct ApplyOut {
 }
 
 #[tauri::command]
-pub async fn device_apply(plan_id: u64, on_progress: tauri::ipc::Channel<Prog>) -> Result<ApplyOut, String> {
+pub async fn device_apply(app: tauri::AppHandle, plan_id: u64, on_progress: tauri::ipc::Channel<Prog>) -> Result<ApplyOut, String> {
+    if crate::link_sync::has_plan(plan_id) { return crate::link_sync::apply(app, plan_id, on_progress).await }
     let (v, p) = plans().lock().unwrap().remove(&plan_id).ok_or("that sync plan is out of date; check again")?;
     CANCEL.store(false, Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || {
@@ -314,14 +332,16 @@ pub struct OutboxOut {
 
 /// Plays, ratings, notes and tags made on players, waiting on the card.
 #[tauri::command]
-pub fn device_outbox(volume: String) -> Result<Vec<OutboxOut>, String> {
+pub fn device_outbox(app: tauri::AppHandle, volume: String) -> Result<Vec<OutboxOut>, String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::outbox(&app, &id, &path) }
     let files = outbox::read_all(Path::new(&volume)).map_err(|e| e.to_string())?;
     Ok(files.into_iter().map(|f| OutboxOut { file: f.path.display().to_string(), events: f.events }).collect())
 }
 
 /// The page merged these outbox files into its notes: remove them from the card.
 #[tauri::command]
-pub fn device_outbox_ack(volume: String, files: Vec<String>) -> Result<(), String> {
+pub fn device_outbox_ack(app: tauri::AppHandle, volume: String, files: Vec<String>) -> Result<(), String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::outbox_ack(&app, &id, &path, files) }
     let dir = Device::meta_dir_of(Path::new(&volume)).join("outbox");
     for f in files {
         let p = PathBuf::from(&f);
@@ -335,7 +355,8 @@ pub fn device_outbox_ack(volume: String, files: Vec<String>) -> Result<(), Strin
 
 /// Write `.bootleg/notes.json` (bootleg-notes v1 for the tracks on the card), for players that show notes.
 #[tauri::command]
-pub fn device_write_notes(volume: String, doc: Value) -> Result<(), String> {
+pub fn device_write_notes(app: tauri::AppHandle, volume: String, doc: Value) -> Result<(), String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::notes(&app, &id, &path, doc) }
     let v = PathBuf::from(&volume);
     if !Device::is_paired(&v) {
         return Err("not paired".into());
@@ -381,7 +402,7 @@ mod tests {
         let mut patch = serde_json::Map::new();
         patch.insert("select".into(), serde_json::json!({ "min_rating": 4, "starred": true }));
         patch.insert("playlists".into(), serde_json::json!(["Road"]));
-        let m = device_settings(vol.display().to_string(), patch).unwrap();
+        let m = settings_local(vol.display().to_string(), patch).unwrap();
         assert_eq!(m.select["min_rating"], 4);
         assert_eq!(m.playlists, vec!["Road"]);
         let (items, _) = items_from(vec![ItemIn { track: "file:x".into(), path: lib.join("x.mp3").display().to_string(), rel: "A/x.mp3".into() }]);

@@ -1,0 +1,37 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "raspberry-pi-zero",
+  "name": "Raspberry Pi Zero (Batocera)",
+  "match": {
+    "os": "linux",
+    "model": [
+      "Raspberry Pi Zero"
+    ]
+  },
+  "support": "untested",
+  "tier": "floor",
+  "hardware": {
+    "soc": {
+      "value": "BCM2835, one ARM11 core",
+      "source": "from memory (unverified)"
+    },
+    "memory": {
+      "value": "512 MB",
+      "source": "from memory (unverified)"
+    }
+  },
+  "features": {
+    "remote": false,
+    "sync_card": true,
+    "sync_wifi": false,
+    "streaming": false,
+    "visualizers": false
+  },
+  "notes": [
+    {
+      "text": "Stands in for the weakest 32-bit handhelds.",
+      "source": "owner, 2026-11-28"
+    }
+  ]
+}

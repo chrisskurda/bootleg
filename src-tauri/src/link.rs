@@ -18,7 +18,11 @@ const KEY_SECRET: &str = "link/identity";
 const FIND_FOR: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
-pub struct Links { sessions: Mutex<HashMap<u64, Writer>>, next: AtomicU64 }
+pub struct Links {
+    pub(crate) sessions: Mutex<HashMap<u64, Writer>>, next: AtomicU64,
+    /// player id → its open session; what each player said about itself (link protocol §6a); where a running Wi-Fi sync wants its replies
+    pub(crate) ids: Mutex<HashMap<String, u64>>, pub(crate) info: Mutex<HashMap<String, serde_json::Value>>, pub(crate) inbox: Mutex<HashMap<u64, std::sync::mpsc::Sender<serde_json::Value>>>,
+}
 
 fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 fn unhex(s: &str) -> Option<Vec<u8>> { (0..s.len()).step_by(2).map(|i| s.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect() }
@@ -126,11 +130,23 @@ pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>)
         let links = app.state::<Links>();
         let handle = links.next.fetch_add(1, Ordering::Relaxed) + 1;
         links.sessions.lock().unwrap().insert(handle, writer);
+        links.ids.lock().unwrap().insert(id.clone(), handle);
         let _ = on_event.send(LinkEvent::Open { name });
-        let app2 = app.clone();
+        let (app2, id2) = (app.clone(), id.clone());
         std::thread::Builder::new().name("link-session".into()).spawn(move || {
-            let reason = loop { match reader.recv() { Ok(data) => { if on_event.send(LinkEvent::Message { data }).is_err() { break "page gone".to_string() } } Err(e) => break e.to_string() } };
-            if let Some(w) = app2.state::<Links>().sessions.lock().unwrap().remove(&handle) { w.shutdown(); }
+            let links = app2.state::<Links>();
+            let reason = loop {
+                let data = match reader.recv() { Ok(d) => d, Err(e) => break e.to_string() };
+                // the player's description and Wi-Fi sync replies stay here (link_sync.rs); the rest is the remote, for the page
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&data) {
+                    let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                    if ty == "device" { links.info.lock().unwrap().insert(id2.clone(), v); continue }
+                    if ty.starts_with("sync.") { if let Some(tx) = links.inbox.lock().unwrap().get(&handle) { let _ = tx.send(v); } continue }
+                }
+                if on_event.send(LinkEvent::Message { data }).is_err() { break "page gone".to_string() }
+            };
+            if let Some(w) = links.sessions.lock().unwrap().remove(&handle) { w.shutdown(); }
+            links.ids.lock().unwrap().retain(|_, h| *h != handle); links.inbox.lock().unwrap().remove(&handle);
             let _ = on_event.send(LinkEvent::Close { reason });
         }).map_err(|e| e.to_string())?;
         Ok(handle)
@@ -150,3 +166,13 @@ pub fn link_close(links: State<Links>, handle: u64) { if let Some(w) = links.ses
 pub fn link_peers(app: AppHandle) -> Vec<Peer> { peers(&app).list }
 #[tauri::command]
 pub fn link_forget(app: AppHandle, id: String) -> Result<(), String> { peers(&app).forget(&id) }
+
+#[derive(Serialize)]
+pub struct DeviceRow { id: String, name: String, online: bool, info: serde_json::Value }
+impl DeviceRow { pub fn id(&self) -> &str { &self.id } pub fn name(&self) -> &str { &self.name } }
+/// Paired devices with whether each has a session now and what it last said about itself (the Devices page)
+#[tauri::command]
+pub fn link_devices(app: AppHandle) -> Vec<DeviceRow> {
+    let links = app.state::<Links>(); let (ids, info) = (links.ids.lock().unwrap(), links.info.lock().unwrap());
+    peers(&app).list.into_iter().map(|p| DeviceRow { online: ids.contains_key(&p.id), info: info.get(&p.id).cloned().unwrap_or(serde_json::Value::Null), id: p.id, name: p.name }).collect()
+}
