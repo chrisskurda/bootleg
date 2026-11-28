@@ -372,3 +372,34 @@ fn opening_during_a_sync_leaves_it_alone() {
     apply(&mut dev, &p, &mut again, None).unwrap();
     assert!(again.refused);
 }
+
+/// macOS `._` companions (owner amendment to the manifest rule, 2026-11-28): only AppleDouble companions of bootleg's
+/// own files and of folders below the managed folder are removed; a user's files, even named `._…`, are never touched.
+#[test]
+fn removes_only_appledouble_companions_of_its_own_files() {
+    const AD: &[u8] = &[0x00, 0x05, 0x16, 0x07, 0, 2, 0, 0, 1, 2, 3];
+    let t = fixture();
+    let mut dev = Device::init(&t.vol, "Speaker", "generic", Mode::Add, "Music").unwrap();
+    sync(&mut dev, &[t.track("A/Album/01 a.mp3", &[1; 500]), t.track("A/Album/02 b.mp3", &[2; 500])], &[]);
+    let put = |rel: &str, bytes: &[u8]| { let p = t.vol.join(rel); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, bytes).unwrap(); };
+    put("Music/A/Album/._01 a.mp3", AD);                 // bootleg's file: goes
+    put("Music/A/._Album", AD);                          // a folder below the managed folder: goes
+    put("Music/._A", AD);                                // likewise
+    put("._Music", AD);                                  // the managed folder itself (may be the user's): stays
+    put("Music/A/Album/._02 b.mp3", b"not appledouble"); // named like one, but not one: stays
+    put("Music/A/Album/mine.mp3", b"user");              // the user's file ...
+    put("Music/A/Album/._mine.mp3", AD);                 // ... and its companion: both stay
+    put("Other/._x.mp3", AD);                            // outside: stays
+    let p = plan(&dev, &[t.track("A/Album/01 a.mp3", &[1; 500]), t.track("A/Album/02 b.mp3", &[2; 500])], &[], &BIG, &PlanOptions::default()).unwrap();
+    let r = apply(&mut dev, &p, &mut (), None).unwrap();
+    assert_eq!(r.companions_removed, 3);
+    for gone in ["Music/A/Album/._01 a.mp3", "Music/A/._Album", "Music/._A"] { assert!(!t.vol.join(gone).exists(), "{gone} should be removed"); }
+    for kept in ["._Music", "Music/A/Album/._02 b.mp3", "Music/A/Album/mine.mp3", "Music/A/Album/._mine.mp3", "Other/._x.mp3"] { assert!(t.vol.join(kept).exists(), "{kept} must stay"); }
+    // a track bootleg removes takes its companion with it
+    put("Music/A/Album/._01 a.mp3", AD);
+    let mut dev = Device::open(&t.vol).unwrap(); dev.config.mode = Mode::Mirror;
+    let p = plan(&dev, &[t.track("A/Album/02 b.mp3", &[2; 500])], &[], &BIG, &PlanOptions::default()).unwrap();
+    apply(&mut dev, &p, &mut (), None).unwrap();
+    assert!(!t.vol.join("Music/A/Album/01 a.mp3").exists() && !t.vol.join("Music/A/Album/._01 a.mp3").exists());
+    assert!(t.vol.join("Music/A/Album/._mine.mp3").exists());
+}
