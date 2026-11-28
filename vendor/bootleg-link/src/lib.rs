@@ -23,6 +23,14 @@ const MAX_FRAME: usize = 65535;
 /// a chunk's plaintext: one flag byte + data, and Noise adds a 16-byte tag
 const CHUNK: usize = MAX_FRAME - 16 - 1;
 const MAX_MESSAGE: usize = 4 << 20;
+/// binary messages (file data, spec §6) are sent in pieces of at most this
+const MAX_BINARY: usize = 1 << 20;
+const FLAG_LAST: u8 = 1;
+const FLAG_BINARY: u8 = 2;
+
+/// One whole message: JSON text, or binary data (spec §6, flag bit 1)
+#[derive(Debug, Clone, PartialEq)]
+pub enum Msg { Text(String), Bin(Vec<u8>) }
 /// How long the player waits for the user to accept a pairing (spec §5)
 pub const PAIR_WAIT: Duration = Duration::from_secs(60);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -105,15 +113,21 @@ fn read_frame(s: &mut TcpStream) -> io::Result<Vec<u8>> {
 /// Each direction counts its own nonces, so `split` gives a reader and a writer for two threads (a blocking reader never
 /// holds up sending, and never loses half a frame to a read timeout). A replayed or reordered frame fails to decrypt.
 pub struct Conn { reader: Reader, writer: Writer }
-pub struct Reader { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64, partial: Vec<u8> }
+pub struct Reader { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64, partial: Vec<u8>, binary: bool }
 pub struct Writer { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64 }
 impl Writer {
-    pub fn send(&mut self, msg: &str) -> io::Result<()> {
-        let bytes = msg.as_bytes(); let mut buf = vec![0u8; MAX_FRAME];
-        if bytes.is_empty() { return self.chunk(&[1], &mut buf) }
+    pub fn send(&mut self, msg: &str) -> io::Result<()> { self.send_flagged(msg.as_bytes(), 0) }
+    /// A binary message (file data); at most MAX_BINARY bytes each
+    pub fn send_bytes(&mut self, data: &[u8]) -> io::Result<()> {
+        if data.len() > MAX_BINARY { return Err(io::Error::new(io::ErrorKind::InvalidInput, "binary message too large")) }
+        self.send_flagged(data, FLAG_BINARY)
+    }
+    fn send_flagged(&mut self, bytes: &[u8], kind: u8) -> io::Result<()> {
+        let mut buf = vec![0u8; MAX_FRAME];
+        if bytes.is_empty() { return self.chunk(&[FLAG_LAST | kind], &mut buf) }
         let mut chunks = bytes.chunks(CHUNK).peekable();
         while let Some(c) = chunks.next() {
-            let mut plain = Vec::with_capacity(c.len() + 1); plain.push(chunks.peek().is_none() as u8); plain.extend_from_slice(c);
+            let mut plain = Vec::with_capacity(c.len() + 1); plain.push(if chunks.peek().is_none() { FLAG_LAST } else { 0 } | kind); plain.extend_from_slice(c);
             self.chunk(&plain, &mut buf)?;
         }
         Ok(())
@@ -127,23 +141,34 @@ impl Writer {
     pub fn shutdown(&self) { let _ = self.stream.shutdown(std::net::Shutdown::Both); }
 }
 impl Reader {
-    /// The next whole message (blocks).
+    /// The next whole JSON message (blocks); a binary message here is an error
     pub fn recv(&mut self) -> io::Result<String> {
+        match self.recv_msg()? { Msg::Text(t) => Ok(t), Msg::Bin(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "binary message where JSON was expected")) }
+    }
+    /// The next whole message, JSON or binary (blocks).
+    pub fn recv_msg(&mut self) -> io::Result<Msg> {
         loop {
             let frame = read_frame(&mut self.stream)?;
             let mut plain = vec![0u8; frame.len()];
             let n = self.state.read_message(self.nonce, &frame, &mut plain).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, noise_err(e)))?;
             self.nonce += 1;
             if n == 0 { return Err(io::Error::new(io::ErrorKind::InvalidData, "empty chunk")) }
+            let flag = plain[0];
+            if self.partial.is_empty() { self.binary = flag & FLAG_BINARY != 0 } else if (flag & FLAG_BINARY != 0) != self.binary { return Err(io::Error::new(io::ErrorKind::InvalidData, "message kind changed mid-message")) }
             self.partial.extend_from_slice(&plain[1..n]);
-            if self.partial.len() > MAX_MESSAGE { return Err(io::Error::new(io::ErrorKind::InvalidData, "message too large")) }
-            if plain[0] == 1 { let m = std::mem::take(&mut self.partial); return String::from_utf8(m).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)) }
+            if self.partial.len() > if self.binary { MAX_BINARY } else { MAX_MESSAGE } { return Err(io::Error::new(io::ErrorKind::InvalidData, "message too large")) }
+            if flag & FLAG_LAST != 0 {
+                let m = std::mem::take(&mut self.partial);
+                return if self.binary { Ok(Msg::Bin(m)) } else { String::from_utf8(m).map(Msg::Text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)) };
+            }
         }
     }
 }
 impl Conn {
     pub fn send(&mut self, msg: &str) -> io::Result<()> { self.writer.send(msg) }
     pub fn recv(&mut self) -> io::Result<String> { self.reader.recv() }
+    pub fn recv_msg(&mut self) -> io::Result<Msg> { self.reader.recv_msg() }
+    pub fn send_bytes(&mut self, data: &[u8]) -> io::Result<()> { self.writer.send_bytes(data) }
     pub fn split(self) -> (Reader, Writer) { (self.reader, self.writer) }
     pub fn peer_addr(&self) -> io::Result<SocketAddr> { self.writer.stream.peer_addr() }
     pub fn set_read_timeout(&self, t: Option<Duration>) { let _ = self.reader.stream.set_read_timeout(t); }
@@ -161,7 +186,7 @@ fn finish(hs: snow::HandshakeState, stream: TcpStream, peer: Hello) -> Result<Ha
     let peer_key = hs.get_remote_static().ok_or("no remote key")?.to_vec();
     let state = std::sync::Arc::new(hs.into_stateless_transport_mode().map_err(noise_err)?);
     stream.set_read_timeout(None).ok();
-    let reader = Reader { stream: stream.try_clone().map_err(|e| e.to_string())?, state: state.clone(), nonce: 0, partial: vec![] };
+    let reader = Reader { stream: stream.try_clone().map_err(|e| e.to_string())?, state: state.clone(), nonce: 0, partial: vec![], binary: false };
     Ok(Handshaken { conn: Conn { reader, writer: Writer { stream, state, nonce: 0 } }, peer_key, peer, code })
 }
 fn hello_of(b: &[u8]) -> Result<Hello, String> { serde_json::from_slice(b).map_err(|e| format!("bad hello: {e}")) }

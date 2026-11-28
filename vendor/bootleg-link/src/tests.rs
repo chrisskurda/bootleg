@@ -124,3 +124,15 @@ fn discovery_answers_in_pieces_keep_their_address() {
     merge(&mut out, f(vec![])); assert_eq!(out[0].addrs, vec![ip], "a later answer without the address doesn't wipe it");
     assert_eq!(out.len(), 1);
 }
+
+#[test]
+fn binary_messages_between_json() {
+    let (mut p, mut c) = pair();
+    let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    c.conn.send("{\"type\":\"sync.file\"}").unwrap(); c.conn.send_bytes(&data).unwrap(); c.conn.send_bytes(&[]).unwrap(); c.conn.send("{\"type\":\"sync.file_end\"}").unwrap();
+    assert_eq!(p.conn.recv_msg().unwrap(), Msg::Text("{\"type\":\"sync.file\"}".into()));
+    assert_eq!(p.conn.recv_msg().unwrap(), Msg::Bin(data));
+    assert_eq!(p.conn.recv_msg().unwrap(), Msg::Bin(vec![]));
+    assert!(p.conn.recv().is_ok(), "JSON after binary");
+    assert!(c.conn.send_bytes(&vec![0u8; (1 << 20) + 1]).is_err(), "a binary message over 1 MiB is refused");
+}
