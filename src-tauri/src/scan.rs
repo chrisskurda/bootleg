@@ -15,9 +15,11 @@ pub struct Entry { pub path: String, pub size: u64, pub mtime: u64 }
 pub struct Progress { pub dirs: usize, pub files: usize }
 
 const AUDIO: [&str; 15] = ["mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "aif", "aiff", "caf", "mp4", "m4v", "mkv", "webm", "mov"];      // and music videos (src/lib/videos.js)
+// performances (src/lib/performances.js): info files, checksums, photos
+const SIDE: [&str; 10] = ["txt", "md5", "st5", "ffp", "jpg", "jpeg", "png", "webp", "heic", "gif"];
 fn wanted(name: &str) -> bool {
-    if name == "manifest.json" || name == "clips.json" { return true; }
-    match name.rsplit_once('.') { Some((_, e)) => { let e = e.to_ascii_lowercase(); e == "nfo" || e == "bstem" || e == "bsong" || e == "dawproject" || AUDIO.contains(&e.as_str()) } None => false }
+    if name == "manifest.json" || name == "clips.json" || name == "bootleg.json" { return true; }
+    match name.rsplit_once('.') { Some((_, e)) => { let e = e.to_ascii_lowercase(); e == "nfo" || e == "bstem" || e == "bsong" || e == "dawproject" || AUDIO.contains(&e.as_str()) || SIDE.contains(&e.as_str()) } None => false }
 }
 
 pub fn scan(root: &Path, mut on_progress: impl FnMut(Progress) + Send) -> Vec<Entry> {

@@ -102,6 +102,18 @@ pub fn write(path: &Path, fields: &serde_json::Map<String, serde_json::Value>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Not a test: times the tag reader over a folder of your choosing (used to compare compiler settings).
+    //   BOOTLEG_BENCH_DIR=<folder> cargo test --release bench_read_batch -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_read_batch() {
+        let Ok(dir) = std::env::var("BOOTLEG_BENCH_DIR") else { eprintln!("set BOOTLEG_BENCH_DIR"); return; };
+        let t = std::time::Instant::now(); let files = crate::scan::scan(Path::new(&dir), |_| {}); let scan_ms = t.elapsed().as_millis();
+        let paths: Vec<String> = files.into_iter().map(|e| e.path).filter(|p| ["flac", "mp3", "m4a", "ogg"].iter().any(|x| p.ends_with(x))).collect();
+        let mut best = u128::MAX; let mut read = 0;
+        for _ in 0..5 { let t = std::time::Instant::now(); let b = read_batch(paths.clone(), vec![]); best = best.min(t.elapsed().as_millis()); read = b.tags.iter().filter(|x| x.is_some()).count(); }
+        println!("bench: scan {scan_ms} ms, {} files, {read} read, best of 5: {best} ms", paths.len());
+    }
     // Needs ffmpeg for fixtures (skipped without it): writes, reads back, and checks the audio survived.
     #[test]
     fn write_then_read_back() {

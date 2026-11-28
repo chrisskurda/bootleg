@@ -7,11 +7,14 @@ export const AUDIO_RE = /\.(mp3|flac|m4a|aac|ogg|opus|wav|aif|aiff|caf)$/i;
 export const NFO_RE = /\.nfo$/i;
 export const VIDEO_RE = /\.(mp4|m4v|mkv|webm|mov)$/i;      // music videos (videos.js)
 export const PKG_RE = /\.(bstem|bsong|dawproject)$/i;      // a whole song in one file (lib/stempkg.js)
-export const wanted = name => AUDIO_RE.test(name) || VIDEO_RE.test(name) || NFO_RE.test(name) || PKG_RE.test(name) || name === 'manifest.json' || name === 'clips.json';
+// performances (performances.js): info files, checksums, bootleg's sidecar, photos
+export const SIDE_RE = /\.(txt|md5|st5|ffp)$|^bootleg\.json$/i;
+export const IMG_RE = /\.(jpe?g|png|webp|heic|heif|gif)$/i;
+export const wanted = name => AUDIO_RE.test(name) || VIDEO_RE.test(name) || NFO_RE.test(name) || PKG_RE.test(name) || SIDE_RE.test(name) || IMG_RE.test(name) || name === 'manifest.json' || name === 'clips.json';
 
 export function webSource(file, path) {
   let url = null;
-  return { kind: 'web', name: file.name, path: norm(path || file.webkitRelativePath || file.name), size: file.size, mtime: file.lastModified || 0, reader: () => blobReader(file), url: () => (url ||= URL.createObjectURL(file)), text: () => file.text() };
+  return { kind: 'web', name: file.name, path: norm(path || file.webkitRelativePath || file.name), size: file.size, mtime: file.lastModified || 0, blob: file, reader: () => blobReader(file), url: () => (url ||= URL.createObjectURL(file)), text: () => file.text() };
 }
 
 function rangeReader(url, size) {

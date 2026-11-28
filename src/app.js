@@ -21,6 +21,7 @@ import { netFetch } from '/lib/sources/net.js';
 import { Outputs } from '/lib/outputs/manager.js';
 import { getOutput } from '/lib/outputs/index.js';
 import { readTags } from '/lib/tags.js';
+import { makeTagPool } from '/lib/tags-pool.js';
 import { Libraries, MODES } from '/lib/libraries.js';
 import { LibCache, NullCache } from '/lib/cache.js';
 import { makeNativeTagReader, AUDIO_RE, wanted, sourcesFromFiles, webSource, tauriSource, scanFolderTauri, sourcesFromPathsTauri } from '/lib/source.js';
@@ -37,6 +38,7 @@ import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadat
 import { Secrets, connKey, splitConfig, fullConfig, migrateConnections } from '/lib/secrets.js';
 import { VideoLinks } from '/lib/videos.js';
 import { initVideos } from '/lib/videos-ui.js';
+import { initShows } from '/lib/shows-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -65,7 +67,7 @@ function placeViz() {
 function setDrawer(open) { $('#vizDrawer').hidden = !open; $('#vizStage').classList.toggle('drawer', open); $('#vizGear').classList.toggle('on', open); }
 function show(v) {
   view = v; $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + v; }); $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === v)); placeViz();
-  syncViz(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
+  syncViz(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
 }
 const navClick = b => { b.onclick = () => show(b.dataset.view); }; $$('.nav').forEach(navClick); $('#np').onclick = () => show('now');
 $('#vizGear').onclick = () => setDrawer($('#vizDrawer').hidden); $('#drawerClose').onclick = () => setDrawer(false);
@@ -95,8 +97,11 @@ const trackVL = new VirtualList({ scroller: $('#view-tracks'), container: $('#tr
 function renderTracks() {
   const q = $('#search').value, hasDef = /(^|\s)has:defects(\s|$)/.test(q), base = hasDef ? lib.sortedTracks().filter(t => damaged.has(trackKey(t))) : lib.sortedTracks();
   const next = lib.search(base, hasDef ? q.replace(/(^|\s)has:defects(\s|$)/, ' ').trim() : q); if (next !== shown) { shown = next; trackVL.setItems(shown); } else trackVL.schedule();
-  $('#emptyTracks').hidden = lib.visibleItems.length > 0; $('.thead').hidden = !lib.visibleItems.length;
+  $('#emptyTracks').hidden = lib.visibleItems.length > 0; $('.thead').hidden = !lib.visibleItems.length; readShownFirst();
 }
+// While tags are still being read, the rows on screen (and what is playing) are read before the rest of the library.
+function readShownFirst() { if (!lib._q.length) return; const [a, b] = trackVL.range(); lib.prioritize(view === 'tracks' ? [player.item, ...shown.slice(a, b)] : [player.item]); }
+{ let t = 0; $('#view-tracks').addEventListener('scroll', () => { if (!lib._q.length || t) return; t = setTimeout(() => { t = 0; readShownFirst(); }, 150); }, { passive: true }); }
 // ---- albums: grid / list / cover flow
 let flowIdx = 0, openKey = null, listShown = null, gridLimit = 300, gridKey = null;
 // Every album view shares one gesture: a click opens the album (shows its tracks) — or plays it, if Settings says so —
@@ -198,10 +203,11 @@ function renderRenders() {
     h('div', { class: 'badges' }, h('span', { class: 'badge ok' }, `${r.stems.length} stems`), r.sections.length ? h('span', { class: 'badge' }, `${r.sections.length} sections`) : null, r.clipsSrc ? h('span', { class: 'badge' }, 'sample labels') : null)))));
   $('#emptyRenders').hidden = list.length > 0;
 }
-let albumCount = 0, videosUI = null;      // videosUI: music videos (videos-ui.js), set up with Now playing below
+let albumCount = 0, videosUI = null, showsUI = null;      // showsUI: the Shows page (shows-ui.js)
+      // videosUI: music videos (videos-ui.js), set up with Now playing below
 function renderAll() {
   const vt = lib.visibleTracks.length, vr = lib.visibleRenders.length, vi = lib.visibleItems.length; $('#nTracks').textContent = vi || ''; $('#nRenders').textContent = vr || ''; if (!(lib._q.length + lib._busy) || view === 'albums') albumCount = lib.albums().length; $('#nAlbums').textContent = albumCount || '';
-  if (view === 'tracks') renderTracks(); else if (view === 'albums') renderAlbums(); else if (view === 'renders') renderRenders(); videosUI?.render($('#search').value);
+  if (view === 'tracks') renderTracks(); else if (view === 'albums') renderAlbums(); else if (view === 'renders') renderRenders(); videosUI?.render($('#search').value); if (showsUI) { $('#nShows').textContent = showsUI.count() || ''; if (view === 'shows') showsUI.render($('#search').value); }
   const left = lib._q.length + lib._busy; $('#status').textContent = left ? `Reading tags… ${left} left` : vt || vr ? `${plural(vt, 'track')} · ${plural(vr, 'stem set')}` : '';
 }
 // while tags stream in, redraw less often (each redraw of a big library is work a weaker machine can't spare)
@@ -211,11 +217,11 @@ $('#search').oninput = () => { gridLimit = 300; renderAll(); };
 // ------------------------------------------------------------------ adding music
 const libs = new Libraries(store), secrets = new Secrets({ invoke: TAURI ? (c, a) => TAURI.core.invoke(c, a) : null, store }); lib.scope = libs.active; player.hooks.loadClips = r => lib.loadClips(r);
 let metaChosen; try { metaChosen = new Chosen(SELF || !window.indexedDB ? new MapKV() : new IdbKV('bootleg-metadata', ['chosen'])); } catch { metaChosen = new Chosen(new MapKV()); }      // the release chosen for each album (metadata.js)
-if (TAURI) lib.nativeReader = makeNativeTagReader(() => [...lib._covers.keys()]);
-const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true };
+if (TAURI) lib.nativeReader = makeNativeTagReader(() => [...lib._covers.keys()]); else lib.tagPool = makeTagPool();      // desktop: tags are read in Rust; web: in workers
+const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true };
 const settings = { ...DEFAULTS, ...store.get('settings', {}) };
 let cache; try { cache = SELF ? new LibCache('bootleg-selftest-' + Date.now()) : settings.cacheEnabled ? new LibCache() : new NullCache(); } catch { cache = new NullCache(); }
-function applySettings() { const inc = lib.includeRenders; lib.includeRenders = settings.includeRenders !== false; if (inc !== lib.includeRenders) lib._changed(); player.stemPolicy = settings.stemsLoad; applyTransition(); lib.concurrency = Math.max(1, Math.min(32, +settings.tagConcurrency || 6)); lib.setNfoOptions({ useNfo: settings.useNfo, nfoFill: settings.nfoFill }); store.set('settings', settings); armRescan(); }
+function applySettings() { const inc = lib.includeRenders; lib.includeRenders = settings.includeRenders !== false; if (inc !== lib.includeRenders) lib._changed(); player.stemPolicy = settings.stemsLoad; applyTransition(); lib.concurrency = Math.max(1, Math.min(32, +settings.tagConcurrency || 6)); lib.setNfoOptions({ useNfo: settings.useNfo, nfoFill: settings.nfoFill }); lib.setPerfOptions({ usePerf: settings.usePerf !== false, perfFill: settings.perfFill !== false }); store.set('settings', settings); armRescan(); }
 function applyTransition() { const t = transitionOf(settings.transition, settings.matchTempo), c = player.transition; if (t.mode !== c.mode || t.seconds !== c.seconds || t.match !== c.match) player.setTransition(t); }
 let rescanTimer = 0; function armRescan() { clearInterval(rescanTimer); rescanTimer = 0; if (TAURI && settings.rescanMinutes > 0) rescanTimer = setInterval(() => syncAll(true), settings.rescanMinutes * 60000); }
 const scan = { on: false, text: '' };
@@ -358,7 +364,7 @@ function updateBar() {
   $('#qCount').textContent = player.queue.length || ''; $$('.row').forEach(r => r.classList.toggle('playing', it && r.dataset.id === it.id)); $('#vizMsg').textContent = it ? '' : 'Play something to see it react. Until then the pack plays its idle demo.';
   $('#stageTitle').textContent = it ? `${it.title}${it.artist ? ' — ' + it.artist : ''}` : ''; renderQueue(); buildStems(); placeViz(); ensureForViz();
 }
-player.addEventListener('change', updateBar);
+player.addEventListener('change', updateBar); player.addEventListener('change', () => { if (lib._q.length) lib.prioritize([player.item]); });
 // ------------------------------------------------------------------ DJ mode
 const dj = initDJ({ player, h, fmt, settings, onSettings: patch => { Object.assign(settings, patch); applySettings(); } });
 $('footer.bar').before(dj.el);
@@ -605,6 +611,9 @@ async function paintSettings() {
     h('h3', {}, '.nfo files'),
     row('Read .nfo files', 'album.nfo / artist.nfo (Kodi style) and plain-text .nfo in your folders: shown with the track and searchable.', chk('useNfo')),
     row('Fill missing tags from .nfo', 'Tags in the files always win; an .nfo only supplies what is missing (album, artist, year, genre).', chk('nfoFill')),
+    h('h3', {}, 'Shows (live recordings)'),
+    row('Find shows', 'Folders kept the way tapers keep them (etree names like ph2000-04-20.aud.flac16, an info .txt, ffp/md5 checksums, bootleg.json) are listed on the Shows page.', chk('usePerf')),
+    row('Name tracks from the info file', 'Tags in the files win; the setlist names bare files (d1t01…), and the album becomes “YYYY-MM-DD - Venue”, as on the Live Music Archive.', chk('perfFill')),
     h('h3', {}, 'Plugins'), ...extensionRows(),
     h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Secrets'), h('small', {}, `Passwords, tokens and keys (servers’ and plugins’) are kept ${secrets.where}.`)), secrets.secure ? h('span', { class: 'pbadge ok' }, 'secure') : h('span', { class: 'pbadge warn' }, 'not encrypted')),
     h('h3', {}, 'About'),
@@ -692,6 +701,8 @@ const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fm
 // music videos: linked to tracks across every source; they play (with their own sound) on Now playing
 let videoKV; try { videoKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV('bootleg-videos', ['links']); } catch { videoKV = new MapKV(); }
 const videoLinks = new VideoLinks(videoKV);
+showsUI = initShows({ h, $, lib, play: (l, i) => acts.now(l, i), toast, TAURI, netFetch, openExternal, saveText, version: () => build?.version || pluginRuntime.appVersion || '0',
+  addFolder: async dir => { if (!libs.allRoots().some(r => (dir + '/').startsWith(r.root.replace(/\/?$/, '/')))) { libs.addRoot(libs.target().id, dir); await TAURI.core.invoke('allow_path', { path: dir }); } await syncAll(true); } });
 videosUI = initVideos({ h, $, lib, player, keyOf: trackKey, links: videoLinks, fmt, toast, playList: (l, i) => acts.now(l, i), sourceName: r => libs.allConnections().find(c => c.conn.id === r.conn)?.conn.title || '' });
 videoLinks.ready.then(() => renderAll());
 // …and on visualizer screens (screen.js): the video playing, or the one linked to the track, sent with each frame
@@ -865,6 +876,21 @@ async function selfTest(dir) {
       const p2 = await inv('device_plan', { volume: card, items: [], playlists: [] }), r2 = await inv('device_apply', { planId: p2.id, onProgress: new TAURI.core.Channel() });
       out.deviceSync = out.deviceCopied && r2.deleted === 2 && !r2.failed.length; if (!out.deviceSync) out.deviceDiag = JSON.stringify({ r1, again: again.copy, r2 });
     } catch (e) { out.deviceDiag = String(e?.message || e); }
+    // shows: a field recorder's BWF read from disk, copied into a new etree fileset, its info file and bootleg.json written, found as a show
+    try {
+      const rec = dir.replace(/\/L$/, '/REC'), dest = dir.replace(/\/L$/, '/SHOWS'), inv = (c, a) => TAURI.core.invoke(c, a), P = await import('/lib/performances.js'), { readMedia } = await import('/lib/perf-media.js');
+      await inv('allow_path', { path: rec }); await inv('allow_path', { path: dest });
+      const wav = (await inv('scan_dir', { path: rec, onProgress: new TAURI.core.Channel() })).find(e => /\.wav$/i.test(e.path)), m = await readMedia('x.wav', tauriSource(wav.path, wav.size).reader());
+      out.perfMeta = m?.device === 'ZOOM H5' && m.start === new Date(2026, 10, 27, 20, 15).getTime() && m.duration > 1; if (!out.perfMeta) out.perfDiag = JSON.stringify(m);
+      const folder = `${dest}/${P.etreeSetName('tst', '2026-11-27', ['aud', 'wav'])}`, item = { from: wav.path, to: `${folder}/${P.etreeTrackName('tst', '2026-11-27', 1, 1, '.wav')}` };
+      await inv('perf_copy', { items: [item], onProgress: new TAURI.core.Channel() });
+      await inv('perf_write', { path: `${folder}/tst2026-11-27.txt`, text: P.writeInfo({ artist: 'Tester', date: '2026-11-27', venue: 'Self Test Hall', source: P.sourceLine({ device: m.device, rate: m.rate, bits: m.bits, format: 'WAV' }), setlist: [{ title: 'Opener', disc: 1, track: 1 }] }) });
+      await inv('perf_write', { path: `${folder}/${P.SIDECAR}`, text: P.sidecarText(P.emptySidecar({ id: 'selftest-show' })) });
+      let refused = false; try { await inv('perf_copy', { items: [item], onProgress: new TAURI.core.Channel() }); } catch { refused = true; }      // never over an existing file
+      let outside = false; try { await inv('perf_write', { path: '/etc/bootleg-selftest-must-not-write', text: 'x' }); } catch { outside = true; }      // never outside what the user picked
+      lib.add(await scanFolderTauri(dest)); await wait(() => lib.shows.some(x => x.id === 'selftest-show') && lib.tracks.some(t => t.title === 'Opener' && t.album === '2026-11-27 - Self Test Hall'), 15000);
+      out.perfShow = refused && outside; if (!out.perfShow) out.perfDiag = JSON.stringify({ refused, outside });
+    } catch (e) { out.perfDiag = String(e?.message || e); }
     // the startup path itself (cache, then the background check) runs to the end on the desktop
     out.startup = await Promise.race([startLibrary().then(() => true, e => 'error: ' + (e?.message || e)), new Promise(r => setTimeout(() => r('timeout'), 30000))]);
     await notes.store.setRating('selftest', 4); out.notesDb = (await notes.store.get('selftest')).rating === 4; await notes.store.setRating('selftest', 0);

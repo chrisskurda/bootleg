@@ -105,7 +105,9 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
   $('#markHere').onclick = () => { if (!cur) { toast('Play something first'); return; } show('now'); setTimeout(() => $('#noteText')?.focus(), 50); };
 
   // ---- Notes browser: everything annotated, across the library
-  const byKey = () => { const m = new Map(); for (const t of [...lib.tracks, ...lib.renders]) m.set(trackKey(t), t); for (const a of lib.albums()) m.set(albumKey(a), { title: a.album, artist: a.artist, album: 'album', tracks: a.tracks, isAlbum: true }); return m; };
+  // notes key → track / stem set / album. Built once per library version: every playlist resolves its tracks through it.
+  let keyMap = null, keyMapFor = '';
+  const byKey = () => { const k = `${lib.ver}|${lib.scope}`; if (keyMap && keyMapFor === k) return keyMap; const m = new Map(); for (const t of lib.tracks) m.set(trackKey(t), t); for (const t of lib.renders) m.set(trackKey(t), t); for (const a of lib.albums()) m.set(albumKey(a), { title: a.album, artist: a.artist, album: 'album', tracks: a.tracks, isAlbum: true }); keyMap = m; keyMapFor = k; return m; };
   const share = (t, n, rating) => openShare({ text: n?.text || '', at: n?.at ?? null, rating: n ? 0 : rating, track: t ? { title: t.title, artist: t.artist } : null }, { h, opts: shareOpts(), toast, title: n ? 'Post this note' : 'Post this track' });
   // Play a recording from a moment: seek once it has loaded.
   async function playAt(t, at) { if (!t) return; if (player.item !== t) await playNow(t.isAlbum ? t.tracks : [t], 0); if (at != null && !t.isAlbum) player.seek(at); }
@@ -134,22 +136,29 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
         h('div', { class: 'fht' }, h('div', {}, h('b', {}, label), r.key.startsWith('album:') ? h('span', { class: 'chip' }, 'album') : ''), h('div', { class: 'muted small' }, t ? [t.artist, t.isAlbum ? '' : t.album].filter(Boolean).join(' · ') : 'not in the current library'), r.rating ? stars(h, r.rating, v => store.setRating(r.key, v)) : ''),
         h('div', { class: 'facts2' }, t ? h('button', { class: 'mini', onclick: () => playAt(t, null) }, '▶ play') : '', h('button', { class: 'mini', title: 'Post this track', onclick: () => share(t || { title: label }, null, r.rating) }, '↗ post'))),
       pv ? h('div', { class: 'nc-prov' }, h('span', { class: 'chip' }, KIND_LABEL[pv.kind] || pv.kind), ' ', [pv.date, pv.device, pv.venue, pv.source].filter(Boolean).join(' · '), pv.note ? ' — ' + pv.note : '') : '',
-      r.tags.length || r.status ? h('div', {}, r.status ? h('span', { class: 'chip status' }, r.status) : '', ...r.tags.map(x => h('button', { class: 'chip tag', title: 'Filter by this tag', onclick: () => { $('#noteTag').value = x; paintLists(); } }, '#' + x))) : '',
+      r.tags.length || r.status ? h('div', {}, r.status ? h('span', { class: 'chip status' }, r.status) : '', ...r.tags.map(x => h('button', { class: 'chip tag', title: 'Filter by this tag', onclick: () => { $('#noteTag').value = x; refilter(); } }, '#' + x))) : '',
       ...notesSorted.map(n => feedNote(r, t, n)),
       h('details', { class: 'fadd' }, h('summary', { class: 'link small' }, '＋ Add a note'), add, h('div', { class: 'cbtns' }, h('button', { class: 'btn primary', onclick: async () => { const text = add.value.trim(); if (!text) return add.focus(); await store.addNote(r.key, { text }); } }, 'Add'))));
   }
 
+  // The feed draws its first cards and more as you scroll towards the end (every rated recording is a card: a library with
+  // ratings from a server has thousands). A repaint keeps as many as were showing; a new filter starts from the top.
+  const FEED_STEP = 60; let feedLimit = FEED_STEP;
+  const paintFeed = () => { const more = feedItems.length - feedLimit; $('#noteCards').replaceChildren(...feedItems.slice(0, feedLimit).map(({ r, t, label }) => feedItem(r, t, label)), more > 0 ? h('button', { class: 'btn', id: 'feedMore', onclick: moreFeed }, `Show more (${more.toLocaleString()} left)`) : ''); };
+  const moreFeed = () => { if (feedItems.length <= feedLimit) return; const from = feedLimit; feedLimit += FEED_STEP; $('#feedMore')?.remove(); const more = feedItems.length - feedLimit;
+    $('#noteCards').append(...feedItems.slice(from, feedLimit).map(({ r, t, label }) => feedItem(r, t, label)), more > 0 ? h('button', { class: 'btn', id: 'feedMore', onclick: moreFeed }, `Show more (${more.toLocaleString()} left)`) : ''); };
+  $('#view-notes').addEventListener('scroll', () => { const v = $('#view-notes'); if (v.scrollTop + v.clientHeight > v.scrollHeight - 900) moreFeed(); }, { passive: true });
+  const refilter = () => { feedLimit = FEED_STEP; $('#view-notes').scrollTop = 0; paintLists(); };
   async function paintLists() {
     if ($('#view-notes').hidden && $('#view-playlists').hidden) return;       // repainted when those views open (keeps big libraries cheap)
+    if ($('#view-notes').hidden) { const ae = document.activeElement; if (ae && /^(TEXTAREA|INPUT)$/.test(ae.tagName) && $('#plList').contains(ae)) { listsPending = true; return; } listsPending = false; return paintPlaylists(); }      // only the page that is open is drawn
     const ae = document.activeElement; if (ae && /^(TEXTAREA|INPUT)$/.test(ae.tagName) && ($('#noteCards').contains(ae) || $('#plList').contains(ae))) { listsPending = true; return; }      // never under someone typing
-    listsPending = false;
+    listsPending = false; if (!$('#noteCards').childElementCount) feedLimit = FEED_STEP;      // the page was just opened: from the top
     const q = $('#noteSearch').value, minR = +$('#noteMin').value, tag = $('#noteTag').value, status = $('#noteStatus').value, recs = await store.find({ minRating: minR, text: q || undefined, tag: tag || undefined, status: status || undefined }), keys = byKey();
     const tags = await store.allTags(), tsel = $('#noteTag'); if (tsel.options.length !== tags.length + 1 || [...tsel.options].slice(1).some((o, i) => o.value !== tags[i][0])) { tsel.replaceChildren(h('option', { value: '' }, 'any tag'), ...tags.map(([g, n]) => h('option', { value: g, selected: g === tag }, `${g} (${n})`))); }
     const shownRecs = recs.filter(r => r.rating || r.status || r.tags.length || r.notes.length || r.provenance).sort((a, b) => b.updated - a.updated);
     feedItems = shownRecs.map(r => { const t = keys.get(r.key); return { r, t, label: t ? t.title : r.key.replace(/^file:|^album:|#\d*$/g, '') }; });
-    $('#noteCards').replaceChildren(...feedItems.map(({ r, t, label }) => feedItem(r, t, label))); $('#emptyNotes').hidden = feedItems.length > 0;
-
-    await paintPlaylists();
+    paintFeed(); $('#emptyNotes').hidden = feedItems.length > 0;
   }
   // playlists: found by name or by what is in them, mine / from servers, sorted; each row says what is in it (top
   // artists, size, length) and, when the search matched its tracks, which ones. Open one to see and play its tracks.
@@ -188,7 +197,7 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
         h('button', { class: 'btn', type: 'button', onclick: () => { saveText(`bootleg-feed-${new Date().toISOString().slice(0, 10)}.md`, ta.value, 'text/markdown'); close(); } }, 'Save as Markdown…'), h('button', { class: 'btn', type: 'button', onclick: close }, 'Close'))));
     dlg.addEventListener('cancel', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
   };
-  $('#noteSearch').oninput = paintLists; $('#noteMin').onchange = paintLists; $('#noteTag').onchange = paintLists; $('#noteStatus').onchange = paintLists;
+  $('#noteSearch').oninput = refilter; $('#noteMin').onchange = refilter; $('#noteTag').onchange = refilter; $('#noteStatus').onchange = refilter;
 
   // ---- playlists
   const resolve = p => { const m = byKey(); return p.items.map(k => m.get(k)).filter(Boolean); };

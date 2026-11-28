@@ -35,6 +35,7 @@ try {
 
   // ---- library
   await pg.setInputFiles('#folderIn', lib); await pg.waitForFunction(() => window.__bootleg.lib.tracks.length === 3 && window.__bootleg.lib.renders.length === 1 && window.__bootleg.lib.tracks.every(x => x.tagged) && !document.getElementById('status').textContent.includes('Reading'), null, { timeout: 30000 });
+  t('the web build reads tags in workers, not on the page', await ev(async () => { const B = window.__bootleg, x = B.lib.tracks.find(y => y.title === 'Low Pressure'), g = await B.lib.tagPool.read(x.src.blob); return !B.lib.tagPool.broken && B.lib.stats.read >= 3 && g.title === 'Low Pressure' && g.artist === x.artist && g.cover?.data?.length > 100; }));
   t('folder scan finds 3 tracks and 1 stem render (the render\'s mix is not a duplicate track)', (await ev(() => [window.__bootleg.lib.tracks.length, window.__bootleg.lib.renders.length])).join() === '3,1');
   await pg.waitForSelector('#trackList .row'); const rows = await pg.locator('#trackList .row').allInnerTexts();
   t('tags drive the list (Unicode title, artist, album), sorted artist → album → track', rows.length === 3 && rows[0].includes('Low Pressure') && rows[1].includes('Café Ünïcødé') && rows[2].includes('Second Quarter'), rows.map(r => r.split('\n').filter(Boolean)[1]).join(' | '));
@@ -260,6 +261,30 @@ try {
   await pg.click('#notesPanel .nfo button:has-text("Import")'); await pg.waitForFunction(() => document.querySelectorAll('#notesPanel .note').length >= 2); t('importing the NFO adds notes and sets the rating from it (8/10 = 4 stars)', (await ev(async () => (await window.__bootleg.notes.store.get(window.__bootleg.notes.store.b && [...[window.__bootleg.player.item]].map(x => 'file:' + x.src.path + '#' + x.src.size)[0])).rating)) === 4);
   const [dl3] = await Promise.all([pg.waitForEvent('download'), pg.click('#notesPanel .nfo button:has-text("Save album.nfo")')]); const nfoOut = fs.readFileSync(await dl3.path(), 'utf8'); t('Save album.nfo writes Kodi-style XML with the album, rating, notes and track list', dl3.suggestedFilename() === 'album.nfo' && /<album>/.test(nfoOut) && /<title>Basement Sessions<\/title>/.test(nfoOut) && /<rating>8<\/rating>/.test(nfoOut) && /Untagged Song/.test(nfoOut), nfoOut.length + ' bytes');
 
+  // ---- Shows: an etree fileset (named tracks, info file, ffp), a second source, the Shows page, play from the setlist
+  const sDir = path.join(tmp, 'ShowLib/qr2026-11-27.aud.flac16'), sDir2 = path.join(tmp, 'ShowLib/qr2026-11-27.sbd.flac16'); fs.mkdirSync(sDir, { recursive: true }); fs.mkdirSync(sDir2, { recursive: true });
+  for (const [i, f] of [[1, 300], [2, 350], [3, 400]]) ff('-f', 'lavfi', '-i', `sine=frequency=${f}:duration=2`, path.join(sDir, `qr2026-11-27d1t0${i}.flac`)); ff('-f', 'lavfi', '-i', 'sine=frequency=500:duration=2', path.join(sDir2, 'qr2026-11-27d1t01.flac'));
+  fs.writeFileSync(path.join(sDir, 'qr2026-11-27.txt'), 'The Quarterlies\n2026-11-27\nThe Basement\nSt. Louis, MO\n\nSource: Church Audio CA-14 > Zoom H5\nLineage: SD > FLAC\nTaper: Test Taper\n\nSet 1:\nd1t01 - Opening Jam >\nd1t02 - Funk Report\nEncore:\nd1t03 - Goodnight [0:02]\n');
+  fs.mkdirSync(path.join(sDir, 'photos')); ff('-i', path.join(tmp, 'a.png'), path.join(sDir, 'photos/stage.jpg'));
+  fs.writeFileSync(path.join(sDir2, 'info.txt'), 'The Quarterlies\n2026-11-27\nThe Basement\n\nSource: SBD > Zoom F6\n');
+  await pg.setInputFiles('#folderIn', path.join(tmp, 'ShowLib')); await pg.waitForFunction(() => window.__bootleg.lib.shows.length === 1 && window.__bootleg.lib.tracks.some(x => x.title === 'Funk Report'), null, { timeout: 15000 });
+  const sh = await ev(() => { const s = window.__bootleg.lib.shows[0], t = window.__bootleg.lib.tracks.find(x => x.title === 'Goodnight'); return { n: s.sources.length, tags: s.sources.map(x => x.tag).sort().join(), album: t.album, artist: t.artist, track: t.track }; });
+  t('Shows: an etree fileset and a second source of the same show are one show (aud + sbd)', sh.n === 2 && sh.tags === 'aud,sbd', JSON.stringify(sh));
+  t('…bare d1t01 files are named from the setlist, the album is "date - venue"', sh.album === '2026-11-27 - The Basement' && sh.artist === 'The Quarterlies' && sh.track === 3, JSON.stringify(sh));
+  await pg.click('.nav[data-view="shows"]'); await pg.waitForSelector('#view-shows .setrow');
+  const page = await pg.locator('#view-shows').innerText();
+  t('the Shows page lists the show with its venue, sources, source chain and setlist with set labels', /The Basement/.test(page) && /Church Audio/.test(page) && /Encore/.test(page) && /Opening Jam >/.test(page) && (await pg.locator('#nShows').innerText()) === '1', page.slice(0, 300));
+  await pg.locator('#view-shows .setrow', { hasText: 'Funk Report' }).locator('.pl').click(); await pg.waitForFunction(() => window.__bootleg.player.item?.title === 'Funk Report'); t('▶ on a setlist song plays the show from there', true);
+  await pg.click('#view-shows button:has-text("Share…")'); await pg.waitForSelector('dialog .kvt'); const shr = await pg.locator('dialog').innerText();
+  t('Share: LMA fields (identifier, setlist as description) and the setlist in MusicBrainz syntax', /qr2026-11-27\.aud\.flac16/.test(shr) && /# Encore/.test(shr) && /\* Goodnight/.test(shr) && /setlist\.fm/.test(shr), shr.slice(0, 300));
+  await pg.click('dialog button:has-text("Close")');
+  const chip = pg.locator('#view-shows .phcell .sharechip'); t('a photo from the folder shows, marked personal until you say otherwise', (await chip.innerText()) === 'Personal');
+  const [dlS] = await Promise.all([pg.waitForEvent('download'), chip.click()]); const sideOut = JSON.parse(fs.readFileSync(await dlS.path(), 'utf8'));      // the web build saves bootleg.json as a download
+  await pg.waitForFunction(() => document.querySelector('#view-shows .phcell .sharechip')?.textContent === 'Shareable');
+  t('marking it shareable writes it into bootleg.json and the chip says so', dlS.suggestedFilename() === 'bootleg.json' && sideOut.media.some(m => m.file === 'photos/stage.jpg' && m.share === true), JSON.stringify(sideOut.media));
+  await pg.click('#view-shows button:has-text("Share…")'); await pg.waitForSelector('dialog .packsum'); t('…and the pack counts it (location left out and blanked)', /1 photo\(s\)/.test(await pg.locator('dialog .packsum').innerText()) && /left out/.test(await pg.locator('dialog .packsum').innerText())); await pg.click('dialog button:has-text("Close")');
+  await pg.click('#view-shows .tabs button:has-text("sbd")'); t('the other source has its own source chain', (await pg.locator('#view-shows').innerText()).includes('SBD > Zoom F6'));
+  if (shots) await pg.screenshot({ path: path.join(shots, 'shows.png') });
   // ---- split view: details merged from every source + album-level notes
   await pg.click('.nav[data-view="albums"]'); await pg.click('#albumMode button[data-mode="split"]'); await pg.waitForSelector('#splitList .srow2'); await pg.locator('#splitList .srow2', { hasText: 'Basement Sessions' }).click(); await pg.waitForFunction(() => document.querySelector('#splitPane .big')?.textContent === 'Basement Sessions');
   const facts = await ev(() => Object.fromEntries([...document.querySelectorAll('#splitPane .facts dt')].map(dt => [dt.textContent, dt.nextSibling.textContent])));
