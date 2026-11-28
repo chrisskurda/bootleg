@@ -102,7 +102,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Eight plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
 | Extension `equalizer` | 0.1.0 | `extensions/equalizer/extension.json` | none | none yet |
-| Vendored bootleg-vizualizer | 0.10.0 | `vendor/bootleg-vizualizer/VERSION` | its own | upstream has no tags |
+| Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
 
 ## Glossary
@@ -201,6 +201,7 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 | 2026-11-28 | Home remote address left out of this public file | publishing playbook, boundary pass | agent-decided, unreviewed |
 
 ## Lessons
+* Update `vendor/bootleg-vizualizer/` only by `git subtree pull` (upstream's `bin/sync-consumers.mjs --apply` does it): 0.10.0 went in as a plain copy, so the 0.10.1 pull conflicted on every file both sides had changed (resolved to upstream, 2026-11-28).
 * Read every copy back from the medium, past the OS cache: a test card silently lost a 128 KiB block (`docs/PLAN.md`, Transports).
 * Run the web build before `tauri build`: a stale `dist/` was once packaged (`docs/PLAN.md`, v0.2).
 * WebKitGTK cannot stream from `asset://`; fall back to a blob address (`docs/PLAN.md`, Desktop platforms).
