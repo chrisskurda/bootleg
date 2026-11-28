@@ -1,0 +1,31 @@
+{
+  "format": "bootleg-theme",
+  "version": 1,
+  "id": "midnight",
+  "name": "Midnight",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#000000",
+    "well": "#06070a",
+    "rail": "#050608",
+    "panel": "#0b0c11",
+    "panel2": "#14161d",
+    "hover": "#1e212b",
+    "line": "#2a2e3a",
+    "stage": "#000000",
+    "ink": "#f5f6fa",
+    "muted": "#a3a9ba",
+    "faint": "#6f7689",
+    "accent": "#8fb4ff",
+    "accent_hover": "#adc8ff",
+    "on_accent": "#04070f",
+    "accent2": "#ff8ad8",
+    "sel": "#101c36",
+    "sel_line": "#2f4c8a",
+    "ok": "#5fe0a8",
+    "warn": "#ffbe3d",
+    "bad": "#ff7d8a",
+    "star": "#ffd166",
+    "info": "#8adfff"
+  }
+}

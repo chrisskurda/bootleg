@@ -1,0 +1,31 @@
+{
+  "format": "bootleg-theme",
+  "version": 1,
+  "id": "ember",
+  "name": "Ember",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#14100d",
+    "well": "#181310",
+    "rail": "#19140f",
+    "panel": "#1e1813",
+    "panel2": "#261e18",
+    "hover": "#32271f",
+    "line": "#3a2e25",
+    "stage": "#080605",
+    "ink": "#f3e9dd",
+    "muted": "#b39f8b",
+    "faint": "#7d6c5c",
+    "accent": "#ff9d4d",
+    "accent_hover": "#ffb574",
+    "on_accent": "#1a0f06",
+    "accent2": "#ff6f91",
+    "sel": "#3a2414",
+    "sel_line": "#7a4a22",
+    "ok": "#7fcf8a",
+    "warn": "#ffc640",
+    "bad": "#ff6b5e",
+    "star": "#ffcf5c",
+    "info": "#7fc8e8"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "default": "bootleg-dark",
+  "system": {
+    "dark": "bootleg-dark",
+    "light": "bootleg-light"
+  },
+  "themes": [ "bootleg-dark", "bootleg-light", "midnight", "ember", "moss", "paper" ],
+  "skins": [ "scanline" ],
+  "legibility": [
+    {
+      "fg": [ "ink" ],
+      "on": [ "bg", "panel", "panel2", "hover", "sel" ],
+      "min": 7
+    },
+    {
+      "fg": [ "muted" ],
+      "on": [ "bg", "panel", "panel2" ],
+      "min": 4.5
+    },
+    {
+      "fg": [ "faint" ],
+      "on": [ "bg", "panel" ],
+      "min": 3
+    },
+    {
+      "fg": [ "accent" ],
+      "on": [ "bg", "panel" ],
+      "min": 4.5
+    },
+    {
+      "fg": [ "accent" ],
+      "on": [ "sel" ],
+      "min": 4
+    },
+    {
+      "fg": [ "on_accent" ],
+      "on": [ "accent", "bad" ],
+      "min": 4.5
+    },
+    {
+      "fg": [ "on_accent" ],
+      "on": [ "accent_hover" ],
+      "min": 4
+    },
+    {
+      "fg": [ "ok", "warn", "bad", "info", "accent2" ],
+      "on": [ "panel" ],
+      "min": 4
+    },
+    {
+      "fg": [ "star" ],
+      "on": [ "panel" ],
+      "min": 3
+    }
+  ]
+}

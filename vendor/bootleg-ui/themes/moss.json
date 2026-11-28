@@ -1,0 +1,31 @@
+{
+  "format": "bootleg-theme",
+  "version": 1,
+  "id": "moss",
+  "name": "Moss",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#0c120f",
+    "well": "#0e1512",
+    "rail": "#0f1613",
+    "panel": "#131c17",
+    "panel2": "#19241e",
+    "hover": "#223128",
+    "line": "#283a30",
+    "stage": "#050807",
+    "ink": "#e3efe6",
+    "muted": "#8fa898",
+    "faint": "#5f7568",
+    "accent": "#6fd695",
+    "accent_hover": "#8fe6ae",
+    "on_accent": "#06140c",
+    "accent2": "#e8c56a",
+    "sel": "#17352a",
+    "sel_line": "#2f6b4c",
+    "ok": "#58d6a0",
+    "warn": "#f0b545",
+    "bad": "#ff7a70",
+    "star": "#f5cf62",
+    "info": "#7cc9e0"
+  }
+}

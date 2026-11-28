@@ -87,6 +87,6 @@ const CSS = `
 .ckopts { display: flex; gap: 18px; flex-wrap: wrap; } .ckrow { display: flex; gap: 6px; align-items: center; }
 .ckrun { display: grid; gap: 6px; } .ckbar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; } .ckbar > i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .ckgroup { display: grid; gap: 6px; } .ckg { all: unset; cursor: pointer; display: flex; gap: 10px; align-items: center; font-weight: 600; padding: 6px 10px; border-radius: 8px; background: var(--panel2); }
-.ckg.bad { color: #ff8a8a; } .ckg.warn { color: #ffc65c; } .ckg.ok { color: #5fd28a; } .ckn { margin-left: auto; font-weight: 400; color: var(--muted); }
+.ckg.bad { color: var(--bad); } .ckg.warn { color: var(--warn); } .ckg.ok { color: var(--ok); } .ckn { margin-left: auto; font-weight: 400; color: var(--muted); }
 .cklist { list-style: none; margin: 0 0 0 10px; padding: 0; display: grid; gap: 8px; } .cklist li { display: grid; gap: 2px; } .faint { color: var(--faint); word-break: break-all; }
 `;

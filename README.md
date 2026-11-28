@@ -77,6 +77,7 @@ For a **server's** music, choose the folder its music is shared from on this com
 
 ## Vendored
 `vendor/bootleg-vizualizer/` is a pinned `git subtree` of the visualizer (spec, runtime, FX, packs, analysis). Don't edit it here — change it in bootleg-vizualizer and pull: `git subtree pull --prefix vendor/bootleg-vizualizer https://github.com/chrisskurda/bootleg-vizualizer.git <tag> --squash`.
+`vendor/bootleg-ui/` is a copy of the theme format and the standard themes from bootleg-pod's `contracts/ui/`. Don't edit it here either: change it there and run `node scripts/vendor-ui.mjs <bootleg-pod checkout>` ([docs/THEMES.md](docs/THEMES.md)).
 
 ## Related
 - [bootleg-vizualizer](https://github.com/chrisskurda/bootleg-vizualizer) — the pack format, runtime and packs
