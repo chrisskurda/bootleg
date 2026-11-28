@@ -157,6 +157,6 @@ const CSS = `
 .cdgo { display: flex; gap: 10px; align-items: center; }
 .cdbar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; } .cdbar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .cdrun { display: grid; gap: 8px; justify-items: start; } .cdrun .cdbar { width: 100%; }
-.cdlog { max-height: 180px; overflow: auto; font-size: 11px; background: #0f1320; border-radius: 8px; padding: 8px; margin: 0; width: 100%; box-sizing: border-box; white-space: pre-wrap; }
-.cdresult h4 { margin: 0 0 8px; } .cdst { width: 22px; text-align: center; font-weight: 700; } .cdst.ok { color: #5fd28a; } .cdst.warn { color: #ffc65c; } .cdst.bad { color: #ff6b6b; }
+.cdlog { max-height: 180px; overflow: auto; font-size: 11px; background: var(--well); border-radius: 8px; padding: 8px; margin: 0; width: 100%; box-sizing: border-box; white-space: pre-wrap; }
+.cdresult h4 { margin: 0 0 8px; } .cdst { width: 22px; text-align: center; font-weight: 700; } .cdst.ok { color: var(--ok); } .cdst.warn { color: var(--warn); } .cdst.bad { color: var(--bad); }
 `;

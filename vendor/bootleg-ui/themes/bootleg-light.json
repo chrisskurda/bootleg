@@ -1,0 +1,31 @@
+{
+  "format": "bootleg-theme",
+  "version": 1,
+  "id": "bootleg-light",
+  "name": "bootleg Light",
+  "scheme": "light",
+  "colors": {
+    "bg": "#eef0f6",
+    "well": "#ffffff",
+    "rail": "#e6e9f2",
+    "panel": "#f8f9fc",
+    "panel2": "#e9ecf5",
+    "hover": "#dde1ee",
+    "line": "#cfd4e3",
+    "stage": "#05060b",
+    "ink": "#171a2b",
+    "muted": "#555d7a",
+    "faint": "#7d86a3",
+    "accent": "#4654d6",
+    "accent_hover": "#5a68e6",
+    "on_accent": "#ffffff",
+    "accent2": "#c2188f",
+    "sel": "#dfe3ff",
+    "sel_line": "#9aa5ee",
+    "ok": "#117a52",
+    "warn": "#9a5c00",
+    "bad": "#c9304a",
+    "star": "#b87d00",
+    "info": "#0b76a8"
+  }
+}

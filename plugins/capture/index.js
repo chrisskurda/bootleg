@@ -62,10 +62,11 @@ export function activate(api) {
   function paintBusy() { const b = root?.querySelector('.cpbusy'); if (b) b.textContent = busy; }
   function wave() {
     const a = side.analysis, cv = el('canvas', { class: 'cpwave', width: 1600, height: 140, title: 'Click to add a split' }), g = cv.getContext('2d'), W = cv.width, H = cv.height, x = t => t / a.seconds * W;
-    g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, 0, x(side.start), H); g.fillRect(x(side.end), 0, W - x(side.end), H);
-    g.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent') || '#7aa2ff';
+    const themed = (name, fallback) => getComputedStyle(document.body).getPropertyValue(name).trim() || fallback;      // the canvas is drawn in the theme's colors (as of this paint)
+    g.globalAlpha = 0.12; g.fillStyle = themed('--faint', '#5d6585'); g.fillRect(0, 0, x(side.start), H); g.fillRect(x(side.end), 0, W - x(side.end), H); g.globalAlpha = 1;
+    g.fillStyle = themed('--accent', '#7c8cff');
     a.overview.forEach((p, i) => { const h = Math.max(1, p * H * 0.95); g.fillRect(i / a.overview.length * W, (H - h) / 2, Math.max(1, W / a.overview.length), h); });
-    g.fillStyle = '#ffc65c'; g.font = '20px system-ui';
+    g.fillStyle = themed('--warn', '#ffb020'); g.font = '20px system-ui';
     side.tracks.forEach((t, i) => { g.fillRect(x(t.start) - 1, 0, 2, H); g.fillText(String(t.number), x(t.start) + 4, 22); if (i === side.tracks.length - 1) g.fillRect(x(t.end) - 1, 0, 2, H); });
     cv.onclick = e => { const r = cv.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * a.seconds; side.splits = addSplit(side.splits, t, side.start, side.end); retrack(); };
     return cv;
@@ -125,8 +126,8 @@ const CSS = `
 .cpbtns, .cprow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cprec { display: grid; gap: 10px; padding: 12px; border-radius: 10px; background: var(--panel2); }
 .cpmeters { display: grid; gap: 6px; } .cpmeter { display: grid; grid-template-columns: 16px 1fr 70px; gap: 8px; align-items: center; }
-.cpbar { position: relative; height: 10px; border-radius: 5px; background: #ffffff10; overflow: hidden; } .cpbar > i { display: block; height: 100%; background: linear-gradient(90deg, #5fd28a 70%, #ffc65c 90%, #ff6b6b); }
-.cpbar > b { position: absolute; top: 0; width: 2px; height: 100%; background: #fff8; } .cpclip { color: #ff6b6b; font-weight: 700; }
+.cpbar { position: relative; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 6%, transparent); overflow: hidden; } .cpbar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--ok) 70%, var(--warn) 90%, var(--bad)); }
+.cpbar > b { position: absolute; top: 0; width: 2px; height: 100%; background: var(--ink); } .cpclip { color: var(--bad); font-weight: 700; }
 .cpwave { width: 100%; height: 140px; border-radius: 8px; background: var(--panel2); cursor: crosshair; }
 .cptracks { width: 100%; border-collapse: collapse; } .cptracks td { padding: 3px 6px; border-bottom: 1px solid var(--line); } .cptracks td input { width: 100%; box-sizing: border-box; }
 .cpside, .cpcands { display: grid; gap: 10px; } .cpkept summary { cursor: pointer; }

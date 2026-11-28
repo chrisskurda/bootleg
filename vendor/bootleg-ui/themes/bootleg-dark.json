@@ -1,0 +1,31 @@
+{
+  "format": "bootleg-theme",
+  "version": 1,
+  "id": "bootleg-dark",
+  "name": "bootleg Dark",
+  "scheme": "dark",
+  "colors": {
+    "bg": "#0d0f17",
+    "well": "#0f1320",
+    "rail": "#10131e",
+    "panel": "#151925",
+    "panel2": "#1b2030",
+    "hover": "#232a3f",
+    "line": "#272d42",
+    "stage": "#05060b",
+    "ink": "#e7eaf6",
+    "muted": "#8b93b0",
+    "faint": "#5d6585",
+    "accent": "#7c8cff",
+    "accent_hover": "#95a2ff",
+    "on_accent": "#0b0e1d",
+    "accent2": "#ff5fd2",
+    "sel": "#1d2342",
+    "sel_line": "#3a4590",
+    "ok": "#46d39a",
+    "warn": "#ffb020",
+    "bad": "#ff6b7a",
+    "star": "#ffc857",
+    "info": "#7fd6ff"
+  }
+}

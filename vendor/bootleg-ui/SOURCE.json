@@ -1,0 +1,18 @@
+{
+  "note": "A copy. Never edit these files here: change them in the source repository and run scripts/vendor-ui.mjs.",
+  "repository": "bootleg-pod",
+  "path": "contracts/ui",
+  "commit": "ed52bfb7dc567d17e5beaf3be8e1aa0a8d62e2b8",
+  "date": "2026-11-28",
+  "files": {
+    "standard.json": "2d355da3b1f067f8ee711fbb5679cb98644414c6b532a72b07d64344665832d1",
+    "theme_cases.json": "a138fb232c3ee8e5df568edd3607be16f12989afb3c9b9d42e56e71a6da901cc",
+    "theme_format.md": "b208caf7429cce7bd2d18f0f50837b4c8c719a1786ee1e22c1b2c84a74e4da92",
+    "themes/bootleg-dark.json": "9d510e0557b0ca2b6711cbefddd28477924bcf7d6c6c590292fd2550d21b40fd",
+    "themes/bootleg-light.json": "525aa1a15d79c86ae7f944d56545297456682d6c23f5b3868fbc53d8256851a8",
+    "themes/ember.json": "3b1bea99e85e020aaf8cbfb4fc4dbd54681c5fffd7fd7ab814b2b69d772dcd85",
+    "themes/midnight.json": "53fae2695ed78ef004fad805c12c81632b2ab877dc2b51c7ea3e2434ddf95e23",
+    "themes/moss.json": "40d1073a0ec397c4f455a580306244253e6c7b2bedf1a7fdf050f47cd996ede8",
+    "themes/paper.json": "cb943b2c6af265e5f09586d83e7a12b07e6b0ae74d3fee8d42dd843fb2bf6bcd"
+  }
+}

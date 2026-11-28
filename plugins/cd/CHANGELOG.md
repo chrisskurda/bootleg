@@ -3,6 +3,8 @@
 All notable changes to this plugin. It is versioned on its own, apart from the app ([docs/UPDATES.md](../../docs/UPDATES.md)). Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- The rip log and the status marks take their colors from the app’s theme, so they stay readable in a light theme.
 
 ## [0.1.0] - 2026-11-26
 ### Added

@@ -27,7 +27,7 @@ A music player for large libraries: a web app (`src/`, plain ES modules, no bund
 
 ## Playbooks that apply
 * **publishing-and-mirrors** — the repository is marked public (context profile, 2026-11-28) and its CI attaches builds to public releases.
-* **forks-and-vendoring** — carries two vendored trees: `vendor/bootleg-vizualizer/` and `vendor/bootleg-sync/` (both `git subtree`).
+* **forks-and-vendoring** — carries three vendored trees: `vendor/bootleg-vizualizer/` and `vendor/bootleg-sync/` (both `git subtree`), and `vendor/bootleg-ui/` (a file copy made by `scripts/vendor-ui.mjs`, with its source commit and file hashes in `SOURCE.json`).
 * **data-formats-and-saves** — defines the plugin spec, the stem format version 1, the `bootleg-notes` v1 export, and a persistent library cache; reads and writes device format 1; has hardware-facing plugins with simulator backends.
 * **equivalence-and-performance** — a performance pass is in progress (`a022fdb`, 2026-11-28) against the budget in `tests/perf.mjs`.
 
@@ -42,6 +42,7 @@ They stay where they are; this layer does not restate them.
 * `docs/SECRETS.md` — where secrets rest and how plugins reach them.
 * `docs/STEM-FORMAT.md` — stem format version 1 (versions 2 and 3 live in bootleg-stemserver's `contracts/song_format.md`).
 * `docs/VIDEOS.md`, `docs/plugins/*.md` — per-feature and per-plugin rules, including each plugin's hardware log.
+* `docs/THEMES.md` — how the app uses themes, the theme decisions, and the plan for skins, device tabs, and device profiles. The theme format itself is `vendor/bootleg-ui/theme_format.md` (canonical in bootleg-pod's `contracts/ui/`).
 * `docs/PLAN.md` — design notes, dated decisions, status. The only decision record in the repository.
 * `vendor/bootleg-vizualizer/VENDORING.md`, `vendor/bootleg-sync/README.md` — how each vendored tree is meant to be updated.
 
@@ -103,6 +104,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
 | Extension `equalizer` | 0.1.0 | `extensions/equalizer/extension.json` | none | none yet |
 | Vendored bootleg-vizualizer | 0.10.0 | `vendor/bootleg-vizualizer/VERSION` | its own | upstream has no tags |
+| Vendored theme format and standard themes | format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
 
 ## Glossary
@@ -120,6 +122,10 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | music server | the machine that runs the stem server and the engine (context profile) | "the server" |
 | Car Thing bridge | the `bridge-thing` extension, which connects out to the bootleg-bridge-thing app or a bootleg-pod handheld | bridge, bridgething |
 | Record plugin | plugin id `capture` | capture |
+| theme | a color scheme in theme format 1: 22 color roles, nothing else | color scheme, colorscheme |
+| skin | planned: a theme plus a fixed list of allowed changes (fonts, shapes, graphics, wordmark treatment, effects) | |
+| device profile | planned: a data file per kind of player with its hardware facts, supported features, and platform notes | |
+| device tab | planned: the page for one paired device, showing its profile | |
 
 ## Active Safety Constraints (Project-Specific Registry)
 > **Governance Rule:** Every feature, background job, script, and refactor in this repository MUST honor all constraints listed below and in the global registry. Entries are append-only: loosening or removing one needs an owner directive and a dated `docs/adr/` entry.
@@ -133,8 +139,9 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 * `[SAFE-BOOTLEG-007]` **The LAN media server serves only files the user already opened, each under a random token address.** `share` and `token` in `src-tauri/src/lan.rs`. It binds every interface; see Contract gaps.
 * `[SAFE-BOOTLEG-008]` **The media proxy binds loopback only.** The `Server::http` call in `src-tauri/src/proxy.rs` (line 43) names the loopback address.
 * `[SAFE-BOOTLEG-009]` **A release has one version in every manifest and a changelog entry.** `scripts/check-version.mjs`, run first by `npm test`.
-* `[SAFE-BOOTLEG-010]` **`vendor/` is read-only.** Documented only, not enforced in code (`README.md` "Vendored", `vendor/bootleg-vizualizer/VENDORING.md`), and currently broken; see Contract gaps.
+* `[SAFE-BOOTLEG-010]` **`vendor/` is read-only.** Documented only, not enforced in code (`README.md` "Vendored", `vendor/bootleg-vizualizer/VENDORING.md`), and currently broken; see Contract gaps. Enforced for `vendor/bootleg-ui/` alone since 2026-11-28: `tests/themes.test.mjs` compares every file with the hash in `SOURCE.json`.
 * `[SAFE-BOOTLEG-011]` **An experimental plugin is never shown as supported; "supported" needs a hardware log row.** Documented only, not enforced in code (`docs/PLUGIN-SPEC.md` §7).
+* `[SAFE-BOOTLEG-012]` **A theme that fails the format check is never applied, in whole or in part.** `applyTheme` in `src/lib/themes.js` (it calls `checkTheme` first); `tests/themes.test.mjs` ("refused whole") and `tests/themes.browser.test.mjs` (the stored-theme case) fail without it. Reason: theme values are written into the page's styles, and themes will come from other people.
 
 ## Contract gaps
 Most serious first. All found 2026-11-28 by reading; nothing was run.
@@ -160,6 +167,9 @@ Most serious first. All found 2026-11-28 by reading; nothing was run.
 ## Proposed for the global contract
 None.
 
+## On hold
+* **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
+
 ## Handoff
 As of commit `a022fdb` (2026-11-28); read from a worktree of that commit, and nothing was built or run for this layer.
 
@@ -177,7 +187,11 @@ As of commit `a022fdb` (2026-11-28); read from a worktree of that commit, and no
 * Whether this file's gap list should be public as written, since merging it to `main` publishes it.
 * The "not yet asked" kickoff rows, first: localization intent, the weakest supported device, the installed copy on the owner's machine.
 
+**Themes (2026-11-28, branch `themes`, on top of the `performances` checkpoint `0d121df`):** built on the desktop and web app; see `docs/THEMES.md`. Still open: skins, the skin template and web tool, themes on bootleg-pod and the Car Thing app, device tabs and device profiles. `src/app.js` grew by five lines of wiring and is still over the size limit (gap 12). Found while verifying, not fixed: the desktop self-test is intermittent on this Mac with or without the theme work (the Plex music-video step times out; some runs stop early with most results missing), and its required-results check treats any non-empty value as a pass, so a `startup` value of `'error: …'` or `'timeout'` would count as passed (`scripts/selftest.sh:40`).
+
 **Unverified work (tier):**
+* Themes on Linux and Windows desktop builds — not built or run (the macOS desktop build was). `color-mix()` needs a current system webview; an old WebKitGTK would show tints wrong.
+* Themes with a real library, and the CD, Record, Library check and Scrobbling plugin pages in a light theme — the browser tests use generated fixtures; the plugin pages were not looked at in a light theme.
 * CD plugin on real drives — simulator only (`CHANGELOG.md` says "experimental until it has been checked on real drives").
 * Windows desktop self-test — runs in CI but may fail without blocking.
 * macOS playback checks in CI — skipped on runners (`SELFTEST_ALLOW_NO_AUTOPLAY`); a run that skipped them is not a pass.
@@ -199,6 +213,7 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 | 2026-11-28 | Commit subjects plain or `scope: sentence`, body states cause and verification | owner statement | decided |
 | 2026-11-28 | US English for new text; existing spelling listed, not converted; shipped keys never change | owner statement | decided |
 | 2026-11-28 | Home remote address left out of this public file | publishing playbook, boundary pass | agent-decided, unreviewed |
+| 2026-11-28 | Theme decisions (home of the format, bootleg's own themes, no new dependency) | recorded in `docs/THEMES.md`, Decisions | see there |
 
 ## Lessons
 * Read every copy back from the medium, past the OS cache: a test card silently lost a 128 KiB block (`docs/PLAN.md`, Transports).
