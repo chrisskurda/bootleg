@@ -1,0 +1,211 @@
+# bootleg — Repository Contract
+
+**Layer:** repository. **Project:** bootleg. **Context:** personal.
+**Global contract:** `CONTRACT.md` in the owner's `agents.md` repository on the home remote (the context profile gives its address; beside this checkout it is `../agents.md`). Read it first. Anything not mentioned here is inherited unchanged. This repository is public, so the home remote's address is deliberately not written in this file.
+**Contract version checked:** `2.0.0` (2026-11-28)
+**Size cap:** keep this file under about 400 lines; move deep specifications into `docs/` or directory-scoped `AGENTS.md` files and link to them.
+
+There is no project-level contract for the bootleg project yet (the 2026-11-28 mitigation plan calls for one holding the component version table, the home of each shared spec, and the port registry). Until it exists, this layer sits directly under the global contract.
+
+## What this is
+A music player for large libraries: a web app (`src/`, plain ES modules, no bundler) that also runs as a desktop app through Tauri 2 (`src-tauri/`, Rust) on macOS, Linux, and Windows. It plays ordinary files and stem sets, hosts visualizer packs from the vendored bootleg-vizualizer, syncs to portable players through the vendored `bootleg-sync` crate, and loads plugins (`plugins/`, spec 2.0 draft) and spec 1 extensions (`extensions/`). State as of commit `a022fdb` (2026-11-28): app version 0.6.0 is the last tag; a large `[Unreleased]` section sits on `main`. **Production** is the public repository on the public host and the desktop builds its CI attaches to `v*` tags; a push to `origin` reaches the public host at once (see Kickoff answers).
+
+## Quick Command Matrix
+*Run from the repository root. There is no Makefile; `package.json` scripts are the task runner.*
+* **Install / Setup:** `npm install` (CI uses `npm ci`). Tests also need Chrome and `ffmpeg`; the desktop build needs Rust.
+* **Lint & Typecheck:** none yet
+* **Unit Tests:** `npm test` (version check, unit tests, plugin tests, and the browser end-to-end test, as one hand-listed chain)
+* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
+* **Live Dev Integration Tests:** `scripts/selftest.sh <built app binary>` (headless desktop self-test against generated fixtures and local mock servers); `scripts/linux/test.sh` (the same in a Linux container)
+* **Performance budget:** `npm run perf`
+* **Full Build:** `npm run build` (web app into `dist/`); `npx tauri build` (desktop app)
+* **Whole gate (everything CI runs):** none yet as one command. CI (`.github/workflows/build.yml`) runs `npm test`, `npm run perf`, `npx tauri build --bundles <per OS>`, the five `cargo test` lines above, then `scripts/selftest.sh`.
+* **Environment check:** none yet
+* **Version consistency:** `npm run check:version`
+* **Run:** `npm run dev` (build, then serve the web app on loopback port 8800)
+* **Other:** `npm run demo-library`, `npm run screenshots`
+
+## Playbooks that apply
+* **publishing-and-mirrors** — the repository is marked public (context profile, 2026-11-28) and its CI attaches builds to public releases.
+* **forks-and-vendoring** — carries two vendored trees: `vendor/bootleg-vizualizer/` and `vendor/bootleg-sync/` (both `git subtree`).
+* **data-formats-and-saves** — defines the plugin spec, the stem format version 1, the `bootleg-notes` v1 export, and a persistent library cache; reads and writes device format 1; has hardware-facing plugins with simulator backends.
+* **equivalence-and-performance** — a performance pass is in progress (`a022fdb`, 2026-11-28) against the budget in `tests/perf.mjs`.
+
+Looked at and not listed: deploy-backup-operations (nothing here runs on a server; the user's notes database lives in the installed app), provenance-and-clean-room (no third-party material is committed; the demo library is synthetic), unattended-runs and migration (not determinable from the repository).
+
+## Local rule documents
+They stay where they are; this layer does not restate them.
+* `CONTRIBUTING.md` — changelog, SemVer, release steps, test commands.
+* `docs/PLUGIN-SPEC.md` — plugin spec 2.0 (draft, partly implemented): manifest, native backends, platform support levels, hardware log, device handlers.
+* `docs/UPDATES.md` — versions and updates (draft, nothing built): the component version table, compatibility ranges, signed update index.
+* `docs/EXTENSIONS.md`, `docs/SOURCE-PLUGINS.md` — spec 1 extension API and the source/output contracts.
+* `docs/SECRETS.md` — where secrets rest and how plugins reach them.
+* `docs/STEM-FORMAT.md` — stem format version 1 (versions 2 and 3 live in bootleg-stemserver's `contracts/song_format.md`).
+* `docs/VIDEOS.md`, `docs/plugins/*.md` — per-feature and per-plugin rules, including each plugin's hardware log.
+* `docs/PLAN.md` — design notes, dated decisions, status. The only decision record in the repository.
+* `vendor/bootleg-vizualizer/VENDORING.md`, `vendor/bootleg-sync/README.md` — how each vendored tree is meant to be updated.
+
+## Overrides
+**Override [§1 Atomic Commits]:** Commit subjects are plain sentences or `scope: sentence`; Conventional Commits prefixes are not used.
+**Reason:** the whole history is written this way. **Approved:** owner, 2026-11-28.
+
+**Proposed override [§5 Zero Hardcoded User-Facing Strings / Modular i18n Packs]:** user-facing text is written inline in `src/` and the plugins; there are no locale files.
+**Reason:** the app has been English-only since 0.1.0 and localization intent has never been asked. If the owner wants localization, this becomes a gap instead. **Approved:** pending owner (agent-proposed, 2026-11-28)
+
+**Proposed override [§7 Single Source of Truth]:** root `package.json` scripts are the canonical task runner; there is no `Makefile`.
+**Reason:** already what README, CONTRIBUTING, and CI use (the contract allows root package scripts; recorded so nobody adds a second runner). **Approved:** pending owner (agent-proposed, 2026-11-28)
+
+**Proposed override [§8 Component Version Table]:** native plugins are compiled into the app and extensions ship with it; their versions change only with an app release until the update index in `docs/UPDATES.md` exists.
+**Reason:** stated in `docs/UPDATES.md` §2 and §4. **Approved:** pending owner (agent-proposed, 2026-11-28)
+
+## Kickoff answers
+| Question | Answer |
+|---|---|
+| Versioning and changelog | SemVer and Keep a Changelog; while 0.x a breaking change bumps MINOR (`CONTRIBUTING.md`). Plugins and extensions carry their own versions (`docs/UPDATES.md`, draft). |
+| Update channel; what a push triggers | No updater is built (`docs/UPDATES.md` plans a signed index). Every push to any branch runs CI; a `v*` tag makes CI attach desktop builds to a public release. `origin` has two push addresses, so one push goes to the home remote and the public host together. |
+| Home remote and public mark | Home remote first (owner, 2026-11-28). Marked public by the owner (context profile, 2026-11-28). |
+| Commit / push / publish rules | Subjects plain or `scope: sentence`, body with cause and verification (owner, 2026-11-28). Push and publish approvals: inherited from the contract; because of the double push address every push is a publish. |
+| Test environments | Generated fixtures, local mock servers (`tests/mock-*.mjs`), simulator backends, an in-memory profile for the self-test. Real hardware: per-plugin hardware logs in `docs/plugins/`. |
+| What is production | The public repository and its tagged release builds. Anything further: not yet asked. |
+| Installed copy versus working tree | not yet asked |
+| Targets and weakest device | Desktop: macOS arm64, Linux x64, Windows x64 (CI matrix); web build. Weakest device: not yet asked (the perf test throttles the CPU 4× as a stand-in). Mobile is planned, nothing built. |
+| License and attribution | MIT (`LICENSE`). Third-party notices policy: not yet asked. |
+| Naming table | below, collected from the repository; never agreed as a table |
+| Organization-managed machines | not yet asked |
+| Disk budget | not yet asked |
+| Sibling products | bootleg-pod (handheld), bootleg-bridge-thing (Car Thing remote), bootleg Composer, the stem server; a mobile profile of this codebase is planned (`docs/PLAN.md`). |
+| Localization | not yet asked |
+| Spelling variant | US English for new text; existing British spelling is a listed gap, not converted; shipped format keys never change (owner, 2026-11-28). |
+| What the agent may do on the owner's machine | not yet asked |
+
+## Naming table
+| Namespace | Value |
+|---|---|
+| Display name | bootleg (wordmark: "boot" plain, "leg" bold) |
+| Load-bearing identifier | `org.skurda.bootleg` (Tauri `identifier`; also the keychain service name) |
+| Package / crate names | `bootleg` (npm and Cargo), `bootleg-plugin-api` (`src-tauri/plugin-api`) |
+| Configuration and data directory | the operating system's app-data folder for the identifier; IndexedDB inside the webview. No path is defined in the repository. |
+| Keychain account names | `source/<plugin>/<connection>`, `plugin/<id>/<name>` |
+| Environment variable prefix | `BOOTLEG_` (`BOOTLEG_SELFTEST*`, `BOOTLEG_SECRETS`, `BOOTLEG_CD_*`, `BOOTLEG_CAPTURE_*`, `BOOTLEG_CHECK_OFFLINE`, `BOOTLEG_LAN_LOG`, `BOOTLEG_JELLYFIN_*`, `BOOTLEG_PLEX_URL`); `SELFTEST_ALLOW_NO_AUTOPLAY` is the one without it |
+| Ports | 8800 dev server (loopback, `scripts/serve.mjs`); 8899 Car Thing bridge (the extension dials out); LAN media server and media proxy take an ephemeral port; 8766 is the stem server's |
+| Tag patterns | `v<x.y.z>` (app); `plugin/<id>/v…` and `ext/<id>/v…` are planned in `docs/UPDATES.md` and not in use |
+| On removable media | `.bootleg/` at the volume root; managed folder default `Music/bootleg` |
+| File formats | `bootleg-stem` (manifest `format`), `.bstem`, `.bsong`, `bootleg-notes` v1 |
+| Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `jellyfin`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
+
+## Component version table
+Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enforces any row except the first.
+| Component | Version | Version file | Changelog | Tag |
+|---|---|---|---|---|
+| App | 0.6.0 | `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (checked by `scripts/check-version.mjs`) | `CHANGELOG.md` | `v0.6.0` |
+| Plugin spec | 2.0 | `PLUGIN_SPEC` in `src/lib/extensions.js`; `SPEC` in `src-tauri/plugin-api/src/lib.rs` | `docs/PLUGIN-SPEC.md` §1 | none |
+| Eight plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
+| Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
+| Extension `equalizer` | 0.1.0 | `extensions/equalizer/extension.json` | none | none yet |
+| Vendored bootleg-vizualizer | 0.10.0 | `vendor/bootleg-vizualizer/VERSION` | its own | upstream has no tags |
+| Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
+
+## Glossary
+| Canonical name | Meaning | Aliases |
+|---|---|---|
+| stem set | one piece of music delivered as stems plus a mix; one library item | stem render, render, set |
+| plugin | a spec 2.0 package under `plugins/<id>/` | |
+| extension | a spec 1, JS-only add-on under `extensions/<id>/` | spec 1 plugin |
+| source plugin | supplies library tracks (Subsonic, stem server, Jellyfin, Plex) | source, connection |
+| pack | a visualizer from bootleg-vizualizer | visualizer pack |
+| medium | a paired card or drive, identified by the id in its `device.toml` | card, playback medium, device |
+| player | the hardware a medium is used in | device |
+| self-test | the headless desktop run started with `BOOTLEG_SELFTEST` | desktop self-test |
+| stem server | bootleg-stemserver, a library source | bootleg stem server |
+| music server | the machine that runs the stem server and the engine (context profile) | "the server" |
+| Car Thing bridge | the `bridge-thing` extension, which connects out to the bootleg-bridge-thing app or a bootleg-pod handheld | bridge, bridgething |
+| Record plugin | plugin id `capture` | capture |
+
+## Active Safety Constraints (Project-Specific Registry)
+> **Governance Rule:** Every feature, background job, script, and refactor in this repository MUST honor all constraints listed below and in the global registry. Entries are append-only: loosening or removing one needs an owner directive and a dated `docs/adr/` entry.
+
+* `[SAFE-BOOTLEG-001]` **Only files bootleg wrote are replaced or deleted on a medium.** Enforced by the manifest test in `vendor/bootleg-sync/src/apply.rs` (`dev.manifest.contains(path)`), covered by `vendor/bootleg-sync/tests/sync.rs` and by the `mine.txt` check at the end of `scripts/selftest.sh`.
+* `[SAFE-BOOTLEG-002]` **Nothing is written to a volume before the user pairs it.** Enforced by `Device::is_paired` checks in `src-tauri/src/devices.rs`.
+* `[SAFE-BOOTLEG-003]` **Every copy to a medium is read back from the medium, past the OS cache.** Enforced by `read_back_hash` in `vendor/bootleg-sync/src/apply.rs`.
+* `[SAFE-BOOTLEG-004]` **Secrets rest only in the OS credential store; tests never touch the real one.** Store: `src-tauri/plugin-api/src/secrets.rs`; `BOOTLEG_SECRETS=memory` and `BOOTLEG_SELFTEST` select an in-memory store there; `tests/secrets.test.mjs`. Stated exception in `docs/SECRETS.md`: with no store (browser build, Linux without a keyring) secrets fall back to app storage and the UI says so.
+* `[SAFE-BOOTLEG-005]` **Extensions and plugins are off until the user turns them on.** `enabled(id)` in `src/lib/extensions.js`.
+* `[SAFE-BOOTLEG-006]` **Writing tag edits into files is off by default, reviewed per edit, and replaces a file in one rename.** Stated in `README.md` ("Editing tags") and the header of `src/lib/tag-files.js`; `tests/tag-files.test.mjs`. The enforcing function was not traced in this audit.
+* `[SAFE-BOOTLEG-007]` **The LAN media server serves only files the user already opened, each under a random token address.** `share` and `token` in `src-tauri/src/lan.rs`. It binds every interface; see Contract gaps.
+* `[SAFE-BOOTLEG-008]` **The media proxy binds loopback only.** The `Server::http` call in `src-tauri/src/proxy.rs` (line 43) names the loopback address.
+* `[SAFE-BOOTLEG-009]` **A release has one version in every manifest and a changelog entry.** `scripts/check-version.mjs`, run first by `npm test`.
+* `[SAFE-BOOTLEG-010]` **`vendor/` is read-only.** Documented only, not enforced in code (`README.md` "Vendored", `vendor/bootleg-vizualizer/VENDORING.md`), and currently broken; see Contract gaps.
+* `[SAFE-BOOTLEG-011]` **An experimental plugin is never shown as supported; "supported" needs a hardware log row.** Documented only, not enforced in code (`docs/PLUGIN-SPEC.md` §7).
+
+## Contract gaps
+Most serious first. All found 2026-11-28 by reading; nothing was run.
+1. **Publishing playbook, Boundary pass; §6 Machine Facts Stay Out of Tracked Files** — a private LAN address at `docs/PLAN.md:134` and a link to the private home remote at `docs/STEM-FORMAT.md:4`, both in a public repository and its public history — found 2026-11-28.
+2. **§8 Vendored Code Is Read-Only; vendoring playbook, Read-only, pinned to a tag** — `vendor/bootleg-vizualizer/` was edited in place in `849c0ba` (version raised to 0.10.0, packs added, `core/pack-runtime.js` changed); upstream is at 0.9.4 and has no tags, so the copy matches no published version and no check proves equality — found 2026-11-28.
+3. **§1 Home Remote First / Commit, Push, and Publish Are Separate Approvals** — `origin` has two push addresses, so no push can reach the home remote alone and every push publishes; no private checkpoint is possible — found 2026-11-28.
+4. **§6 Local Listeners Authenticate; Threat Model Before Design** — `src-tauri/src/lan.rs:67` binds all interfaces with only an unguessable address as protection; the `bridge-thing` extension sends its key in a plain `ws://` address (`extensions/bridge-thing/extension.json:13`); no threat model document exists for either, and neither is in the user documentation as a security trade-off — found 2026-11-28.
+5. **§6 Security Trade-Offs Are Documented** — the webview content security policy is switched off (`src-tauri/tauri.conf.json:11`) without a documented reason — found 2026-11-28.
+6. **§1 Flaky Means Broken; §1a Never weaken a check with a retry** — `scripts/selftest.sh:31-32` relaunches the app once when autoplay is refused, with the cause described as "sometimes"; `.github/workflows/build.yml:79` lets the Windows self-test fail without failing the build, and no known-failures list names it (§7) — found 2026-11-28.
+7. **§8 A Release Is a Tag; §1 Atomic Commits** — `v0.5.0` and `v0.6.0` are lightweight tags, not annotated; the 0.6.0 commit `7438186` holds the feature and the release together (14 files); 20 commits and about 30 changelog lines sit unreleased on `main` — found 2026-11-28.
+8. **§8 Component Version Table; One Version, Everywhere** — the table is a draft in `docs/UPDATES.md` (which uses `v0.7.0` as its example); nothing checks plugin versions, their `native/Cargo.toml`, or the two spec constants against each other; extensions have no changelog; no `plugin/…` or `ext/…` tag exists — found 2026-11-28.
+9. **§3 One Canonical Spec** — `vendor/bootleg-sync/README.md:3` links to `../../contracts/device_format.md`, which does not exist in this repository; the vendored trees do not state their source commit in a file; `README.md:78` tells readers to pull the visualizer by `<tag>` although upstream has none — found 2026-11-28.
+10. **§7 Tests Are Discovered, Not Listed by Hand; everything CI runs is reachable locally** — `package.json:13` lists 25 test files by hand; the five native `cargo test` commands exist only in the CI file; the visualizer conformance tests `VENDORING.md` requires of each consumer are not run — found 2026-11-28.
+11. **§7 Pinned Inputs** — CI uses `ubuntu-latest`, `macos-latest`, `windows-latest`, the `stable` Rust toolchain, and actions by major tag; there is no toolchain file; `ffmpeg` is installed unpinned — found 2026-11-28.
+12. **§3 File Size Guardrail; §7 Size Limits Measure More Than Lines** — worst three: `src/app.js` (894 lines, 109 kB, lines up to 789 characters), `tests/app.test.mjs` (534 lines, 99 kB), `src-tauri/src/offline.rs` (408 lines). Line counts understate size throughout because statements are packed; no formatter runs — found 2026-11-28.
+13. **§7 Quick Command Matrix / Environment Check** — no lint, no typecheck, no single gate command, no environment check — found 2026-11-28.
+14. **§5 Base Language** — British spelling in 29 tracked files outside `vendor/` (for example `README.md:16`, `CHANGELOG.md:13`, `docs/SOURCE-PLUGINS.md:20`); left as is. No spelling checker in the check command — found 2026-11-28.
+15. **§6 License Compatibility (third-party notices file); Binaries Carry Provenance** — no notices file for the Rust and npm dependencies shipped in the desktop bundles — found 2026-11-28.
+16. **§10 Handoff File / Decision Log / Design Docs Carry a Status** — no handoff file before this one; decisions live inside `docs/PLAN.md`, which has no status line and mixes shipped history with plans ("Status (v0.1)" at line 47); `docs/UPDATES.md` and `docs/PLUGIN-SPEC.md` do carry a status — found 2026-11-28.
+17. **§6 Secrets at Runtime** — the optional live Jellyfin test takes a password from an environment variable (`plugins/jellyfin/jellyfin.test.mjs:62`) — found 2026-11-28.
+18. **§7 Documents May Not Cite What Does Not Exist** — CI has not been seen running on the home remote (review of 2026-11-28); the workflow file's claim that Gitea can run it is Unverified — found 2026-11-28.
+
+## Proposed for the global contract
+None.
+
+## Handoff
+As of commit `a022fdb` (2026-11-28); read from a worktree of that commit, and nothing was built or run for this layer.
+
+**Layout:** `src/` web app (`app.js`, `lib/`, `lib/sources/`, `lib/outputs/`) · `src-tauri/` desktop shell and `plugin-api/` crate · `plugins/<id>/` (JS, tests, optional `native/` crate) · `extensions/<id>/` · `vendor/` (two subtrees) · `scripts/` (build, serve, self-test, version check, Linux container test) · `tests/` (unit, browser end-to-end, mock servers, perf) · `docs/`.
+
+**Toolchain pins that exist:** Node 22 (CI only); `package-lock.json`; `src-tauri/Cargo.lock`; Rust edition 2021. Not pinned: Rust toolchain version, `@tauri-apps/cli` and `playwright-core` (caret ranges), runner images.
+
+**Open items (from `docs/PLAN.md` and `CHANGELOG.md`):** release the `[Unreleased]` work; device sync still lacks transcoding, MTP, and Wi-Fi transports; plugin spec 2.0 is partly implemented (the "Not implemented yet" list at the top of `docs/PLUGIN-SPEC.md`); `docs/UPDATES.md` is unbuilt; performance leftovers listed under "Not done yet" in `docs/PLAN.md`; mobile profile is planned only.
+
+**Needs owner:**
+* Remove or keep the two private values in public docs, and whether public history is rewritten (gap 1).
+* Split `origin` into a home remote and a separate public remote (gap 3).
+* Move the 0.10.0 visualizer work upstream, tag upstream, and re-vendor (gap 2).
+* Go or no-go, with a threat model, for the LAN media server and the bridge key (gap 4).
+* Whether this file's gap list should be public as written, since merging it to `main` publishes it.
+* The "not yet asked" kickoff rows, first: localization intent, the weakest supported device, the installed copy on the owner's machine.
+
+**Unverified work (tier):**
+* CD plugin on real drives — simulator only (`CHANGELOG.md` says "experimental until it has been checked on real drives").
+* Windows desktop self-test — runs in CI but may fail without blocking.
+* macOS playback checks in CI — skipped on runners (`SELFTEST_ALLOW_NO_AUTOPLAY`); a run that skipped them is not a pass.
+* Jellyfin, Plex, Scrobbling, Record, Library check plugins — mock servers and simulators; marked experimental.
+* Linux x86_64 real audio output — `docs/PLAN.md` says not yet tried; that line dates from v0.1 and may be stale.
+* Everything in this layer — by reading only.
+
+**Known failures:** none recorded in the repository. An intermittent browser-test failure is described as fixed in `CHANGELOG.md` (`[Unreleased]`, Fixed).
+
+**Out-of-repository state:** none recorded.
+
+**Stale documents relied on:** `docs/PLAN.md` (status sections frozen at old versions; "v0.7" headings for unreleased work), `docs/UPDATES.md` (example versions ahead of reality).
+
+## Decision log
+Decisions found in `docs/PLAN.md` are recorded there with their dates and are not copied here.
+| Date | Decision | Reason | Status |
+|---|---|---|---|
+| 2026-11-28 | Home remote first; this repository is public | owner statement, context profile | decided |
+| 2026-11-28 | Commit subjects plain or `scope: sentence`, body states cause and verification | owner statement | decided |
+| 2026-11-28 | US English for new text; existing spelling listed, not converted; shipped keys never change | owner statement | decided |
+| 2026-11-28 | Home remote address left out of this public file | publishing playbook, boundary pass | agent-decided, unreviewed |
+
+## Lessons
+* Read every copy back from the medium, past the OS cache: a test card silently lost a 128 KiB block (`docs/PLAN.md`, Transports).
+* Run the web build before `tauri build`: a stale `dist/` was once packaged (`docs/PLAN.md`, v0.2).
+* WebKitGTK cannot stream from `asset://`; fall back to a blob address (`docs/PLAN.md`, Desktop platforms).
+* A keychain item on macOS is tied to the binary that made it, so each unsigned debug build prompts again (`docs/SECRETS.md`).
+* A check for changes during a running sync must queue, not drop: it was the intermittent CI failure (`CHANGELOG.md`).
+
+## Communication log
+No entries yet.
