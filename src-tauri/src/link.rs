@@ -1,0 +1,152 @@
+// The link to bootleg-pod players (vendor/bootleg-link; spec: contracts/link_protocol.md in bootleg-pod): find players on
+// the local network (mDNS), pair once (both screens show the same code; the user presses A on the player), then open
+// encrypted, mutually authenticated sessions (Noise XX) that the page uses like a WebSocket (src/lib/link.js).
+//   * this computer's key: the OS credential store, `link/identity` (docs/SECRETS.md)
+//   * paired players: link-peers.json in the app-data folder (a throwaway folder under the self-test)
+//   * a known player whose key changed is refused, never re-trusted silently (bootleg_link::check_player)
+use bootleg_link::{check_player, connect, discovery, Hello, Identity, Peer, Peers, Verdict, Writer};
+use bootleg_plugin_api::secrets;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
+use std::time::Duration;
+use tauri::{ipc::Channel, AppHandle, Manager, State};
+
+const KEY_SECRET: &str = "link/identity";
+const FIND_FOR: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub struct Links { sessions: Mutex<HashMap<u64, Writer>>, next: AtomicU64 }
+
+fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
+fn unhex(s: &str) -> Option<Vec<u8>> { (0..s.len()).step_by(2).map(|i| s.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect() }
+
+/// This computer's long-term key, made once and kept in the OS credential store.
+fn identity() -> Result<Identity, String> {
+    if let Some(b) = secrets::get(KEY_SECRET)?.and_then(|s| unhex(&s)).filter(|b| b.len() == 64) { return Ok(Identity { private: b[..32].to_vec(), public: b[32..].to_vec() }) }
+    let id = Identity::generate()?;
+    secrets::set(KEY_SECRET, &hex(&[id.private.as_slice(), id.public.as_slice()].concat()))?;
+    Ok(id)
+}
+fn dir(app: &AppHandle) -> PathBuf {
+    if std::env::var("BOOTLEG_SELFTEST").is_ok() { return std::env::temp_dir().join(format!("bootleg-selftest-link-{}", std::process::id())) }
+    app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("bootleg-link"))
+}
+fn peers(app: &AppHandle) -> Peers { Peers::load(Some(&dir(app).join("link-peers.json"))) }
+/// Last address each paired player was reached at (tried before looking on the network again).
+fn addrs_file(app: &AppHandle) -> PathBuf { dir(app).join("link-addrs.json") }
+fn remember_addr(app: &AppHandle, id: &str, a: SocketAddr) {
+    let f = addrs_file(app); let mut m: HashMap<String, String> = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    m.insert(id.into(), a.to_string()); let _ = std::fs::create_dir_all(dir(app)); let _ = std::fs::write(&f, serde_json::to_vec(&m).unwrap_or_default());
+}
+fn last_addr(app: &AppHandle, id: &str) -> Option<SocketAddr> {
+    std::fs::read(addrs_file(app)).ok().and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok()).and_then(|m| m.get(id).and_then(|a| a.parse().ok()))
+}
+/// How this computer introduces itself: a random id kept in the app-data folder, and the computer's name.
+fn hello(app: &AppHandle) -> Hello {
+    let f = dir(app).join("link-id.txt");
+    let id = std::fs::read_to_string(&f).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1) ^ ((std::process::id() as u128) << 40);
+        let id = format!("bootleg-{:012x}", n & 0xffff_ffff_ffff); let _ = std::fs::create_dir_all(dir(app)); let _ = std::fs::write(&f, &id); id
+    });
+    Hello::new(&id, &computer_name(), "bootleg")
+}
+fn computer_name() -> String {
+    let out = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty());
+    #[cfg(target_os = "macos")] if let Some(n) = out("scutil", &["--get", "ComputerName"]) { return n }
+    out("hostname", &[]).or_else(|| std::env::var("COMPUTERNAME").ok()).unwrap_or_else(|| "bootleg".into())
+}
+fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> impl std::future::Future<Output = Result<T, String>> {
+    async move { tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())? }
+}
+
+#[derive(Serialize)]
+pub struct Player { name: String, id: String, addrs: Vec<String>, port: u16, caps: String, paired: bool }
+
+/// Players announcing themselves on the local network now.
+#[tauri::command]
+pub async fn link_browse(app: AppHandle, secs: Option<u64>) -> Result<Vec<Player>, String> {
+    blocking(move || {
+        let found = discovery::browse(Duration::from_secs(secs.unwrap_or(4).clamp(1, 15)))?;
+        let ps = peers(&app);
+        Ok(found.into_iter().map(|f| Player { paired: ps.by_id(&f.id).is_some(), addrs: f.addrs.iter().map(|a| a.to_string()).collect(), name: f.name, id: f.id, port: f.port, caps: f.caps }).collect())
+    }).await
+}
+
+#[derive(Serialize, Clone)]
+pub struct PairCode { code: String, name: String }
+
+/// Pair with the player at `addr` ("ip:port"): sends the code to `on_code` for the page to show, then waits for the
+/// player's answer (the user presses A or B there). Returns the player's name.
+#[tauri::command]
+pub async fn link_pair(app: AppHandle, addr: String, on_code: Channel<PairCode>) -> Result<String, String> {
+    blocking(move || {
+        let a: SocketAddr = addr.parse().map_err(|_| format!("not an address: {addr}"))?;
+        let mut h = connect(a, &identity()?, &hello(&app))?;
+        let mut ps = peers(&app);
+        let known = check_player(&ps, &h)?;
+        if !known { let _ = on_code.send(PairCode { code: h.code.clone(), name: h.peer.name.clone() }); }
+        h.conn.set_read_timeout(Some(bootleg_link::PAIR_WAIT + Duration::from_secs(5)));
+        let v: Verdict = serde_json::from_str(&h.conn.recv().map_err(|e| format!("no answer from the player: {e}"))?).map_err(|e| e.to_string())?;
+        if !v.ok { return Err(match v.reason.as_deref() { Some("refused") => "The player said no (or nobody pressed A in time).".into(), Some("busy") => "The player is busy (another computer is connected or pairing).".into(), r => format!("The player refused: {}", r.unwrap_or("?")) }) }
+        if v.paired { ps.add(&h.peer_key, &h.peer)?; }
+        remember_addr(&app, &h.peer.id, a);
+        Ok(h.peer.name)
+    }).await
+}
+
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum LinkEvent { Open { name: String }, Message { data: String }, Close { reason: String } }
+
+/// Open a session with a paired player (by id): its last address first, else wherever it is announced now.
+#[tauri::command]
+pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>) -> Result<u64, String> {
+    blocking(move || {
+        let ps = peers(&app);
+        if ps.by_id(&id).is_none() { return Err("not paired with this player".into()) }
+        let mut tries: Vec<SocketAddr> = last_addr(&app, &id).into_iter().collect();
+        let try_all = |tries: &[SocketAddr]| -> Option<bootleg_link::Handshaken> { tries.iter().find_map(|a| connect(*a, &identity().ok()?, &hello(&app)).ok().map(|h| { remember_addr(&app, &id, *a); h })) };
+        let mut h = try_all(&tries);
+        if h.is_none() {
+            tries = discovery::browse(FIND_FOR)?.into_iter().filter(|f| f.id == id).flat_map(|f| f.addrs.into_iter().map(move |ip| SocketAddr::new(ip, f.port))).collect();
+            h = try_all(&tries);
+        }
+        let mut h = h.ok_or("the player isn't on the network (is its Remote on?)")?;
+        // a player id we paired must show the key we stored; anything else is refused (SAFE-POD-011)
+        if !check_player(&ps, &h)? { return Err("this player isn't paired with this computer any more; pair it again".into()) }
+        h.conn.set_read_timeout(Some(Duration::from_secs(10)));
+        let v: Verdict = serde_json::from_str(&h.conn.recv().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        if !v.ok { return Err(format!("the player refused: {}", v.reason.unwrap_or_default())) }
+        h.conn.set_read_timeout(None);
+        let name = h.peer.name.clone();
+        let (mut reader, writer) = h.conn.split();
+        let links = app.state::<Links>();
+        let handle = links.next.fetch_add(1, Ordering::Relaxed) + 1;
+        links.sessions.lock().unwrap().insert(handle, writer);
+        let _ = on_event.send(LinkEvent::Open { name });
+        let app2 = app.clone();
+        std::thread::Builder::new().name("link-session".into()).spawn(move || {
+            let reason = loop { match reader.recv() { Ok(data) => { if on_event.send(LinkEvent::Message { data }).is_err() { break "page gone".to_string() } } Err(e) => break e.to_string() } };
+            if let Some(w) = app2.state::<Links>().sessions.lock().unwrap().remove(&handle) { w.shutdown(); }
+            let _ = on_event.send(LinkEvent::Close { reason });
+        }).map_err(|e| e.to_string())?;
+        Ok(handle)
+    }).await
+}
+
+#[tauri::command]
+pub fn link_send(links: State<Links>, handle: u64, msg: String) -> Result<(), String> {
+    let mut s = links.sessions.lock().unwrap();
+    let w = s.get_mut(&handle).ok_or("not connected")?;
+    w.send(&msg).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn link_close(links: State<Links>, handle: u64) { if let Some(w) = links.sessions.lock().unwrap().remove(&handle) { w.shutdown(); } }
+
+#[tauri::command]
+pub fn link_peers(app: AppHandle) -> Vec<Peer> { peers(&app).list }
+#[tauri::command]
+pub fn link_forget(app: AppHandle, id: String) -> Result<(), String> { peers(&app).forget(&id) }

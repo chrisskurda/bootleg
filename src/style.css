@@ -322,3 +322,7 @@ textarea { width: 100%; box-sizing: border-box; background: #0f1320; color: var(
 .mblist { max-height: 340px; overflow: auto; margin-top: 8px; }
 .chip.sharechip { cursor: pointer; border: 1px solid var(--line); } .chip.sharechip.on { color: #7ee0a8; border-color: #2f6b4b; background: #14261d; }
 .phcell { display: grid; gap: 4px; justify-items: start; } .vidcell { width: 100%; aspect-ratio: 1; white-space: normal; } .packsum { background: var(--panel2); border-radius: 8px; padding: 8px 10px; margin: 8px 0; line-height: 1.5; }
+
+/* Devices → Players on this network (players-ui.js) */
+.lib-card.players { margin: 10px 0; } .player-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; flex-wrap: wrap; } .player-row .grow { flex: 1; }
+.paircode { font-weight: 650; color: var(--accent); }
