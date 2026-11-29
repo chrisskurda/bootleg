@@ -9,10 +9,12 @@ const RATINGS = { 0: 'Off', 3: '★★★ and up', 3.5: '★★★½ and up', 4:
 const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; return d < 90 ? 'just now' : d < 5400 ? Math.round(d / 60) + ' min ago' : d < 129600 ? Math.round(d / 3600) + ' h ago' : new Date(s * 1000).toLocaleDateString(); };
 
 import { initPlayers } from './players-ui.js';
+import { loadProfiles, storageTypes, syncPatch } from './device-profiles.js';
 
 // formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
 const CODECS = ['mp3', 'flac', 'm4a', 'ogg', 'opus', 'wav'];
-const SIMPLE = { codecs: ['mp3', 'wav'], ascii: true };
+// what tracks a player can't play are converted to ("" = skipped)
+const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smaller)', 'mp3-320': 'MP3 320', 'mp3-192': 'MP3 192', 'mp3-128': 'MP3 128', '': 'don’t convert: skip them' };
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
@@ -153,22 +155,26 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   };
   const row = (label, hint, input) => h('label', { class: 'srow' }, h('span', {}, h('b', {}, label), hint ? h('small', {}, hint) : ''), input);
 
-  function pairForm(m) {
+  // types: device profiles for players that don't run bootleg (speaker, car stereo …: vendor/bootleg-devices), chosen here
+  function pairForm(m, types) {
     const name = h('input', { value: m.label, 'aria-label': 'Name' }), mode = h('select', { 'aria-label': 'Mode' }, ...Object.entries(MODES).map(([k, x]) => h('option', { value: k }, x.label)));
     const folder = h('input', { value: 'Music/bootleg', 'aria-label': 'Folder on the device', title: 'bootleg’s music goes in this folder on the device' });
-    // what plays it: a simple player (a USB/SD speaker, a car stereo) gets MP3 and WAV only, plain names, a short folder
-    const what = h('select', { 'aria-label': 'What plays it', onchange: () => { if (what.value === 'simple' && folder.value === 'Music/bootleg') folder.value = 'Music'; if (what.value !== 'simple' && folder.value === 'Music') folder.value = 'Music/bootleg'; } },
-      h('option', { value: '' }, 'A phone, handheld or bootleg-pod'), h('option', { value: 'simple' }, 'A simple player: speaker, car stereo'));
+    const wifi = m.volume.startsWith('link:');
+    // what plays it: a phone or handheld (bootleg-pod reads everything), or a type with its own settings
+    const what = h('select', { 'aria-label': 'What plays it', onchange: () => { const t = types.find(p => p.id === what.value); folder.value = t?.sync?.root ?? 'Music/bootleg'; mode.value = t?.sync?.mode || 'add'; } },
+      h('option', { value: '' }, 'A phone, handheld or bootleg-pod'), ...(wifi ? [] : types.map(p => h('option', { value: p.id }, p.name))));
     // storage on a device over Wi-Fi (link:…): the device asks the person holding it, and nothing is written without a yes there
-    const wifi = m.volume.startsWith('link:'), hint = h('span', { class: 'muted small' });
-    return h('div', { class: 'lib-head' }, name, what, mode, folder,
+    const hint = h('span', { class: 'muted small' });
+    return h('div', { class: 'lib-head' }, name, wifi ? '' : what, mode, folder,
       h('button', { class: 'btn primary', onclick: async ev => {
         const b = ev.currentTarget; b.disabled = true;
         if (wifi) { b.textContent = 'Waiting for the device…'; hint.textContent = ' Confirm on the device: press A or tap Set up (within a minute).'; }
         try {
-          let n = await invoke('device_pair', { volume: m.volume, name: name.value || m.label, mode: mode.value, root: folder.value, kind: what.value || null });
-          if (what.value === 'simple') n = await invoke('device_settings', { volume: n.volume, patch: SIMPLE });
-          remember(n); toast(`Paired ${n.name}`); refresh();
+          const t = types.find(p => p.id === what.value);
+          let n = await invoke('device_pair', { volume: m.volume, name: name.value || m.label, mode: mode.value, root: folder.value, kind: t ? t.id : null });
+          // the type's settings, keeping what was typed in the form
+          if (t) n = await invoke('device_settings', { volume: n.volume, patch: { ...syncPatch(t), mode: mode.value, root: folder.value } });
+          remember(n); toast(`Paired ${n.name}${t ? ` as ${t.name}` : ''}`); refresh();
         }
         catch (e) { toast(String(e.message || e), true); b.disabled = false; b.textContent = 'Pair'; hint.textContent = ''; }
       } }, 'Pair'), hint);
@@ -227,12 +233,12 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     return h('div', { class: 'dv-pick' }, chosen, input, results);
   }
 
-  function pairedCard(m, playlists) {
+  function pairedCard(m, playlists, types) {
     const s = st(m.volume), sel = m.select || {};
     const player = m.players?.length ? m.players.map(p => `${p.name || p.id}${p.app ? ` (${p.app})` : ''}, ${ago(p.last_seen)}`).join('; ') : 'No player has reported in. bootleg-pod does; other players work without it.';
     const plBoxes = playlists.length ? plPicker(m, playlists) : h('span', { class: 'muted small' }, 'No playlists yet (Playlists → save the queue).');
     return h('div', { class: 'lib-card dv-card' + (m.error ? ' bad' : '') },
-      h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, m.kind === 'simple' ? 'simple player' : m.kind), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
+      h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, types.find(p => p.id === m.kind)?.name || (m.kind === 'generic' ? 'player' : m.kind)), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
       bar(m),
       m.error ? h('div', { class: 'err' }, m.error) : '',
       m.recovered ? h('div', { class: 'small muted' }, m.recovered) : '',
@@ -242,9 +248,14 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       row('Also rated', 'Every track with at least this rating.', h('select', { onchange: e => set(m, { select: { ...sel, min_rating: +e.target.value } }) }, ...Object.entries(RATINGS).map(([k, l]) => h('option', { value: k, selected: +k === (+sel.min_rating || 0) }, l)))),
       row('Also starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
       offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(/[:(]/)[0].trim() || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',
-      h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Plays'), h('small', {}, 'The formats this player can play. Tracks in other formats are skipped: bootleg doesn’t convert files yet (server tracks can come as MP3, see Server tracks).')),
+      m.volume.startsWith('link:') ? '' : row('Type', 'What plays this device. Choosing a type applies its settings (formats, converting, mode, folder, names); you can change each afterwards.',
+        h('select', { onchange: async e => { const t = types.find(p => p.id === e.target.value); if (!t) return; await set(m, syncPatch(t)); toast(`${m.name}: ${t.name} settings applied`); } },
+          ...(types.some(p => p.id === m.kind) ? [] : [h('option', { value: '', selected: true }, m.kind === 'generic' ? 'A phone, handheld or player (as set below)' : m.kind)]),
+          ...types.map(p => h('option', { value: p.id, selected: p.id === m.kind }, p.name)))),
+      h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Plays'), h('small', {}, m.volume.startsWith('link:') ? 'The formats this player can play. Over Wi-Fi, tracks in other formats are skipped (converting is for drives and cards so far).' : 'The formats this player can play. Tracks in other formats are converted (or skipped, if you choose so).')),
         h('span', { class: 'dv-pls' }, ...CODECS.map(c => h('button', { class: 'mini' + ((m.codecs || []).includes(c) ? ' on' : ''), title: (m.codecs || []).includes(c) ? 'Plays it: click to stop sending it' : 'Doesn’t play it: click to send it', onclick: () => set(m, { codecs: (m.codecs || []).includes(c) ? m.codecs.filter(x => x !== c) : [...(m.codecs || []), c] }) }, c.toUpperCase())),
-          h('label', { class: 'small', title: 'Names without accents or other characters simple players can’t show' }, h('input', { type: 'checkbox', checked: !!m.ascii, onchange: e => set(m, { ascii: e.target.checked }) }), ' plain names'))),
+          h('label', { class: 'small', title: 'Names without accents or other characters simple players can’t show' }, h('input', { type: 'checkbox', checked: !!m.ascii, onchange: e => set(m, { ascii: e.target.checked }) }), ' plain names'),
+          m.volume.startsWith('link:') ? '' : h('select', { 'aria-label': 'Convert others to', title: 'What tracks in other formats become', onchange: e => set(m, { transcode_to: e.target.value }) }, ...Object.entries(CONVERT).map(([k, l]) => h('option', { value: k, selected: k === (m.transcode_to ?? 'mp3-v0') }, k ? `others → ${l}` : l))))),
       row('Stems', 'Stem sets go as their mix and details by default (a few MB). With this on, their stems go too.', h('input', { type: 'checkbox', checked: m.stems, onchange: e => set(m, { stems: e.target.checked }) })),
       row('Keep free', 'Space to leave free on the device (e.g. 2GB). Fill and Add stop there.', h('input', { value: m.keep_free, placeholder: '0', style: 'width:90px', onchange: e => set(m, { keep_free: e.target.value }) })),
       m.outbox ? h('div', { class: 'dv-out' }, h('span', {}, `${m.outbox.toLocaleString()} ${m.outbox === 1 ? 'play, rating or note' : 'plays, ratings and notes'} from the player waiting.`), h('button', { class: 'btn', onclick: async () => { await bringBack(m).catch(e => toast(String(e), true)); refresh(); } }, 'Bring them in')) : '',
@@ -265,7 +276,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   async function paint() {
     if (root.hidden) return;
     if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
-    const playlists = await notes.playlists();
+    const playlists = await notes.playlists(), types = storageTypes(await loadProfiles());
     const paired = media.filter(m => m.paired), others = media.filter(m => !m.paired);
     const away = Object.values(known()).filter(k => !paired.some(m => m.id === k.id));
     root.replaceChildren(h('div', { class: 'settings devices' },
@@ -273,9 +284,9 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
         h('button', { class: 'btn', title: 'Pair a folder that isn’t listed (a player mounted somewhere else)', onclick: async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); } }, 'Use a folder…')),
       h('div', { class: 'muted small' }, 'bootleg only ever replaces or removes files it put on a device itself (it keeps a list in a hidden .bootleg folder there). Your own files are never touched.'),
       players.el,
-      ...paired.map(m => pairedCard(m, playlists)),
+      ...paired.map(m => pairedCard(m, playlists, types)),
       others.length ? h('h3', {}, 'Not paired') : '',
-      ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, m.volume.startsWith('link:') ? 'Over Wi-Fi: the device asks before anything is written. Pairing writes only a .bootleg folder on it.' : 'Pairing writes only a .bootleg folder on it.'), pairForm(m))),
+      ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, m.volume.startsWith('link:') ? 'Over Wi-Fi: the device asks before anything is written. Pairing writes only a .bootleg folder on it.' : 'Pairing writes only a .bootleg folder on it.'), pairForm(m, types))),
       away.length ? h('h3', {}, 'Paired, not connected') : '',
       ...away.map(k => h('div', { class: 'srow' }, h('span', {}, h('b', {}, k.name), h('small', {}, `Last seen ${new Date(k.lastSeen).toLocaleString()}${k.player ? ` in ${k.player}` : ''} at ${k.volume}`)), h('button', { class: 'link', onclick: () => { forget(k.id); paint(); } }, 'forget'))),
       !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. A device running bootleg-pod on this network syncs over Wi-Fi once paired (above). (Phones over MTP come later.)') : ''));

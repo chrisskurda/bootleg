@@ -1,0 +1,41 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "storage-car",
+  "name": "Car stereo (USB/SD)",
+  "match": {
+    "storage": true
+  },
+  "support": "untested",
+  "tier": "floor",
+  "hardware": {},
+  "features": {
+    "remote": false,
+    "sync_card": true,
+    "sync_wifi": false,
+    "streaming": false,
+    "visualizers": false
+  },
+  "sync": {
+    "codecs": [
+      "mp3"
+    ],
+    "transcode_to": "mp3-320",
+    "mode": "mirror",
+    "root": "Music",
+    "stems": false,
+    "ascii": true,
+    "playlist": "m3u",
+    "max_component": 64
+  },
+  "notes": [
+    {
+      "text": "Everything goes as MP3 at 320 kbps, with short plain names.",
+      "source": "owner, 2026-11-28"
+    },
+    {
+      "text": "Many head units read only FAT32 and limit how many folders and files they list.",
+      "source": "from memory (unverified)"
+    }
+  ]
+}

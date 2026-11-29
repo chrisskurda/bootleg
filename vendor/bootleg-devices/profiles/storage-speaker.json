@@ -1,0 +1,44 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "storage-speaker",
+  "name": "Speaker with USB/SD",
+  "match": {
+    "storage": true
+  },
+  "support": "untested",
+  "tier": "floor",
+  "hardware": {},
+  "features": {
+    "remote": false,
+    "sync_card": true,
+    "sync_wifi": false,
+    "streaming": false,
+    "visualizers": false
+  },
+  "sync": {
+    "codecs": [
+      "mp3"
+    ],
+    "transcode_to": "mp3-v0",
+    "mode": "mirror",
+    "root": "Music",
+    "stems": false,
+    "ascii": true,
+    "playlist": "m3u"
+  },
+  "notes": [
+    {
+      "text": "Everything goes as MP3; Mirror removes music bootleg put there that is no longer chosen (never your own files).",
+      "source": "owner, 2026-11-28"
+    },
+    {
+      "text": "A FAT32 stick synced from a Mac played on a USB speaker.",
+      "source": "measured, 2026-11-28 (owner's speaker)"
+    },
+    {
+      "text": "Such players usually play in the order files were written, and want FAT32 rather than exFAT.",
+      "source": "from memory (unverified)"
+    }
+  ]
+}

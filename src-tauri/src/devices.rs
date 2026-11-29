@@ -32,6 +32,8 @@ pub struct Medium {
     pub codecs: Vec<String>,
     /// file and folder names in plain ASCII (simple players)
     pub ascii: bool,
+    /// what tracks the player can't play are converted to ("" = skip them)
+    pub transcode_to: String,
     pub last_sync: Option<u64>,
     pub free: Option<u64>,
     pub total: Option<u64>,
@@ -65,6 +67,7 @@ pub(crate) fn fill_config(m: &mut Medium, c: &bootleg_sync::config::DeviceConfig
     m.max_use = c.fill.max_use;
     m.codecs = c.profile.codecs.clone();
     m.ascii = c.profile.ascii;
+    m.transcode_to = c.profile.transcode_to.clone();
     m.last_sync = c.last_sync;
 }
 
@@ -124,7 +127,8 @@ pub fn device_unpair(volume: String) -> Result<(), String> {
     std::fs::remove_dir_all(Device::meta_dir_of(&v)).map_err(|e| e.to_string())
 }
 
-/// Change a paired card's settings. Keys: name, mode, root, playlists, stems, keep_free, max_use, codecs, ascii, select.
+/// Change a paired card's settings. Keys: name, mode, root, playlists, stems, keep_free, max_use, codecs, ascii, kind,
+/// transcode_to, playlist, max_component, select.
 #[tauri::command]
 pub fn device_settings(app: tauri::AppHandle, volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
     if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::settings(&app, &id, &path, patch) }
@@ -155,6 +159,11 @@ pub(crate) fn patch_config(c: &mut bootleg_sync::config::DeviceConfig, patch: se
                 c.profile.codecs = v;
             }
             "ascii" => c.profile.ascii = val.as_bool().unwrap_or(false),
+            // the device's type (a device profile id, device-profiles.js), or generic
+            "kind" => { let k = s()?; if k.is_empty() || k.len() > 64 || !k.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_') { return Err(format!("bad device type {k:?}")) } c.kind = k; }
+            "transcode_to" => { let t = s()?; if !t.is_empty() { crate::transcode::target(&t)?; } c.profile.transcode_to = t; }
+            "playlist" => { let t = s()?; if t != "m3u" && t != "m3u8" { return Err(format!("playlist: m3u or m3u8, not {t:?}")) } c.profile.playlist = t; }
+            "max_component" => c.profile.max_component = val.as_u64().filter(|n| (32..=255).contains(n)).ok_or("max_component: 32 to 255")? as usize,
             "keep_free" => {
                 let t = s()?;
                 if t.trim().is_empty() { c.fill.keep_free = None } else {
@@ -399,6 +408,41 @@ mod tests {
         assert_eq!(items[0].codec, "flac");
         assert!(items[0].src_fp.starts_with("4:"));
         assert_eq!(skipped.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_speaker_type_converts_to_mp3_on_the_drive() {
+        let d = std::env::temp_dir().join(format!("bootleg-devices-spk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (vol, lib) = (d.join("vol"), d.join("lib"));
+        std::fs::create_dir_all(&vol).unwrap(); std::fs::create_dir_all(&lib).unwrap();
+        // 1 s of 44.1 kHz stereo silence-ish as WAV
+        let n = 44_100u32; let mut w = Vec::new();
+        for i in 0..n { let v = ((i as f32 * 0.06).sin() * 8000.0) as i16; w.extend_from_slice(&v.to_le_bytes()); w.extend_from_slice(&v.to_le_bytes()); }
+        let mut h = b"RIFF".to_vec(); h.extend((36 + w.len() as u32).to_le_bytes()); h.extend(b"WAVEfmt "); h.extend(16u32.to_le_bytes()); h.extend(1u16.to_le_bytes()); h.extend(2u16.to_le_bytes());
+        h.extend(44_100u32.to_le_bytes()); h.extend((44_100u32 * 4).to_le_bytes()); h.extend(4u16.to_le_bytes()); h.extend(16u16.to_le_bytes()); h.extend(b"data"); h.extend((w.len() as u32).to_le_bytes()); h.extend(&w);
+        std::fs::write(lib.join("a.wav"), h).unwrap();
+        std::fs::write(lib.join("cover.jpg"), b"\xff\xd8 not really a jpeg").unwrap();
+        pair_local(vol.display().to_string(), "Speaker".into(), "add".into(), "Music".into(), None).unwrap();
+        // the Speaker type's sync block (vendor/bootleg-devices/profiles/storage-speaker.json), as the page sends it
+        let patch: serde_json::Map<String, Value> = serde_json::from_value(serde_json::json!({ "kind": "storage-speaker", "codecs": ["mp3"], "transcode_to": "mp3-v0", "mode": "mirror", "root": "Music", "stems": false, "ascii": true, "playlist": "m3u" })).unwrap();
+        let m = settings_local(vol.display().to_string(), patch).unwrap();
+        assert_eq!((m.kind.as_str(), m.mode.as_str(), m.transcode_to.as_str(), m.ascii), ("storage-speaker", "mirror", "mp3-v0", true));
+        for bad in [serde_json::json!({ "transcode_to": "aac-256" }), serde_json::json!({ "kind": "../x" }), serde_json::json!({ "playlist": "pls" }), serde_json::json!({ "codecs": [] })] {
+            assert!(settings_local(vol.display().to_string(), serde_json::from_value(bad.clone()).unwrap()).is_err(), "{bad}");
+        }
+        let (items, _) = items_from(vec![ItemIn { track: "file:a".into(), path: lib.join("a.wav").display().to_string(), rel: "Art/Alb/01 a.wav".into() },
+            ItemIn { track: "cover:lib".into(), path: lib.join("cover.jpg").display().to_string(), rel: "Art/Alb/cover.jpg".into() }]);
+        let dev = Device::open(&vol).unwrap();
+        let p = plan(&dev, &items, &[], &disk::info(&vol).unwrap(), &PlanOptions { can_transcode: true }).unwrap();
+        assert!(p.skipped.is_empty(), "{:?}", p.skipped);
+        let mut dev = Device::open(&vol).unwrap();
+        let r = apply(&mut dev, &p, &mut (), Some(&crate::transcode::Lame)).unwrap();
+        assert_eq!((r.transcoded, r.copied, r.failed.len()), (1, 1, 0), "{:?}", r.failed);
+        let mp3 = std::fs::read(vol.join("Music/Art/Alb/01 a.mp3")).unwrap();
+        assert!(mp3.len() > 1000 && (mp3.starts_with(b"ID3") || mp3[0] == 0xff), "an MP3 is on the drive");
+        assert!(vol.join("Music/Art/Alb/cover.jpg").is_file(), "the cover went as it is");
         let _ = std::fs::remove_dir_all(&d);
     }
 

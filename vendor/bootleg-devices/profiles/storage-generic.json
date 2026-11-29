@@ -1,0 +1,41 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "storage-generic",
+  "name": "Generic USB/SD player",
+  "match": {
+    "storage": true
+  },
+  "support": "untested",
+  "tier": "floor",
+  "hardware": {},
+  "features": {
+    "remote": false,
+    "sync_card": true,
+    "sync_wifi": false,
+    "streaming": false,
+    "visualizers": false
+  },
+  "sync": {
+    "codecs": [
+      "flac",
+      "mp3",
+      "m4a",
+      "ogg",
+      "opus",
+      "wav"
+    ],
+    "transcode_to": "mp3-v0",
+    "mode": "add",
+    "root": "Music",
+    "stems": false,
+    "ascii": false,
+    "playlist": "m3u8"
+  },
+  "notes": [
+    {
+      "text": "For players that read files from a card or stick and play most formats. Set Plays to what yours reads; anything else is converted to MP3.",
+      "source": "owner, 2026-11-28"
+    }
+  ]
+}

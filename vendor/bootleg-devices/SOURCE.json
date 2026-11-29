@@ -2,10 +2,10 @@
   "note": "A copy. Never edit these files here: change them in the source repository and run scripts/vendor-ui.mjs.",
   "repository": "bootleg-pod",
   "path": "contracts/devices",
-  "commit": "4d67ae7dde87f2dae622fddc085ffce5c5133f85",
+  "commit": "b95bdf6334de8bc0009243e9a57f65cf67126e6d",
   "date": "2026-11-28",
   "files": {
-    "device_profile.md": "3f6a6fa5a0a6898e9c44f015ca2458ca91a383ca4778d73d20b85569d53599ae",
+    "device_profile.md": "d3be1037802d4ecb96c4c9cfcaf34f0ccb2a7ca13fe052a3cd52e1d3bbc8c694",
     "profiles/fire-tablet.json": "71fd3443bdb809d5c7a2195fdf5a73e69b145865b81483c037577cfc818b594c",
     "profiles/gammaos-mangmi-air-x.json": "eb69d58aa4283eb0f78d4d5a6e9adeda2fdc942dd26ba5b23b79e6aa8e28c203",
     "profiles/generic-android.json": "d2e990c1ea030b9a25f73afe742eba33808c2b396cbab11552acb0e07c1387d5",
@@ -14,6 +14,9 @@
     "profiles/motorola-razr.json": "4fb0fb8a06e471b822c0f203050e3fb9234c95fb48eb3788bcf1d9cb3b356ba4",
     "profiles/r36s-knulli.json": "5859c371d9035c596afdd2d1a5fa13db4a4cdb2a46a6042dd3a53583611e6de6",
     "profiles/raspberry-pi-zero.json": "729907540c5c3fe1cb0a53e634167cc77bd67629499c806708134b7f19980381",
-    "profiles/rg35xxh-knulli.json": "b16efbd95faf48eb81b2ed87d6b47b393867888d2c822c8bcf86f4c2a44ddaa1"
+    "profiles/rg35xxh-knulli.json": "b16efbd95faf48eb81b2ed87d6b47b393867888d2c822c8bcf86f4c2a44ddaa1",
+    "profiles/storage-car.json": "f07e7609d6c4d6402224406b26ba7cd1c2f4727127729786e490eba2a8c0e151",
+    "profiles/storage-generic.json": "71492f071d06e7e45d0117f5336242fe01abc618cfd378165746a728eef0c87c",
+    "profiles/storage-speaker.json": "146eda0e9c06a5174f6b597c4f6534e0b14f678d4ca743e576ed5e5fdd121408"
   }
 }
