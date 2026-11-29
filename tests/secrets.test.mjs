@@ -34,4 +34,16 @@ const sub = { id: 'subsonic', secrets: ['token'] }, getSource = id => (id === 's
 { const s = new Secrets({ invoke: async () => ({ kind: 'none', store: '', error: 'no Secret Service' }), store: mem({}) }); await s.init();
   t('a missing Secret Service (Linux without a keyring) falls back to app storage with the reason', !s.secure && s.status.error === 'no Secret Service'); }
 
+// macOS will ask (a new build): explained first, then unlocked; a "Not now" locks reads without asking again
+{ const calls = []; let allow = false; const kc = new Map([['plugin/x/k', 'v']]);
+  const invoke = async (c, a) => { calls.push(c); if (c === 'secret_status') return { kind: 'os', store: 'macOS Keychain', error: null, access: 'ask' };
+    if (c === 'secret_unlock') { if (!allow) throw 'denied'; return { kind: 'os', store: 'macOS Keychain', error: null, access: 'ready' }; } if (c === 'secret_get') return kc.get(a.key) ?? null; };
+  const asked = []; const s = new Secrets({ invoke, store: mem({}), explain: async retry => { asked.push(retry); return asked.length < 3; } });
+  await s.init();
+  t('the explanation comes before macOS asks, and a refusal is explained again with the reason', asked[0] === null && asked[1] === 'denied' && calls.indexOf('secret_unlock') > calls.indexOf('secret_status'));
+  t('after "Not now" reads give null and ask nothing', s.locked && (await s.get('plugin/x/k')) === null && !calls.includes('secret_get') && /locked/.test(s.where));
+  allow = true; asked.length = 0; t('Unlock (Try again) reads the real value', (await s.unlock()) && !s.locked && (await s.get('plugin/x/k')) === 'v');
+  const calls2 = []; const ready = new Secrets({ invoke: async c => { calls2.push(c); return c === 'secret_status' ? { kind: 'os', store: 'macOS Keychain', access: 'ready' } : null; }, store: mem({}), explain: async () => { throw new Error('should not explain'); } });
+  await ready.init(); t('a trusted build is not interrupted', !calls2.includes('secret_unlock') && !ready.locked); }
+
 console.log(bad ? `\n${bad} FAILED` : '\nall secrets tests pass'); process.exit(bad ? 1 : 0);

@@ -230,6 +230,7 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 * WebKitGTK cannot stream from `asset://`; fall back to a blob address (`docs/PLAN.md`, Desktop platforms).
 * A keychain item on macOS is tied to the binary that made it, so each unsigned debug build prompts again (`docs/SECRETS.md`).
 * A check for changes during a running sync must queue, not drop: it was the intermittent CI failure (`CHANGELOG.md`).
+* macOS Keychain access survives an update only for builds signed with an Apple-issued team certificate: for anything else the item's access list holds `cdhash:<hash>`, so a self-signed certificate does not help (tested 2026-11-28; `docs/SECRETS.md`, "The macOS prompt"). Keep all secrets in one item so an update costs one prompt.
 
 ## Communication log
 No entries yet.

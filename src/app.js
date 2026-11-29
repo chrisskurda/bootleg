@@ -37,6 +37,7 @@ import { initOffline } from '/lib/offline-ui.js';
 import { filesFor } from '/lib/devices.js';
 import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadata.js';
 import { Secrets, connKey, splitConfig, fullConfig, migrateConnections } from '/lib/secrets.js';
+import { explainKeychain, explainPermissions } from '/lib/permissions-ui.js';
 import { VideoLinks } from '/lib/videos.js';
 import { initVideos } from '/lib/videos-ui.js';
 import { startRemoteLinks } from '/lib/remote-link.js';
@@ -217,7 +218,7 @@ let rTimer = 0; lib.addEventListener('change', () => { if (rTimer) return; rTime
 $('#search').oninput = () => { gridLimit = 300; renderAll(); };
 
 // ------------------------------------------------------------------ adding music
-const libs = new Libraries(store), secrets = new Secrets({ invoke: TAURI ? (c, a) => TAURI.core.invoke(c, a) : null, store }); lib.scope = libs.active; player.hooks.loadClips = r => lib.loadClips(r);
+const libs = new Libraries(store), secrets = new Secrets({ invoke: TAURI ? (c, a) => TAURI.core.invoke(c, a) : null, store, explain: (retry, moving) => { store.set('permissionsExplained', true); return explainKeychain(h, retry, moving); } }); lib.scope = libs.active; player.hooks.loadClips = r => lib.loadClips(r);
 let metaChosen; try { metaChosen = new Chosen(SELF || !window.indexedDB ? new MapKV() : new IdbKV('bootleg-metadata', ['chosen'])); } catch { metaChosen = new Chosen(new MapKV()); }      // the release chosen for each album (metadata.js)
 if (TAURI) lib.nativeReader = makeNativeTagReader(() => [...lib._covers.keys()]); else lib.tagPool = makeTagPool();      // desktop: tags are read in Rust; web: in workers
 const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true };
@@ -619,7 +620,9 @@ async function paintSettings() {
     row('Find shows', 'Folders kept the way tapers keep them (etree names like ph2000-04-20.aud.flac16, an info .txt, ffp/md5 checksums, bootleg.json) are listed on the Shows page.', chk('usePerf')),
     row('Name tracks from the info file', 'Tags in the files win; the setlist names bare files (d1t01…), and the album becomes “YYYY-MM-DD - Venue”, as on the Live Music Archive.', chk('perfFill')),
     h('h3', {}, 'Plugins'), ...extensionRows(),
-    h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Secrets'), h('small', {}, `Passwords, tokens and keys (servers’ and plugins’) are kept ${secrets.where}.`)), secrets.secure ? h('span', { class: 'pbadge ok' }, 'secure') : h('span', { class: 'pbadge warn' }, 'not encrypted')),
+    h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Secrets'), h('small', {}, `Passwords, tokens and keys (servers’ and plugins’) are kept ${secrets.where}.`)), h('span', { class: 'cbtns' }, secrets.locked ? h('button', { class: 'btn', onclick: async () => { if (await secrets.unlock()) { await secrets.preload(libs.allConnections().map(x => connKey(x.conn))); toast('Keychain unlocked; looking at your servers again'); syncAll(true); } paintSettings(); } }, 'Unlock') : '',
+      secrets.status.store === 'macOS Keychain' ? h('button', { class: 'btn', onclick: () => explainPermissions(h) }, 'What macOS asks') : '',
+      secrets.secure && !secrets.locked ? h('span', { class: 'pbadge ok' }, 'secure') : secrets.locked ? h('span', { class: 'pbadge warn' }, 'locked') : h('span', { class: 'pbadge warn' }, 'not encrypted'))),
     h('h3', {}, 'About'),
     h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'bootleg'), h('small', {}, build ? `version ${build.version} · build ${build.commit || 'local'} · ${build.date}` : 'local build')), h('span', { class: 'muted small' }, 'MIT licensed')),
     h('h3', {}, 'Maintenance'),
@@ -914,7 +917,9 @@ notes.store.addEventListener('change', () => { if (view === 'albums' && settings
   applySettings(); paintLibSel(); updateBar(); renderAll();      // the window is interactive immediately; the library follows
   loadDamaged('*').catch(() => {});
   if (TAURI) try { Object.assign(pluginRuntime, await TAURI.core.invoke('plugin_runtime')); } catch (e) { console.warn('plugin runtime', e); }
-  await secrets.init(); await migrateConnections(secrets, libs, getSource).catch(e => console.warn('secret migration', e)); await secrets.preload(libs.allConnections().map(x => connKey(x.conn)));      // before any connection's session is built
+  await secrets.init();
+  if (secrets.status.store === 'macOS Keychain' && !window.__BOOTLEG_SELFTEST && !store.get('permissionsExplained', false)) { store.set('permissionsExplained', true); explainPermissions(h); }      // a Mac's first run: what macOS may ask, before it does
+  await migrateConnections(secrets, libs, getSource).catch(e => console.warn('secret migration', e)); await secrets.preload(libs.allConnections().map(x => connKey(x.conn)));      // before any connection's session is built
   await Promise.all([viz.init(), lib.attachCache(cache).catch(() => {}), window.__BOOTLEG_SELFTEST ? null : extensions.init()]);
   await migrateRemoteKeys(notes.store).catch(e => console.warn('key migration', e));
   if (tagFiles && settings.tagWrite) await tagFiles.allowFolders();      // the share folders chosen for writing are opened again      // before any server sync reads ratings

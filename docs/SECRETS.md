@@ -12,12 +12,16 @@ If there is no store (the browser build, or Linux with no keyring running) secre
 
 ## What is stored
 
-Every item has the service name `org.skurda.bootleg` and an account name that says what it is:
+Every secret has a key that says what it is:
 
 - `source/<plugin>/<connection>`: the secret config of a library connection, as one JSON object. For Subsonic that is the salted token (`{"token": "…"}`); the password itself is never stored anywhere.
 - `plugin/<id>/<name>`: a plugin's or extension's own secrets (a scrobbler's token, for example), written through `api.secrets` in JS or `secrets::plugin(id)` in its native code.
 
-Today the only secret the core itself keeps is the Subsonic token. Things that only live while the app runs (the LAN media server's share links) are not stored at all.
+- `link/identity`: this computer's key for the bootleg link to handhelds.
+
+On **macOS** all of them rest in **one** Keychain item: service `org.skurda.bootleg`, account `bootleg-secrets`, holding a small JSON object (`{"format": 1, "items": {key: value}}`). On **Windows and Linux** each key is its own item under that service, with the key as the account name.
+
+Today the only secrets the core itself keeps are the Subsonic token and the link key. Things that only live while the app runs (the LAN media server's share links) are not stored at all.
 
 Disconnecting a server, or deleting its library, deletes its item. Connections saved by earlier versions are moved into the store the next time bootleg starts.
 
@@ -42,4 +46,16 @@ Values are strings: store binary data (a certificate, a key) as base64, and seve
 - Rust: the store is `src-tauri/plugin-api/src/secrets.rs` (so native plugins share it), and `src-tauri/src/secrets.rs` exposes it to JS as `secret_status`, `secret_get`, `secret_set`, `secret_delete`. It uses `keyring-core` with `apple-native-keyring-store`, `windows-native-keyring-store` and `zbus-secret-service-keyring-store` (all MIT/Apache-2.0; the Linux one is pure Rust and needs no system library).
 - JS: `src/lib/secrets.js` (the cache, the app-storage fallback, connection splitting and migration). Tested in `tests/secrets.test.mjs`.
 - The desktop self-test and `BOOTLEG_SECRETS=memory` use a store in memory, so tests never touch the real keychain. `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml -- --ignored` writes and deletes one item in the real store.
-- **Development builds on macOS:** a Keychain item remembers which app created it. Each rebuilt, unsigned debug binary counts as a new app, so macOS may ask once whether it may use the item ("Always Allow" stops the question for that build). Signed release builds don't ask.
+- The one-item store is `Vault` in `src-tauri/plugin-api/src/secrets.rs`, tested against a fake keychain that asks like macOS does (`one_question_moves_every_old_item_into_one`, `a_no_keeps_everything_and_changes_nothing`, and others); `-- --ignored os_vault_roundtrip` runs it on the real Keychain under a test service.
+
+## The macOS prompt
+
+macOS asks whether an app may read a Keychain item the first time **that build** reads it. It recognizes a build by its signature: for an app signed with an Apple Developer ID that is the developer's team, so updates are trusted; for anything else (bootleg's builds are ad-hoc signed today) it is the hash of the binary, so **every new build counts as a new app**. "Always Allow" lasts until the next update.
+
+A self-signed certificate does not help: the item's access list stores `cdhash:<hash>` for any certificate Apple did not issue (checked 2026-11-28 on macOS 27: a second build signed with the same self-signed certificate was refused like an unsigned one). Only a Developer ID removes the question, and it is also what Touch ID on the item needs; both wait for one (owner, 2026-11-28).
+
+So bootleg keeps the question to **one per update**:
+- One item for everything (above), read once at startup and kept in memory. Earlier versions kept one item per secret, which meant one prompt per secret per update, with the library loading in between. Those items are moved into the one item the first time a new version runs (macOS asks once for each of them, that time only) and deleted.
+- `secret_status` looks first with prompts turned off (`SecKeychainSetUserInteractionAllowed(false)`; a refused read comes back as errSecInteractionNotAllowed or errSecAuthFailed) and reports `access: "ask"` without showing anything. The app then shows its own explanation (`src/lib/permissions-ui.js`: what the item holds, "choose Always Allow", and how many one-time prompts the move will take) and only after **Continue** calls `secret_unlock`, which lets macOS ask.
+- If the person says no or chooses **Not now**, the secrets stay locked for the session: reads give nothing and nothing asks again (in JS and in Rust) until **Unlock** in *Settings → Plugins → Secrets*. Nothing is written over an item bootleg could not read.
+- The same dialog lists what else macOS may ask for, and why: local network, removable volumes, the Documents / Downloads / Desktop folders and network shares, the microphone (Record plugin). It is shown once on a Mac's first run and from *Settings → Plugins → Secrets → What macOS asks*. The prompts macOS shows for those carry bootleg's reasons too (`src-tauri/Info.plist`); keep the two lists in step.

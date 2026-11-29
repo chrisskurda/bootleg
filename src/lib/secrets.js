@@ -6,6 +6,11 @@
 // Keys:  source/<plugin>/<connection>   a library connection's secret config fields, as one JSON object
 //        plugin/<id>/<name>             a plugin's own secrets (api.secrets, scoped to the plugin)
 //
+// macOS asks once whether a new build may read the Keychain. `secret_status` says beforehand (`access: 'ask'`), so
+// `init` first calls `explain()` (the app's dialog, src/lib/permissions-ui.js) and only then `secret_unlock`, which shows
+// the macOS prompt. If the person says no, the secrets stay locked for this session: reads give null instead of
+// asking again, and `unlock()` is the "Try again".
+//
 // Reads are cached, so source plugins can rebuild a session synchronously: `preload` the connections' keys once at
 // startup, then `cached(key)`.
 
@@ -13,20 +18,33 @@ const KEY_RE = /^[A-Za-z0-9/:._-]{1,200}$/;
 
 export class Secrets {
   /// `invoke`: Tauri's invoke, or null. `store`: the app's { get, set } storage, used when there is no OS store.
-  constructor({ invoke = null, store }) { this.invoke = invoke; this.store = store; this.cache = new Map(); this.status = { kind: 'app', store: 'app storage', error: null }; }
+  /// `explain(retry)`: shows why macOS is about to ask; resolves true to go on, false for "Not now". `retry` is set when
+  /// the last attempt was refused (the dialog then says so).
+  constructor({ invoke = null, store, explain = null }) { this.invoke = invoke; this.store = store; this.explain = explain; this.cache = new Map(); this.status = { kind: 'app', store: 'app storage', error: null }; this.locked = false; }
 
   async init() {
     if (this.invoke) try { const s = await this.invoke('secret_status'); if (s.kind !== 'none') this.status = s; else this.status = { kind: 'app', store: 'app storage', error: s.error }; } catch (e) { this.status = { kind: 'app', store: 'app storage', error: String(e?.message || e) }; }
+    if (this.status.kind === 'os' && this.status.access === 'ask') await this.unlock();
     return this.status;
+  }
+  /// Explains, then lets macOS ask. Returns true when the secrets can be read.
+  async unlock() {
+    let retry = null;
+    for (;;) {
+      if (this.explain && !(await this.explain(retry, this.status.moving || 0))) { this.locked = true; return false; }
+      try { this.status = { ...this.status, ...(await this.invoke('secret_unlock')) }; this.locked = false; this.cache.clear(); return true; }
+      catch (e) { retry = String(e?.message || e); if (!this.explain) { this.locked = true; this.status = { ...this.status, error: retry }; return false; } }
+    }
   }
   get secure() { return this.status.kind === 'os'; }
   /// A sentence for Settings: where secrets are kept on this machine.
-  get where() { return this.status.kind === 'os' ? `in the ${this.status.store}` : this.status.kind === 'memory' ? 'in memory (self-test)' : 'in app storage on this computer (no system keychain is available)'; }
+  get where() { return this.status.kind === 'os' ? `in the ${this.status.store}${this.locked ? ' (locked for now: macOS was not allowed to give them to bootleg)' : ''}` : this.status.kind === 'memory' ? 'in memory (self-test)' : 'in app storage on this computer (no system keychain is available)'; }
 
   _check(key) { if (!KEY_RE.test(key)) throw new Error(`bad secret key: ${key}`); }
   _app() { return this.store.get('secrets', {}); }
   async get(key) {
     this._check(key); if (this.cache.has(key)) return this.cache.get(key);
+    if (this.locked) return null;      // not cached: after an unlock the real value is read
     const v = this.status.kind === 'app' ? this._app()[key] ?? null : await this.invoke('secret_get', { key });
     this.cache.set(key, v ?? null); return v ?? null;
   }

@@ -1,9 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Merged into the app bundle's Info.plist by Tauri. macOS shows this when the Record plugin first opens an audio input. -->
+<!-- Merged into the app bundle's Info.plist by Tauri. macOS shows each text in its own prompt, the first time bootleg needs
+     that access. The app explains the same list in advance (src/lib/permissions-ui.js); keep the two in step. -->
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>bootleg records from the audio input you choose (a turntable or tape deck through an audio interface) when you press Record.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>bootleg finds players, speakers and bootleg handhelds on your network, plays to them, and syncs music to them over Wi-Fi.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>bootleg syncs music to the drives and memory cards you pair with it.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>bootleg reads your library from network shares you add, and syncs to devices reached through them.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>bootleg reads music you keep in Documents, when you add that folder to your library.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>bootleg reads music you keep in Downloads, when you add that folder to your library.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>bootleg reads music you keep on the Desktop, when you add that folder to your library.</string>
 </dict>
 </plist>

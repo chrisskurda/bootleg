@@ -15,6 +15,8 @@ keyring-core = "1.1"
 # Secrets in the OS credential store (src/secrets.rs, docs/SECRETS.md)
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+# already in the tree through the store above; used directly to read the keychain without prompting (secrets.rs, `access`)
+security-framework = "3.7"
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
