@@ -13,6 +13,8 @@ import { initPlayers } from './players-ui.js';
 // formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
 const CODECS = ['mp3', 'flac', 'm4a', 'ogg', 'opus', 'wav'];
 const SIMPLE = { codecs: ['mp3', 'wav'], ascii: true };
+// an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
+const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
 export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
@@ -76,7 +78,8 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const doc = await notes.export(), playlists = await notes.playlists(), fetched = st(m.volume).fetched;
     const sel = selectionFor(m, { playlists, byKey, records: doc.tracks });
     const localOf = src => fetched?.get(src.path) || offline?.keptPath(src, quality(m)) || null;
-    const { files, skipped: sk, remote } = filesFor(sel.tracks, { keyOf, stems: m.stems, localOf });
+    const coverOf = t => { const p = t.src?.path; if (!p || t.src.kind === 'remote') return null; const im = lib.side?.get(p.slice(0, p.lastIndexOf('/')))?.images?.find(e => COVER_NAME.test(e.src.name)); return im?.src.path || null; };
+    const { files, skipped: sk, remote } = filesFor(sel.tracks, { keyOf, stems: m.stems, localOf, coverOf });
     const skipped = offline ? sk : [...sk, ...remote.map(r => ({ track: r.track, title: r.title, why: 'on a server (the desktop app fetches server tracks)' }))];
     return { files, remote: offline ? remote : [], skipped: [...sel.missing, ...skipped], keys: sel.tracks.map(keyOf), playlists: sel.playlists.map(p => ({ name: p.name, tracks: p.items.map(keyOf) })), byKey };
   }

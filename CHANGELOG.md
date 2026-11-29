@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A page for each paired device**: click its name on the Devices page for what it reports about itself (app version, system and model, screen, touch and controller, memory, what it offers), its storage, remote control, and its **device profile**: the support level (experimental or untested so far; none is marked supported yet), lean or full feature tier, and notes with their sources. Profiles are data files in device profile format 1, shared with bootleg-pod (`vendor/bootleg-devices/`).
 
 ### Fixed
+- **Album art on synced devices**: an album's cover image beside its tracks (cover.jpg, folder.jpg, front.png and the like) now goes into the album's folder on the device, for card and Wi-Fi sync alike. Devices synced only over Wi-Fi had no art for music whose covers live in such images rather than inside the files.
 - **A sync could fail with “No such file or directory” and leave files out** when the Devices page refreshed or a setting changed while it ran (bootleg-sync recovered the running sync as if interrupted). Fixed in bootleg-sync.
 - Devices page: a device’s playlists list kept its ↑ ↓ remove buttons inside the box (they were pushed outside it), clicking the row’s text no longer presses a button, a sync’s failed-file list wraps inside the card, and the Server tracks choice reads “Same as Offline (Original)”.
 - The scan test expected the old list of wanted files; it now includes the images and text files that Shows reads.

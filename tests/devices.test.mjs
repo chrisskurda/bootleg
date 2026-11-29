@@ -24,6 +24,10 @@ const fs1 = filesFor([srv], { keyOf }), fs2 = filesFor([srv], { keyOf, localOf: 
 t('a stem server song: its mix and manifest are fetched, then go as a stem set', fs1.remote.length === 2 && fs1.files.length === 0 && fs2.files.map(x => x.rel).join() === 'Stem sets/Night/mix.flac,Stem sets/Night/manifest.json' && fs2.files[0].track === 'render:stemserver:c/u1');
 const rf = f.files.filter(x => x.track.startsWith('render:'));
 t('stem set goes as mix + metadata, mix carries the set key', rf[0].track === 'render:/r/night' && rf[0].rel === 'Stem sets/gm - Night/mix.flac' && rf.some(x => x.rel.endsWith('/manifest.json')) && rf.some(x => x.rel.endsWith('/cover.jpg')) && !rf.some(x => x.rel.includes('/stems/')));
+{ const a1 = { kind: 'track', title: 'One', artist: 'X', album: 'Al', track: 1, src: { path: '/m/X/Al/01.flac', name: '01.flac' } }, a2 = { ...a1, title: 'Two', track: 2, src: { path: '/m/X/Al/02.flac', name: '02.flac' } };
+  const fc = filesFor([a1, a2], { keyOf, coverOf: t => t.src.path.startsWith('/m/X/Al/') ? '/m/X/Al/cover.jpg' : null });
+  const covers = fc.files.filter(x => x.path === '/m/X/Al/cover.jpg');
+  t('an album cover goes once, into the album folder on the device', covers.length === 1 && covers[0].rel === relFor(a1).replace(/\/[^/]+$/, '') + '/cover.jpg', JSON.stringify(covers)); }
 t('stems only when the card asks for them', filesFor([render], { keyOf, stems: true }).files.some(x => x.rel === 'Stem sets/gm - Night/stems/kick.flac'));
 
 const byKey = new Map([a, b, untagged, render].map(x => [keyOf(x), x]));
