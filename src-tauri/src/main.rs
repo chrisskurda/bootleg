@@ -9,6 +9,7 @@
 
 use std::{env, fs, path::{Path, PathBuf}, sync::Mutex};
 mod devices;
+mod transcode;
 mod offline;
 mod secrets;
 mod dlna;

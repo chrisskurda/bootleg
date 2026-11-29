@@ -223,7 +223,7 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 pub(crate) fn why(s: &Skip) -> &'static str {
     match s {
         Skip::NoSpace => "no room",
-        Skip::NeedsTranscode => "the player can't play this format (no transcoding yet)",
+        Skip::NeedsTranscode => "the player can't play this format, and converting is off for this device (or this track is part of a larger file)",
         Skip::TooBigForFat32 => "over 4 GB, too big for FAT32",
         Skip::NameTaken => "no free file name",
         Skip::EmptyPlaylist => "none of its tracks could go on the device, so the playlist wasn’t written",
@@ -256,7 +256,8 @@ pub async fn device_plan(app: tauri::AppHandle, volume: String, items: Vec<ItemI
         let (items, mut skipped) = items_from(items);
         let pls: Vec<PlaylistSpec> = playlists.into_iter().map(|p| PlaylistSpec { name: p.name, tracks: p.tracks }).collect();
         let d = disk::info(&v).map_err(|e| format!("free space: {e}"))?;
-        let p = plan(&dev, &items, &pls, &d, &PlanOptions::default()).map_err(|e| e.to_string())?;
+        // tracks the player can't play are converted to its transcode_to format (transcode.rs, MP3 via LAME)
+        let p = plan(&dev, &items, &pls, &d, &PlanOptions { can_transcode: true, ..Default::default() }).map_err(|e| e.to_string())?;
         skipped.extend(p.skipped.iter().map(|(t, s)| Skipped { track: t.clone(), why: why(s).into() }));
         let count = |f: fn(&Op) -> bool| p.ops.iter().filter(|o| f(o)).count();
         let preview = p.ops.iter().take(200).map(|o| match o {
@@ -324,7 +325,7 @@ pub async fn device_apply(app: tauri::AppHandle, plan_id: u64, on_progress: taur
     CANCEL.store(false, Ordering::Relaxed);
     tauri::async_runtime::spawn_blocking(move || {
         let mut dev = Device::open(&v).map_err(|e| e.to_string())?;
-        let r = apply(&mut dev, &p, &mut Chan(on_progress), None).map_err(|e| e.to_string())?;
+        let r = apply(&mut dev, &p, &mut Chan(on_progress), Some(&crate::transcode::Lame)).map_err(|e| e.to_string())?;
         Ok(ApplyOut { copied: r.copied + r.transcoded, deleted: r.deleted, playlists: r.playlists, bytes: r.bytes, failed: r.failed, cancelled: r.cancelled, rewritten: r.rewritten })
     })
     .await

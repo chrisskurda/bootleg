@@ -31,6 +31,8 @@ bootleg-plugin-cd = { path = "../plugins/cd/native", features = ["tauri"], optio
 bootleg-plugin-checker = { path = "../plugins/checker/native", features = ["tauri"], optional = true }
 bootleg-plugin-acoustid = { path = "../plugins/acoustid/native", features = ["tauri"], optional = true }
 bootleg-plugin-capture = { path = "../plugins/capture/native", features = ["tauri"], optional = true }
+mp3lame-encoder = "0.2"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "alac", "isomp4", "wav", "aiff", "pcm", "ogg", "vorbis", "flac"] }
 
 [features]
 default = ["plugin-cd", "plugin-checker", "plugin-acoustid", "plugin-capture"]
