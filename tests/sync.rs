@@ -403,3 +403,25 @@ fn removes_only_appledouble_companions_of_its_own_files() {
     assert!(!t.vol.join("Music/A/Album/01 a.mp3").exists() && !t.vol.join("Music/A/Album/._01 a.mp3").exists());
     assert!(t.vol.join("Music/A/Album/._mine.mp3").exists());
 }
+
+/// A player that plays only MP3 still gets an album's cover image and other side files, unconverted; only audio it
+/// can't play is converted (with a transcoder) or skipped (without one).
+#[test]
+fn side_files_are_copied_as_they_are() {
+    let t = fixture();
+    let mut dev = Device::init(&t.vol, "Speaker", "generic", Mode::Add, "Music").unwrap();
+    dev.config.profile.codecs = vec!["mp3".into()];
+    let items = [t.track("A/Album/01 a.mp3", &[1; 300]), t.track("A/Album/cover.jpg", &[9; 50]), t.track("A/Album/02 b.flac", &[2; 300])];
+    let p = plan(&dev, &items, &[], &BIG, &PlanOptions::default()).unwrap();
+    assert!(p.skipped.iter().any(|(k, why)| k.ends_with("02 b.flac") && *why == Skip::NeedsTranscode));
+    let r = apply(&mut dev, &p, &mut (), None).unwrap();
+    assert_eq!(r.copied, 2);
+    assert!(t.file("Music/A/Album/cover.jpg").is_file());
+    // with a transcoder the FLAC is converted, the cover still copied as is
+    struct Fake;
+    impl Transcoder for Fake { fn transcode(&self, _: &Path, dest: &Path, target: &str) -> Result<(), String> { assert_eq!(target, "mp3-v0"); fs::write(dest, b"ID3 fake mp3").map_err(|e| e.to_string()) } }
+    let p = plan(&dev, &items, &[], &BIG, &PlanOptions { can_transcode: true }).unwrap();
+    let r = apply(&mut dev, &p, &mut (), Some(&Fake)).unwrap();
+    assert_eq!((r.transcoded, r.failed.len()), (1, 0), "{:?}", r.failed);
+    assert!(t.file("Music/A/Album/02 b.mp3").is_file());
+}
