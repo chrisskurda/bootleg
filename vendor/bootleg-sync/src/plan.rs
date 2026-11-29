@@ -82,6 +82,10 @@ impl Plan {
     }
 }
 
+/// Extensions that are audio (the rest of a selection, such as cover images and stem-set details, is copied as is)
+pub const AUDIO: [&str; 21] = ["flac", "mp3", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "wav", "aif", "aiff", "wma", "ape", "wv", "mka", "caf", "dsf", "dff", "mpc", "tta"];
+pub fn is_audio(codec: &str) -> bool { AUDIO.iter().any(|a| a.eq_ignore_ascii_case(codec)) }
+
 fn output_ext(codec: &str, transcode: &Option<String>) -> String {
     match transcode.as_deref() {
         None => codec.to_string(),
@@ -132,7 +136,8 @@ pub fn plan(dev: &Device, items: &[Item], playlists: &[PlaylistSpec], disk: &Dis
 
     // 2. what each wanted track needs
     for it in items {
-        let transcode = if prof.plays(&it.codec) {
+        // only audio is the player's business: covers, stem-set details and other side files go as they are
+        let transcode = if prof.plays(&it.codec) || !is_audio(&it.codec) {
             None
         } else if opts.can_transcode && !prof.transcode_to.is_empty() && it.range.is_none() {
             Some(prof.transcode_to.clone())
