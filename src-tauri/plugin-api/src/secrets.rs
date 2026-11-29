@@ -24,6 +24,8 @@ const SERVICE: &str = "org.skurda.bootleg";
 /// The account of the one item that holds every secret on macOS. No slash, so it can't collide with a key.
 pub const VAULT: &str = "bootleg-secrets";
 const VAULT_FORMAT: u32 = 1;
+/// What a read answers before the person has said go ahead (`unlock`), when macOS would ask.
+pub const NOT_YET: &str = "the Keychain is waiting for you to allow bootleg (it explains first)";
 
 enum Backend {
     #[allow(dead_code)]
@@ -91,13 +93,19 @@ pub(crate) trait Items: Send + Sync {
 }
 
 /// Every secret in one item, loaded once and then served from memory.
-pub(crate) struct Vault<I: Items> { items: I, map: Mutex<Option<BTreeMap<String, String>>>, refused: Mutex<Option<String>> }
+pub(crate) struct Vault<I: Items> {
+    items: I, map: Mutex<Option<BTreeMap<String, String>>>, refused: Mutex<Option<String>>,
+    /// Whether a read may make macOS ask. Only `unlock` (the person's Continue in the app's explanation) sets it:
+    /// until then every read looks quietly and answers "not yet" if macOS would ask, so nothing that starts early (the
+    /// link to handhelds, a native plugin) can put a prompt up before the explanation.
+    may_ask: std::sync::atomic::AtomicBool,
+}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct VaultFile { format: u32, items: BTreeMap<String, String> }
 
 impl<I: Items> Vault<I> {
-    pub(crate) fn new(items: I) -> Self { Vault { items, map: Mutex::new(None), refused: Mutex::new(None) } }
+    pub(crate) fn new(items: I) -> Self { Vault { items, map: Mutex::new(None), refused: Mutex::new(None), may_ask: Default::default() } }
 
     /// Reads the item and moves older one-per-key items into it. With `quiet`, gives up with `WouldAsk` rather than
     /// show a prompt, and changes nothing.
@@ -142,9 +150,11 @@ impl<I: Items> Vault<I> {
         let mut g = self.map.lock().unwrap();
         if g.is_none() {
             if let Some(e) = self.refused.lock().unwrap().clone() { return Err(format!("the Keychain is locked for bootleg: {e}")) }
-            match self.load(false) {
+            let may_ask = self.may_ask.load(std::sync::atomic::Ordering::SeqCst);
+            match self.load(!may_ask) {
                 Ok(m) => *g = Some(m),
-                Err(e) => { let e = match e { Fail::WouldAsk => "the keychain would not ask".to_string(), Fail::Other(s) => s }; *self.refused.lock().unwrap() = Some(e.clone()); return Err(e) }
+                Err(Fail::WouldAsk) => return Err(NOT_YET.to_string()),
+                Err(Fail::Other(e)) => { *self.refused.lock().unwrap() = Some(e.clone()); return Err(e) }
             }
         }
         f(g.as_mut().unwrap())
@@ -160,7 +170,10 @@ impl<I: Items> Vault<I> {
     /// How many one-per-key items from an older version are still waiting to be moved (listing never asks). macOS asks
     /// for each of them once, the time they are moved.
     pub(crate) fn moving(&self) -> usize { self.items.list().map(|l| l.iter().filter(|a| check_key(a).is_ok()).count()).unwrap_or(0) }
-    pub(crate) fn unlock(&self) -> Result<(), String> { *self.refused.lock().unwrap() = None; self.with(|_| Ok(())) }
+    pub(crate) fn unlock(&self) -> Result<(), String> {
+        *self.refused.lock().unwrap() = None; self.may_ask.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.with(|_| Ok(()))
+    }
 
     pub(crate) fn get(&self, key: &str) -> Result<Option<String>, String> { self.with(|m| Ok(m.get(key).cloned())) }
     pub(crate) fn set(&self, key: &str, value: &str) -> Result<(), String> {
@@ -351,7 +364,10 @@ mod tests {
         for (k, v) in [("plugin/scrobble/lastfmKey", "a"), ("plugin/acoustid/apiKey", "b"), ("source/subsonic/c1", "{\"token\":\"t\"}"), ("link/identity", "ff")] { kc.old(k, v); }
         let v = Vault::new(&kc);
         assert_eq!(v.access().unwrap(), "ask", "the old items need a question");
-        assert_eq!(kc.prompts.load(Ordering::SeqCst), 0, "finding that out asked nothing");
+        assert_eq!(v.get("link/identity").unwrap_err(), NOT_YET, "something starting early gets \"not yet\"");
+        assert!(v.set("link/identity", "new").is_err(), "and can't write over what it couldn't read");
+        assert_eq!(kc.prompts.load(Ordering::SeqCst), 0, "nothing asked before the person said go ahead");
+        v.unlock().unwrap();
         assert_eq!(v.get("plugin/acoustid/apiKey").unwrap().as_deref(), Some("b"));
         assert_eq!(v.get("link/identity").unwrap().as_deref(), Some("ff"));
         assert_eq!(kc.accounts(), vec![VAULT.to_string()], "the old items are gone, one is left");
@@ -360,6 +376,7 @@ mod tests {
         for x in kc.items.lock().unwrap().values_mut() { x.1 = true; }
         let v2 = Vault::new(&kc);
         assert_eq!(v2.access().unwrap(), "ask");
+        assert!(v2.get("link/identity").is_err()); v2.unlock().unwrap();
         assert_eq!(v2.get("source/subsonic/c1").unwrap().as_deref(), Some("{\"token\":\"t\"}"));
         for k in ["plugin/scrobble/lastfmKey", "plugin/acoustid/apiKey", "link/identity", "nope/x"] { let _ = v2.get(k).unwrap(); }
         v2.set("plugin/x/y", "z").unwrap();
@@ -384,12 +401,15 @@ mod tests {
         let kc = FakeKeychain { deny: true, ..Default::default() };
         kc.old(VAULT, &serde_json::to_string(&VaultFile { format: 1, items: BTreeMap::from([("plugin/a/b".into(), "1".into())]) }).unwrap());
         let v = Vault::new(&kc);
+        assert!(v.unlock().is_err());
         assert!(v.get("plugin/a/b").is_err());
         assert!(v.set("plugin/a/c", "2").is_err(), "nothing is written over secrets it could not read");
         assert!(kc.items.lock().unwrap()[VAULT].0.contains("plugin/a/b"));
         assert_eq!(kc.prompts.load(Ordering::SeqCst), 1, "after a no, nothing asks again by itself");
         assert!(v.unlock().is_err());
         assert_eq!(kc.prompts.load(Ordering::SeqCst), 2, "\"Try again\" asks again");
+        assert_eq!(v.get("plugin/a/b").unwrap_err().contains("locked"), true);
+        assert_eq!(kc.prompts.load(Ordering::SeqCst), 2);
     }
 
     #[test]
