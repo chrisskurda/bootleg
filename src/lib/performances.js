@@ -296,6 +296,9 @@ export function groupShows(filesets) {
     if (d.abbr) show.abbrs.add(d.abbr); show.artist ||= d.artist; show.venue ||= d.venue; show.city ||= d.city; if (fs.side?.id) show.id = fs.side.id;
     show.sources.push({ ...fs, tag: d.source });
   }
+  // sources in folder order, not discovery order: file systems list folders in different orders (APFS sorted, ext4 not),
+  // and the Shows page opens on the first source
+  for (const show of shows.values()) show.sources.sort((a, b) => String(a.dir || '').localeCompare(String(b.dir || '')));
   return [...shows.values()].sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.artist.localeCompare(b.artist));
 }
 

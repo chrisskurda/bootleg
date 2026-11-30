@@ -115,6 +115,8 @@ const shows = P.groupShows([
   { dir: '/L/Wilco - 2026-11-27 - The Pageant', set: P.parseSetName('Wilco - 2026-11-27 - The Pageant'), info: P.parseInfo(seed) },
 ]);
 t('two sources of one show group together; another show stays apart', shows.length === 2 && shows.find(x => x.date === '2000-04-20').sources.length === 2 && shows.find(x => x.date === '2000-04-20').sources.map(x => x.tag).sort().join() === 'aud,sbd', J(shows.map(x => [x.date, x.artist, x.sources.length])));
+const srcOrder = list => P.groupShows(list.map(n => ({ dir: `/L/${n}`, set: P.parseSetName(n), info: null })))[0].sources.map(x => x.tag).join();
+t('…a show\'s sources come in folder order, whatever order the folders were found in (APFS lists sorted, ext4 does not)', srcOrder(['ph2000-04-20.sbd.flac16', 'ph2000-04-20.aud.flac16']) === 'aud,sbd' && srcOrder(['ph2000-04-20.aud.flac16', 'ph2000-04-20.sbd.flac16']) === 'aud,sbd', srcOrder(['ph2000-04-20.sbd.flac16', 'ph2000-04-20.aud.flac16']));
 
 // ---- the LMA
 const f = P.lmaFields({ artist: 'Phish', date: '2000-04-20', venue: 'The Warfield', city: 'San Francisco, CA', abbr: 'ph', tag: 'aud', info: { ...p1, source: '<b>Schoeps</b>' }, setlist: p1.setlist });
