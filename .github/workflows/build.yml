@@ -23,7 +23,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci
       - name: Tests (tags, notes, nfo, libraries, browser end-to-end)
-        run: npm test
+        shell: bash
+        run: set -o pipefail; npm test 2>&1 | tee cache-test.log
+      - name: Name the failing tests on the run page
+        if: failure()
+        shell: bash
+        # annotations are readable without signing in, unlike the log
+        run: grep -E '^(FAIL |SELF-TEST FAILED|[0-9]+ FAILED)|Error:' cache-test.log | head -20 | sed 's/^/::error title=npm test::/' || true
       - name: Performance budget (20,000 tracks, CPU throttled 4×)
         run: npm run perf
       - name: Browser screenshots on failure
@@ -31,9 +37,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: test-failure-shots, path: cache/shots, if-no-files-found: ignore }
 
+  # Not gated on the web tests: a desktop build that breaks on one OS must show up on the push that broke it, even
+  # while a web test fails (the Windows build was broken for 17 pushes unseen that way). The release needs both.
   desktop:
     name: desktop (${{ matrix.name }})
-    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -74,13 +81,25 @@ jobs:
         run: cargo test --manifest-path plugins/acoustid/native/Cargo.toml
       - name: Plugin API tests (jobs, secrets)
         run: cargo test --manifest-path src-tauri/plugin-api/Cargo.toml
+      - name: Device sync tests (vendored bootleg-sync; its home repository has no CI, so this is where it runs on each OS)
+        run: cargo test --manifest-path vendor/bootleg-sync/Cargo.toml
+      - name: Link tests (vendored bootleg-link, loopback only)
+        run: cargo test --manifest-path vendor/bootleg-link/Cargo.toml
       - name: Self-test the built app (scan, tags, playback, stems, cache, notes, Subsonic)
+        id: selftest
         shell: bash
         continue-on-error: ${{ runner.os == 'Windows' }}      # new on Windows: reported, not yet blocking a release
         env:
           # macOS runners have no user to click Play: WebKit blocks autoplay there, so the playback checks are skipped (still covered on Linux and locally)
           SELFTEST_ALLOW_NO_AUTOPLAY: ${{ runner.os == 'macOS' && '1' || '' }}
-        run: scripts/selftest.sh ${{ matrix.bin }}
+        run: set -o pipefail; scripts/selftest.sh ${{ matrix.bin }} 2>&1 | tee selftest.log
+      - name: Name a failed self-test on the run page (on Windows it does not fail the job yet)
+        if: always() && steps.selftest.outcome == 'failure'
+        shell: bash
+        run: |
+          kind=$([ "$RUNNER_OS" = Windows ] && echo warning || echo error)
+          grep -E 'SELF-TEST FAILED|no result|never finished' selftest.log | head -5 | cut -c1-900 | sed "s/^/::$kind title=self-test ($RUNNER_OS)::/" || true
+          echo "::$kind title=self-test ($RUNNER_OS)::the desktop self-test failed; last lines: $(tail -3 selftest.log | tr '\n' ' ' | cut -c1-600)"
       - name: Name the artifacts after the commit
         id: ver
         shell: bash
@@ -95,7 +114,7 @@ jobs:
   release:
     name: attach builds to the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: desktop
+    needs: [test, desktop]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

@@ -1,0 +1,4 @@
+# Text files are checked out with LF on every OS. Git for Windows defaults to CRLF, which changed the vendored theme
+# files under the hashes in vendor/bootleg-ui/SOURCE.json (tests/themes.test.mjs failed on Windows) and would put
+# CRLF into the shell scripts the self-test runs. The repository itself stores LF only.
+* text=auto eol=lf
