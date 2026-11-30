@@ -276,7 +276,7 @@ fn outbox_and_players_round_trip() {
     outbox::ack(&files[0]).unwrap();
     assert!(outbox::read_all(&f.vol).unwrap().is_empty());
 
-    let rec = players::PlayerRecord { id: "pod-123".into(), name: "R36S".into(), model: "Anbernic R36S".into(), app: "bootleg-pod 0.0.1".into(), last_seen: 0, extra: Default::default() };
+    let rec = players::PlayerRecord { id: "pod-123".into(), name: "R36S".into(), model: "Anbernic R36S".into(), app: "bootleg-pod 0.0.1".into(), last_seen: 0, network: false, public_key: None, plays: vec![], extra: Default::default() };
     players::touch(&f.vol, &rec).unwrap();
     let list = players::list(&f.vol);
     assert_eq!(list.len(), 1);
@@ -332,6 +332,17 @@ fn read_back_hash_matches_what_was_written() {
     let (n, h) = bootleg_sync::apply::read_back_hash(&p).unwrap();
     assert_eq!(n, data.len() as u64);
     assert_eq!((n, h), bootleg_sync::hash_file(&p).unwrap());
+}
+
+/// A sync is planned against the volume's free space, so every OS bootleg runs on must report it (Windows did not
+/// until 2026-11-30, and no sync could be planned there).
+#[test]
+fn free_space_is_known_on_every_os() {
+    let f = fixture();
+    let d = bootleg_sync::disk::info(&f.vol).unwrap();
+    assert!(d.total > 0 && d.free > 0 && d.free <= d.total, "{d:?}");
+    // the test volume is wherever the temp folder is, never a FAT card
+    assert!(!d.fat32);
 }
 
 /// Opening the device while a sync runs (a page refresh, a settings change, the computer asking over Wi-Fi) must not
