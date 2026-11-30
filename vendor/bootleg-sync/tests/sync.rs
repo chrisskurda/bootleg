@@ -276,7 +276,7 @@ fn outbox_and_players_round_trip() {
     outbox::ack(&files[0]).unwrap();
     assert!(outbox::read_all(&f.vol).unwrap().is_empty());
 
-    let rec = players::PlayerRecord { id: "pod-123".into(), name: "R36S".into(), model: "Anbernic R36S".into(), app: "bootleg-pod 0.0.1".into(), last_seen: 0, extra: Default::default() };
+    let rec = players::PlayerRecord { id: "pod-123".into(), name: "R36S".into(), model: "Anbernic R36S".into(), app: "bootleg-pod 0.0.1".into(), last_seen: 0, network: false, public_key: None, plays: vec![], extra: Default::default() };
     players::touch(&f.vol, &rec).unwrap();
     let list = players::list(&f.vol);
     assert_eq!(list.len(), 1);
