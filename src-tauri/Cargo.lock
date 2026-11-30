@@ -439,6 +439,7 @@ dependencies = [
  "bootleg-plugin-cd",
  "bootleg-plugin-checker",
  "bootleg-sync",
+ "if-addrs",
  "lofty",
  "mp3lame-encoder",
  "serde",

@@ -28,6 +28,8 @@ export class Libraries {
   removeRoot(id, root) { const l = this.get(id); if (l) { l.roots = l.roots.filter(r => r !== root); this._save(); } }
   // Source-plugin connections (Subsonic, …): { id, plugin, title, config } — config never holds a plain password.
   addConnection(id, conn) { const l = this.get(id); if (l) { l.connections.push(conn); this._save(); } }
+  /** Change a connection's own settings (`reach`, `nets`: src/lib/reach.js); its id, plugin and config stay. */
+  updateConnection(connId, patch) { const c = this.connection(connId); if (!c) return; for (const k of ['reach', 'nets']) if (k in patch) c[k] = patch[k]; this._save(); }
   removeConnection(id, connId) { const l = this.get(id); if (l) { l.connections = l.connections.filter(c => c.id !== connId); this._save(); } }
   allConnections() { return this.d.list.flatMap(l => l.connections.map(conn => ({ conn, lib: l }))); }
   connection(connId) { return this.allConnections().find(x => x.conn.id === connId)?.conn || null; }

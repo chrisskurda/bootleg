@@ -37,6 +37,7 @@ import { initOffline } from '/lib/offline-ui.js';
 import { filesFor } from '/lib/devices.js';
 import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadata.js';
 import { Secrets, connKey, splitConfig, fullConfig, migrateConnections } from '/lib/secrets.js';
+import { suggestReach, reachOf, shouldCheck, learnNets } from '/lib/reach.js';
 import { explainKeychain, explainPermissions } from '/lib/permissions-ui.js';
 import { VideoLinks } from '/lib/videos.js';
 import { initVideos } from '/lib/videos-ui.js';
@@ -293,10 +294,10 @@ function registerPluginSource(p) {
 // Startup: the cached library shows at once, then changes are looked for in the background (the window is usable throughout).
 // (0.2.0–0.3.0 skipped this on the desktop: opening files from the OS took its place instead of running beside it.)
 let libraryStarted = false;
-async function startLibrary() { libraryStarted = true; await restoreFromCache(); if (settings.scanOnStart || (!lib.tracks.length && !lib.renders.length)) await syncAll(true); }
+async function startLibrary() { libraryStarted = true; await refreshHere(); await restoreFromCache(); if (settings.scanOnStart || (!lib.tracks.length && !lib.renders.length)) await syncAll(true); }
 // A new connection: its secret fields (the source plugin's `secrets`) go to the keychain, the rest is saved with the library.
-async function addConnection(L, p, vals, id = 'c' + Date.now().toString(36)) {
-  const r = await p.connect(vals), { config, secret } = splitConfig(p, r.config), conn = { id, plugin: p.id, title: r.title, config };
+async function addConnection(L, p, vals, id = 'c' + Date.now().toString(36), reach = null) {
+  const r = await p.connect(vals), { config, secret } = splitConfig(p, r.config), conn = { id, plugin: p.id, title: r.title, config, reach: reach || suggestReach(config.url || vals.url || '') };
   await secrets.setJSON(connKey(conn), secret); libs.addConnection(L.id, conn); return conn;
 }
 async function removeConnection(L, c) { libs.removeConnection(L.id, c.id); await secrets.delete(connKey(c)).catch(e => console.warn('secret', e)); await cache.delIndex(`${c.plugin}:${c.id}`).catch(() => {}); await remoteAnn.forget(c.plugin, c.id); }
@@ -316,6 +317,11 @@ async function syncConnection(conn, L) {
 // One sync at a time. A request that comes while one runs (e.g. "check for changes" during the scan on start) waits
 // for it and then runs once more, so changes made meanwhile are not missed; several such requests share that one run.
 let syncing = null, syncAgain = null;
+// Where each connection stands (src/lib/reach.js): 'ok', 'away' (only reachable on its home networks, and not on one now:
+// not checked) or 'error'. A failing connection is reported once, not at every rescan, until it works again.
+const connState = {}; let netHere = null;
+const refreshHere = async () => { netHere = TAURI ? await TAURI.core.invoke('net_here').catch(() => null) : null; };
+const canReach = id => { const c = libs.connection(id); return !c || shouldCheck(c, netHere); };
 function syncAll(quiet = false) {
   if (!TAURI && !libs.allConnections().length) return Promise.resolve();
   if (syncing) return syncAgain ||= syncing.then(() => { syncAgain = null; return syncAll(quiet); });
@@ -323,7 +329,17 @@ function syncAll(quiet = false) {
 }
 async function syncOnce(quiet) {
   let added = 0, removed = 0;
-  try { for (const { conn, lib: L } of libs.allConnections()) { try { const r = await syncConnection(conn, L); added += r.added; removed += r.removed; } catch (e) { toast(`${conn.title}: ${e.message || e}`, true); } } }
+  await refreshHere();
+  try { for (const { conn, lib: L } of libs.allConnections()) {
+    // the scheduled check skips a home-only server away from home; "Check for changes now" (not quiet) tries it anyway
+    if (quiet && !shouldCheck(conn, netHere)) { connState[conn.id] = { state: 'away', at: Date.now() }; continue; }
+    try {
+      const r = await syncConnection(conn, L); added += r.added; removed += r.removed; connState[conn.id] = { state: 'ok', at: Date.now() };
+      if (reachOf(conn) === 'home' && netHere) { const nets = learnNets(conn, netHere); if (nets !== (conn.nets || [])) libs.updateConnection(conn.id, { reach: 'home', nets }); }      // it works on this network
+    } catch (e) {
+      const again = connState[conn.id]?.state === 'error'; connState[conn.id] = { state: 'error', msg: String(e.message || e), at: Date.now() };
+      if (!quiet || !again) toast(`${conn.title}: ${e.message || e}${quiet ? ' (not reported again until it works)' : ''}`, true);
+    } } }
   catch { /* handled per connection */ }
   try { if (TAURI) for (const { root, lib: L } of libs.allRoots()) { try { const before = lib.tracks.length, srcs = await scanFolder(root, 'Checking for changes in'); lib.add(srcs, L.id); removed += lib.removeMissing(root, new Set(srcs.map(x => x.path)), L.id); added += Math.max(0, lib.tracks.length - before); await cache.putIndex(root, srcs.map(x => ({ path: x.path, size: x.size, mtime: x.mtime }))); } catch (e) { console.warn('could not rescan', root, e); } } }
   finally { /* syncing is cleared by syncAll */ }
@@ -375,7 +391,14 @@ $('footer.bar').before(dj.el);
 function syncDJ() { const on = player.dj; if (dj.el.hidden === on) dj.show(on); $('#djBtn').classList.toggle('on', on); }
 player.addEventListener('change', syncDJ);
 $('#djBtn').onclick = () => player.setDJ(!player.dj);
-player.addEventListener('playerror', e => toast(e.detail, true));      // never fail silently: say why nothing is playing
+// never fail silently: say why nothing is playing. A server track away from its home network (and not kept offline) says so
+// once per connection, and the next track is tried, so a queue of kept and not-kept tracks plays what it can
+const awayTold = new Set();
+player.addEventListener('playerror', e => {
+  const r = player.item?.src?.remote, c = r && libs.connection(r.conn);
+  if (c && !canReach(c.id)) { if (!awayTold.has(c.id)) { awayTold.add(c.id); toast(`${c.title} is only reachable on your home network: tracks from it that aren't kept offline are skipped here`, true); } player.next(); return; }
+  toast(e.detail, true);
+});
 let drag = false; seek.oninput = () => { drag = true; }; seek.onchange = () => { const d = player.dur(); if (d) player.seek(seek.value / 1000 * d); drag = false; };
 // every frame, so it only touches the page when what it shows has changed (the clock text changes once a second, the seek bar ~once a pixel)
 { const tcur = $('#tcur'), tdur = $('#tdur'); let sv = -1, sc = '', sd = '';
@@ -531,17 +554,32 @@ function extensionRows() {
 // ------------------------------------------------------------------ settings
 // Connect a library to a source plugin (Subsonic, …): the form is built from the plugin's declared fields.
 const formOpen = new Set();
+// a connection's state, and where it can be reached (src/lib/reach.js)
+function connStatus(c) {
+  const s = connState[c.id];
+  if (!s) return '';
+  if (s.state === 'away') return h('span', { class: 'pbadge', title: 'Only reachable on its home networks, and this computer is on another one now: not checked here. Tracks kept offline still play.' }, 'away from home');
+  if (s.state === 'error') return h('span', { class: 'pbadge warn', title: s.msg }, 'not reachable');
+  return h('span', { class: 'pbadge ok', title: 'Checked ' + new Date(s.at).toLocaleTimeString() }, 'ok');
+}
+const reachPick = c => h('select', { 'aria-label': 'Where it can be reached', title: 'Home network only: not checked elsewhere (no errors away from home); bootleg remembers each network it worked on, a VPN into home included.',
+  onchange: e => { libs.updateConnection(c.id, { reach: e.target.value }); paintSettings(); } },
+  h('option', { value: 'anywhere', selected: reachOf(c) === 'anywhere' }, 'reachable anywhere'), h('option', { value: 'home', selected: reachOf(c) === 'home' }, 'home network only'));
 function connectForm(L) {
   const wrap = h('div', { class: 'connect' }); if (!formOpen.has(L.id)) { wrap.append(h('button', { class: 'link', id: 'connectOpen-' + L.id, onclick: () => { formOpen.add(L.id); paintSettings(); } }, '＋ Connect a server or service…')); return wrap; }
   const plugins = listSources(), sel = h('select', { 'aria-label': 'Service' }, ...plugins.map(p => h('option', { value: p.id }, p.name))), fields = h('div', { class: 'cfields' }), err = h('div', { class: 'err', role: 'alert' }), vals = {};
   const draw = () => { const p = getSource(sel.value); fields.replaceChildren(h('div', { class: 'muted small' }, p.description || ''), ...p.fields.map(f => h('label', { class: 'f' }, h('span', {}, f.label + (f.required ? ' *' : '')), h('input', { type: f.type === 'password' ? 'password' : f.type === 'url' ? 'url' : 'text', name: f.key, placeholder: f.placeholder || '', autocomplete: 'off', oninput: e => { vals[f.key] = e.target.value; } }), f.hint ? h('small', { class: 'muted' }, f.hint) : ''))); };
-  sel.onchange = draw; draw();
+  // home network only? suggested from the address (a private IP, .local, one word…) until the person ticks it themselves
+  const home = h('input', { type: 'checkbox' }); let touched = false; home.onchange = () => { touched = true; };
+  const reachRow = h('label', { class: 'small', style: 'display:block;margin:6px 0' }, home, ' Only reachable on my home network (or a VPN into it): not checked anywhere else, so no errors away from home. Tracks kept offline still play.');
+  fields.addEventListener('input', () => { if (!touched) home.checked = suggestReach(vals.url || '') === 'home'; });
+  sel.onchange = () => { touched = false; home.checked = false; draw(); }; draw();
   const go = h('button', { class: 'btn primary', onclick: async () => {
     const p = getSource(sel.value); err.textContent = ''; for (const f of p.fields) if (f.required && !vals[f.key]) { err.textContent = `${f.label} is required`; return; }
     go.disabled = true; go.textContent = 'Connecting…';
-    try { const conn = await addConnection(L, p, vals); formOpen.delete(L.id); const r = await syncConnection(conn, L); toast(`${conn.title}: ${r.total.toLocaleString()} tracks`); renderAll(); paintSettings(); paintLibSel(); }
+    try { const conn = await addConnection(L, p, vals, undefined, home.checked ? 'home' : 'anywhere'); formOpen.delete(L.id); const r = await syncConnection(conn, L); connState[conn.id] = { state: 'ok', at: Date.now() }; if (conn.reach === 'home') { await refreshHere(); if (netHere) libs.updateConnection(conn.id, { nets: learnNets(conn, netHere) }); } toast(`${conn.title}: ${r.total.toLocaleString()} tracks`); renderAll(); paintSettings(); paintLibSel(); }
     catch (e) { err.textContent = e.message || String(e); go.disabled = false; go.textContent = 'Connect'; } } }, 'Connect');
-  wrap.append(h('div', { class: 'lib-head' }, sel), fields, err, h('div', { class: 'cbtns' }, go, h('button', { class: 'btn', onclick: () => { formOpen.delete(L.id); paintSettings(); } }, 'Cancel')));
+  wrap.append(h('div', { class: 'lib-head' }, sel), fields, reachRow, err, h('div', { class: 'cbtns' }, go, h('button', { class: 'btn', onclick: () => { formOpen.delete(L.id); paintSettings(); } }, 'Cancel')));
   return wrap;
 }
 // Settings → Tag edits → files
@@ -574,7 +612,8 @@ async function paintSettings() {
       h('button', { class: 'btn', onclick: async () => { libs.setActive(L.id); lib.scope = L.id; paintLibSel(); TAURI ? await addFolderDesktop().catch(e => toast(String(e), true)) : $('#folderIn').click(); paintSettings(); } }, 'Add folder here'),
       h('button', { class: 'btn', disabled: libs.list.length < 2, title: libs.list.length < 2 ? 'Keep at least one library' : 'Remove this library (your files are untouched; notes are kept)', onclick: async () => { await forgetLibrary(L); libs.remove(L.id); lib.scope = libs.active; renderAll(); paintLibSel(); paintSettings(); } }, 'Delete')),
     h('div', { class: 'muted small' }, MODES[L.mode].label === 'Studio' ? 'Studio: status, ideas, to-dos, mix notes and versions; how-it-was-made provenance.' : 'Listening: ratings, memories, stories; where-the-recording-came-from provenance.'),
-    L.connections.length ? h('div', { class: 'lib-roots' }, ...L.connections.map(c => h('span', {}, '☁ ', h('b', {}, c.title), ' ', h('span', { class: 'muted' }, getSource(c.plugin)?.name || c.plugin), ' ', h('button', { class: 'link', onclick: () => syncAll().then(paintSettings) }, 'sync'), ' ', h('button', { class: 'link', onclick: async () => { await removeConnection(L, c); lib.removeMissing(`${c.plugin}:${c.id}`, new Set(), L.id); renderAll(); paintSettings(); } }, 'disconnect')))) : '',
+    L.connections.length ? h('div', { class: 'lib-roots' }, ...L.connections.map(c => h('span', {}, '☁ ', h('b', {}, c.title), ' ', h('span', { class: 'muted' }, getSource(c.plugin)?.name || c.plugin), ' ', connStatus(c), ' ', reachPick(c), ' ', h('button', { class: 'link', title: 'Check this and every server now (home-only ones too, wherever you are)', onclick: () => syncAll().then(paintSettings) }, 'sync'), ' ', h('button', { class: 'link', onclick: async () => { await removeConnection(L, c); lib.removeMissing(`${c.plugin}:${c.id}`, new Set(), L.id); renderAll(); paintSettings(); } }, 'disconnect'),
+      reachOf(c) === 'home' && c.nets?.length ? h('div', { class: 'muted small' }, 'Works on: ', ...c.nets.flatMap((n, i) => [i ? ', ' : '', h('code', {}, n), ' ', h('button', { class: 'link', title: 'Forget this network: it is learned again the next time the server answers there', onclick: () => { libs.updateConnection(c.id, { nets: c.nets.filter(x => x !== n) }); paintSettings(); } }, '✕')])) : ''))) : '',
     connectForm(L),
     L.roots.length ? h('div', { class: 'lib-roots' }, ...L.roots.map(r => h('span', {}, h('code', {}, r), ' ', h('button', { class: 'link', onclick: async () => { libs.removeRoot(L.id, r); if (!libs.ofRoot(r)) await cache.delIndex(r).catch(() => {}); lib.removeMissing(r, new Set(), L.id); renderAll(); paintSettings(); } }, 'remove')))) : h('div', { class: 'muted small' }, TAURI ? 'No folders yet.' : 'In the browser, files you add stay for this session (the desktop app remembers folders).')));
   const newName = h('input', { placeholder: 'New library name…', id: 'newLibName' }), newMode = h('select', { id: 'newLibMode' }, ...Object.entries(MODES).map(([k, m]) => h('option', { value: k }, m.label)));
@@ -695,7 +734,7 @@ async function saveText(name, text, mime, fullPath) {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove(); toast('Saved ' + name);
 }
 const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0) => acts.now(ts, i), shareOpts: () => settings, offline: () => offline });
-offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player });     // Settings → Offline (desktop)
+offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
 devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, offline, remotes });     // players and SD cards (desktop)

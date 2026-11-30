@@ -5,7 +5,9 @@ import { OFFLINE_DEFAULTS, QUALITIES, ruleLabel, ruleId, addRule, removeRule, mo
 import { setOfflineResolver } from './offline-hook.js';
 import { human } from './devices.js';
 
-export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlugin, sessionOf, player }) {
+export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlugin, sessionOf, player, canReach = () => true }) {
+  // the connection a server track's path names ("subsonic:c1k3/…" → "c1k3"); local files name none
+  const connOf = key => /^[^/:]+:([^/]+)\//.exec(key || '')?.[1];
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   if (!invoke) return null;
   let cfg = { ...OFFLINE_DEFAULTS, ...store.get('offline', {}) };
@@ -46,12 +48,15 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
     try {
       const p = await plan(); last = { over: p.over.length, overBytes: p.over.reduce((n, w) => n + (w.job.size || 0), 0), at: Date.now() };
       if (p.remove.length) load(await invoke('offline_remove', { ids: p.remove }));
+      // a server only reachable at home is not tried away from it: its files come next time (what is kept stays kept)
+      const away = p.fetch.filter(j => connOf(j.key) && !canReach(connOf(j.key)));
+      if (away.length) p.fetch = p.fetch.filter(j => !away.includes(j));
       if (p.fetch.length) {
         busy = `Downloading ${plural(p.fetch.length, 'file')}…`; paint();
         const res = await fetchJobs(p.fetch, false), failed = res.filter(r => r.error && r.error !== 'stopped');
         last.failed = failed.slice(0, 20).map(r => `${r.id.split('|')[0]}: ${r.error}`);
         if (!quiet || failed.length) toast(`Offline: ${plural(res.length - failed.length - res.filter(r => r.error === 'stopped').length, 'file')} kept${failed.length ? `, ${failed.length} failed` : ''}`, !!failed.length);
-      } else if (!quiet) toast(p.remove.length ? `Offline: ${plural(p.remove.length, 'file')} let go` : 'Offline: everything is already kept');
+      } else if (!quiet) toast(away.length ? `Offline: ${plural(away.length, 'file')} wait for your home network` : p.remove.length ? `Offline: ${plural(p.remove.length, 'file')} let go` : 'Offline: everything is already kept');
       load(await invoke('offline_info'));
     } catch (e) { toast('Offline: ' + (e.message || e), true); }
     busy = ''; progress = null; paint();
