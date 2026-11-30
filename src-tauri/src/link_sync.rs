@@ -159,6 +159,15 @@ pub fn outbox(app: &AppHandle, id: &str, path: &str) -> Result<Vec<OutboxOut>, S
 pub fn outbox_ack(app: &AppHandle, id: &str, path: &str, files: Vec<String>) -> Result<(), String> {
     Session::open(app, id)?.ask(json!({ "type": "sync.outbox_ack", "volume": path, "names": files }), "sync.outbox_ack").map(|_| ())
 }
+/// The chosen server connections, over the link (protocol §6a, 5b): the device writes and seals them as a card sync would
+pub async fn sources(app: AppHandle, id: String, path: String, sources: Vec<crate::devices::SourceIn>, secrets: serde_json::Map<String, Value>) -> Result<crate::devices::SourcesOut, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // the same filtering as on a card: no secret field in the list itself
+        let list = sources.iter().map(crate::devices::to_source).collect::<Result<Vec<_>, _>>()?;
+        let r = Session::open(&app, &id)?.ask(json!({ "type": "sync.sources", "volume": path, "sources": list, "secrets": secrets }), "sync.sources")?;
+        Ok(crate::devices::SourcesOut { sources: r["sources"].as_u64().unwrap_or(0) as usize, sealed: r["sealed"].as_u64().unwrap_or(0) as usize, players: serde_json::from_value(r["players"].clone()).unwrap_or_default() })
+    }).await.map_err(|e| e.to_string())?
+}
 pub fn notes(app: &AppHandle, id: &str, path: &str, doc: Value) -> Result<(), String> {
     Session::open(app, id)?.ask(json!({ "type": "sync.notes", "volume": path, "doc": doc }), "sync.notes").map(|_| ())
 }

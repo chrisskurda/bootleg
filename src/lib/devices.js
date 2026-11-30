@@ -151,3 +151,19 @@ export const MODES = {
   mirror: { label: 'Mirror', hint: 'The device holds exactly the selection; bootleg removes its own files you dropped. All or nothing.' },
   fill: { label: 'Fill', hint: 'Fills the device up to the space you allow, in order; rotates what was there before.' },
 };
+
+// ---- server connections for a device (device format §5a, §5b)
+/** A device can be sent connections when a player on it reported a network and a key (bootleg-pod 0.6+). */
+export const canReceiveServers = m => (m.players || []).some(p => p.network && p.public_key);
+/** What to send to device `m`: the connections chosen for it, and for each only the secret fields its source plugin
+ *  declares (read by `secretOf`, the keychain), so nothing else from the keychain ever leaves this computer. */
+export async function serversFor(m, all, secretOf) {
+  const chosen = all.filter(c => (m.servers || []).includes(c.id));
+  const secrets = {};
+  for (const c of chosen) {
+    if (!c.secrets?.length) continue;
+    const s = await secretOf(c);
+    if (s) secrets[c.id] = Object.fromEntries(c.secrets.filter(k => k in s).map(k => [k, s[k]]));
+  }
+  return { sources: chosen.map(c => ({ id: c.id, plugin: c.plugin, title: c.title, config: c.config, secrets: c.secrets || [] })), secrets };
+}

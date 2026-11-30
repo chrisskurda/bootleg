@@ -41,6 +41,10 @@ pub struct Medium {
     pub files: usize,
     pub bytes: u64,
     pub players: Vec<players::PlayerRecord>,
+    /// the server connections chosen for this device (connection ids; device.toml `servers`), sent at each sync
+    pub servers: Vec<String>,
+    /// the connections on the device now (.bootleg/sources.toml, device format §5a); for Wi-Fi storage not known here
+    pub sources: Vec<String>,
     pub outbox: usize,
     pub recovered: Option<String>,
 }
@@ -63,6 +67,7 @@ pub(crate) fn fill_config(m: &mut Medium, c: &bootleg_sync::config::DeviceConfig
     m.playlists = c.playlists.clone();
     m.stems = c.stems;
     m.select = c.extra.get("select").and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);
+    m.servers = c.extra.get("servers").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     m.keep_free = match &c.fill.keep_free { Some(Size::Bytes(n)) => n.to_string(), Some(Size::Text(s)) => s.clone(), None => String::new() };
     m.max_use = c.fill.max_use;
     m.codecs = c.profile.codecs.clone();
@@ -85,6 +90,7 @@ fn describe(volume: &Path) -> Medium {
             m.files = dev.manifest.len();
             m.bytes = dev.manifest.bytes();
             m.players = players::list(volume);
+            m.sources = bootleg_sync::sources::list(volume).into_iter().map(|s| s.id).collect();
             m.outbox = outbox::read_all(volume).map(|f| f.iter().map(|x| x.events.len()).sum()).unwrap_or(0);
             m.recovered = dev.recovered.as_ref().map(|r| format!("An interrupted sync was cleaned up: {} finished file(s) recorded, {} partial file(s) removed.", r.adopted.len(), r.temps_removed));
         }
@@ -172,6 +178,12 @@ pub(crate) fn patch_config(c: &mut bootleg_sync::config::DeviceConfig, patch: se
                 }
             }
             "max_use" => c.fill.max_use = val.as_u64().map(|n| n.min(100) as u8),
+            // server connections sent to this device at each sync (connection ids; their details stay on this computer)
+            "servers" => {
+                let ids: Vec<String> = serde_json::from_value(val).map_err(|e| format!("servers: {e}"))?;
+                if ids.iter().any(|i| i.is_empty() || i.len() > 64) { return Err("servers: bad connection id".into()) }
+                c.extra.insert("servers".into(), toml::Value::Array(ids.into_iter().map(toml::Value::String).collect()));
+            }
             "select" => {
                 let t: toml::Value = serde_json::from_value(val).map_err(|e| e.to_string())?;
                 c.extra.insert("select".into(), t);
@@ -375,6 +387,47 @@ pub fn device_outbox_ack(app: tauri::AppHandle, volume: String, files: Vec<Strin
     Ok(())
 }
 
+/// A server connection to put on a device (device format §5a): its settings without secrets, and which fields are secret
+#[derive(Deserialize, Serialize, Clone)]
+pub struct SourceIn {
+    pub id: String,
+    pub plugin: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub config: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub secrets: Vec<String>,
+}
+
+#[derive(Serialize, Default)]
+pub struct SourcesOut { pub sources: usize, pub sealed: usize, pub players: Vec<String> }
+
+pub(crate) fn to_source(s: &SourceIn) -> Result<bootleg_sync::sources::Source, String> {
+    // secret fields never go into the device's file, even if the caller left them in
+    let config: serde_json::Map<String, Value> = s.config.iter().filter(|(k, _)| !s.secrets.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let config: toml::Table = toml::Table::try_from(Value::Object(config)).map_err(|e| format!("{}: {e}", s.id))?;
+    Ok(bootleg_sync::sources::Source { id: s.id.clone(), plugin: s.plugin.clone(), title: s.title.clone(), secrets: s.secrets.clone(), config, extra: Default::default() })
+}
+
+/// Put the chosen server connections on a device (device format §5a), each one's secrets sealed to every player there
+/// that reported a network and a key (§5b, SAFE-BOOTLEG-016). An empty list takes them off. `secrets` holds each
+/// connection's secret fields by connection id; they are passed through to sealing (or over the link) and not kept.
+#[tauri::command]
+pub async fn device_sources(app: tauri::AppHandle, volume: String, sources: Vec<SourceIn>, secrets: serde_json::Map<String, Value>) -> Result<SourcesOut, String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::sources(app, id, path, sources, secrets).await }
+    tauri::async_runtime::spawn_blocking(move || sources_local(&volume, &sources, &secrets)).await.map_err(|e| e.to_string())?
+}
+
+pub(crate) fn sources_local(volume: &str, sources: &[SourceIn], secrets: &serde_json::Map<String, Value>) -> Result<SourcesOut, String> {
+    let v = PathBuf::from(volume);
+    if !Device::is_paired(&v) { return Err("not paired".into()) }
+    let dev = Device::open(&v).map_err(|e| e.to_string())?;
+    let list = sources.iter().map(to_source).collect::<Result<Vec<_>, _>>()?;
+    let w = bootleg_sync::sources::write(&dev, &list, &|s| secrets.get(&s.id).and_then(|x| x.as_object()).cloned()).map_err(|e| e.to_string())?;
+    Ok(SourcesOut { sources: w.sources, sealed: w.sealed, players: w.players })
+}
+
 /// Write `.bootleg/notes.json` (bootleg-notes v1 for the tracks on the card), for players that show notes.
 #[tauri::command]
 pub fn device_write_notes(app: tauri::AppHandle, volume: String, doc: Value) -> Result<(), String> {
@@ -446,6 +499,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn chosen_servers_go_to_the_device_with_their_secrets_sealed() {
+        let d = std::env::temp_dir().join(format!("bootleg-devices-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap();
+        let v = d.display().to_string();
+        pair_local(v.clone(), "Phone".into(), "add".into(), "Music/bootleg".into(), None).unwrap();
+        // the device's choice travels in its device.toml
+        let mut patch = serde_json::Map::new(); patch.insert("servers".into(), serde_json::json!(["c1"]));
+        assert_eq!(settings_local(v.clone(), patch).unwrap().servers, vec!["c1"]);
+        // a bootleg-pod that reported a network and its key
+        let key = bootleg_sync::sealed::KeyPair::generate().unwrap();
+        players::touch(&d, &players::PlayerRecord { id: "pod-1".into(), network: true, public_key: Some(bootleg_sync::sealed::encode_key(&key.public)), ..Default::default() }).unwrap();
+        // the caller leaves the token in the config too: it must still only reach the device sealed
+        let src = SourceIn { id: "c1".into(), plugin: "subsonic".into(), title: "Home".into(), secrets: vec!["token".into()],
+            config: serde_json::json!({ "url": "https://music.example", "username": "me", "token": "DESK-TOKEN" }).as_object().unwrap().clone() };
+        let secrets = serde_json::json!({ "c1": { "token": "DESK-TOKEN" } }).as_object().unwrap().clone();
+        let out = sources_local(&v, &[src], &secrets).unwrap();
+        assert_eq!((out.sources, out.sealed, out.players.clone()), (1, 1, vec!["pod-1".to_string()]));
+        let toml = std::fs::read_to_string(d.join(".bootleg/sources.toml")).unwrap();
+        assert!(toml.contains("music.example") && !toml.contains("DESK-TOKEN"), "{toml}");
+        let s = &bootleg_sync::sources::list(&d)[0];
+        assert!(matches!(bootleg_sync::sources::secrets_for(&d, "pod-1", &key, s), bootleg_sync::sources::Secrets::Open(m) if m["token"] == "DESK-TOKEN"));
+        assert_eq!(describe(&d).sources, vec!["c1"], "the page sees what is on the device");
+        // nothing chosen: taken off again
+        sources_local(&v, &[], &serde_json::Map::new()).unwrap();
+        assert!(describe(&d).sources.is_empty() && !d.join(".bootleg/secrets/pod-1").exists());
+        // not paired: refused
+        let other = d.join("unpaired"); std::fs::create_dir_all(&other).unwrap();
+        assert!(sources_local(&other.display().to_string(), &[], &serde_json::Map::new()).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
     #[test]
     fn pair_plan_apply_round_trip() {
         let d = std::env::temp_dir().join(format!("bootleg-devices-rt-{}", std::process::id()));
