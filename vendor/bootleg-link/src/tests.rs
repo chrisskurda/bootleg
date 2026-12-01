@@ -199,3 +199,32 @@ fn sessions_follow_each_other_on_one_cable() {
     assert_eq!(got.len(), 2);
     assert!(got[0].starts_with("session 0: xxx") && got[1].starts_with("session 1: xxx") && got[1].len() == 70_011);
 }
+
+// §3a: a handshake left halfway (the computer gave up after the player's answer) is abandoned when the computer starts
+// over with an empty frame, and the next handshake on the same cable works
+#[cfg(unix)]
+#[test]
+fn a_handshake_left_halfway_is_abandoned_on_an_empty_frame() {
+    use crate::usb::Accessory;
+    use std::os::fd::{FromRawFd, IntoRawFd};
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let file = |s: std::os::unix::net::UnixStream| unsafe { std::fs::File::from_raw_fd(s.into_raw_fd()) };
+    let (player_end, mut computer_end) = (Accessory::from_file(file(a)), Accessory::from_file(file(b)));
+    let pk = Identity::generate().unwrap();
+    let player = std::thread::spawn(move || {
+        let mut results = vec![];
+        for _ in 0..2 { results.push(accept_stream(Stream::try_clone(&player_end).unwrap(), &pk, &Hello::new("pod-1", "Pod", "bootleg-pod")).map(|h| h.peer.id)); }
+        results
+    });
+    // a first message, then nothing: read the player's answer and give up
+    let mut hs = builder().unwrap().local_private_key(&Identity::generate().unwrap().private).unwrap().build_initiator().unwrap();
+    let mut buf = vec![0u8; MAX_FRAME]; let n = hs.write_message(&[], &mut buf).unwrap();
+    write_frame(&mut computer_end, &buf[..n]).unwrap();
+    read_frame(&mut computer_end).unwrap();
+    // starting over, as the computer does before each session
+    computer_end.write_all(&END_OF_SESSION).unwrap();
+    let h = connect_stream(Stream::try_clone(&computer_end).unwrap(), &Identity::generate().unwrap(), &Hello::new("pc-1", "PC", "bootleg")).unwrap();
+    assert_eq!(h.peer.id, "pod-1");
+    let r = player.join().unwrap();
+    assert!(r[0].is_err() && r[1].as_deref() == Ok("pc-1"), "{r:?}");
+}
