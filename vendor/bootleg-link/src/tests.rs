@@ -37,7 +37,7 @@ fn a_replayed_frame_is_refused() {
     let mut raw = c.conn.try_clone_stream().unwrap();
     let (_cr, mut cw) = c.conn.split();
     let mut buf = vec![0u8; MAX_FRAME]; let n = cw.state.write_message(0, &[1, b'x'], &mut buf).unwrap();
-    for _ in 0..2 { write_frame(&mut raw, &buf[..n]).unwrap(); }
+    for _ in 0..2 { write_frame(&mut *raw, &buf[..n]).unwrap(); }
     assert_eq!(p.conn.recv().unwrap(), "x");
     assert!(p.conn.recv().is_err(), "the same frame again does not decrypt");
 }
@@ -72,6 +72,29 @@ fn local_subnets_only() {
     assert!(in_subnets("::ffff:192.168.1.5".parse().unwrap(), &nets), "IPv4-mapped IPv6");
     assert!(!in_subnets("10.0.0.1".parse().unwrap(), &[]), "no interfaces known: refused (fails closed)");
     assert!(!local_peer("8.8.8.8".parse().unwrap()) && local_peer("127.0.0.1".parse().unwrap()));
+}
+
+#[test]
+fn allowed_networks_are_private_and_no_wider_than_a_slash_16() {
+    let (net, mask) = private_net("10.32.82.54/23").unwrap();
+    assert_eq!((net, mask), ("10.32.82.0".parse().unwrap(), "255.255.254.0".parse().unwrap()));
+    assert!(in_subnets("10.32.83.9".parse().unwrap(), &[(net, mask)]) && !in_subnets("10.32.50.84".parse().unwrap(), &[(net, mask)]));
+    assert!(private_net("192.168.0.0/16").is_some() && private_net("172.20.1.0/24").is_some() && private_net("fd00:1:2::/48").is_some());
+    for s in ["10.0.0.0/8", "10.32.0.0/15", "8.8.8.0/24", "0.0.0.0/0", "100.64.0.0/16", "2001:db8::/48", "fd00::/32", "10.1.2.3", "nonsense/24"] {
+        assert!(private_net(s).is_none(), "{s} refused");
+    }
+    assert_eq!(net_of("10.32.82.54".parse().unwrap(), 24), "10.32.82.0/24");
+    assert_eq!(net_of("10.32.82.54".parse().unwrap(), 20), "10.32.80.0/20");
+}
+
+#[test]
+fn private_networks_only_never_the_internet() {
+    for ip in ["10.32.82.54", "172.16.0.9", "172.31.255.1", "192.168.0.118", "127.0.0.1", "::1", "fd12:3456::1", "::ffff:10.1.2.3"] {
+        assert!(private_peer(ip.parse().unwrap()), "{ip} is private");
+    }
+    for ip in ["8.8.8.8", "172.32.0.1", "100.64.0.1", "169.254.1.1", "2001:4860::8888", "::ffff:8.8.8.8", "fe80::1"] {
+        assert!(!private_peer(ip.parse().unwrap()), "{ip} is not");
+    }
 }
 
 #[test]
@@ -135,4 +158,73 @@ fn binary_messages_between_json() {
     assert_eq!(p.conn.recv_msg().unwrap(), Msg::Bin(vec![]));
     assert!(p.conn.recv().is_ok(), "JSON after binary");
     assert!(c.conn.send_bytes(&vec![0u8; (1 << 20) + 1]).is_err(), "a binary message over 1 MiB is refused");
+}
+
+// §3a: the link over a USB cable (here a socket pair standing in for the accessory file at both ends): a session, its
+// end by an empty frame, and a second session on the same cable
+#[cfg(unix)]
+#[test]
+fn sessions_follow_each_other_on_one_cable() {
+    use crate::usb::Accessory;
+    use std::os::fd::{FromRawFd, IntoRawFd};
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let file = |s: std::os::unix::net::UnixStream| unsafe { std::fs::File::from_raw_fd(s.into_raw_fd()) };
+    let (player_end, computer_end) = (Accessory::from_file(file(a)), Accessory::from_file(file(b)));
+    let mut stale: Box<dyn Stream> = Stream::try_clone(&player_end).unwrap();
+    let (pk, ck) = (Identity::generate().unwrap(), Identity::generate().unwrap());
+    let player = std::thread::spawn(move || {
+        let mut got = vec![];
+        for _ in 0..2 {
+            let s: Box<dyn Stream> = Stream::try_clone(&player_end).unwrap();
+            let mut h = accept_stream(s, &pk, &Hello::new("pod-1", "Pod", "bootleg-pod")).unwrap();
+            h.conn.send("hello from the player").unwrap();
+            // until the computer ends the session
+            loop { match h.conn.recv() { Ok(m) => got.push(m), Err(e) => { assert_eq!(e.kind(), std::io::ErrorKind::UnexpectedEof); break } } }
+        }
+        got
+    });
+    for i in 0..2 {
+        let s: Box<dyn Stream> = Stream::try_clone(&computer_end).unwrap();
+        let mut h = connect_stream(s, &ck, &Hello::new("pc-1", "PC", "bootleg")).unwrap();
+        assert_eq!(h.peer.id, "pod-1");
+        assert_eq!(h.conn.recv().unwrap(), "hello from the player");
+        // a big message crosses in many pieces
+        h.conn.send(&format!("session {i}: {}", "x".repeat(70_000))).unwrap();
+        let (_r, w) = h.conn.split();
+        w.shutdown();
+        // the player answers an ended session with its own end, left on the cable for the next handshake to skip
+        stale.write_all(&END_OF_SESSION).unwrap();
+    }
+    let got = player.join().unwrap();
+    assert_eq!(got.len(), 2);
+    assert!(got[0].starts_with("session 0: xxx") && got[1].starts_with("session 1: xxx") && got[1].len() == 70_011);
+}
+
+// §3a: a handshake left halfway (the computer gave up after the player's answer) is abandoned when the computer starts
+// over with an empty frame, and the next handshake on the same cable works
+#[cfg(unix)]
+#[test]
+fn a_handshake_left_halfway_is_abandoned_on_an_empty_frame() {
+    use crate::usb::Accessory;
+    use std::os::fd::{FromRawFd, IntoRawFd};
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let file = |s: std::os::unix::net::UnixStream| unsafe { std::fs::File::from_raw_fd(s.into_raw_fd()) };
+    let (player_end, mut computer_end) = (Accessory::from_file(file(a)), Accessory::from_file(file(b)));
+    let pk = Identity::generate().unwrap();
+    let player = std::thread::spawn(move || {
+        let mut results = vec![];
+        for _ in 0..2 { results.push(accept_stream(Stream::try_clone(&player_end).unwrap(), &pk, &Hello::new("pod-1", "Pod", "bootleg-pod")).map(|h| h.peer.id)); }
+        results
+    });
+    // a first message, then nothing: read the player's answer and give up
+    let mut hs = builder().unwrap().local_private_key(&Identity::generate().unwrap().private).unwrap().build_initiator().unwrap();
+    let mut buf = vec![0u8; MAX_FRAME]; let n = hs.write_message(&[], &mut buf).unwrap();
+    write_frame(&mut computer_end, &buf[..n]).unwrap();
+    read_frame(&mut computer_end).unwrap();
+    // starting over, as the computer does before each session
+    computer_end.write_all(&END_OF_SESSION).unwrap();
+    let h = connect_stream(Stream::try_clone(&computer_end).unwrap(), &Identity::generate().unwrap(), &Hello::new("pc-1", "PC", "bootleg")).unwrap();
+    assert_eq!(h.peer.id, "pod-1");
+    let r = player.join().unwrap();
+    assert!(r[0].is_err() && r[1].as_deref() == Ok("pc-1"), "{r:?}");
 }

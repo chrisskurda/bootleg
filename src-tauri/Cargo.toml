@@ -24,6 +24,8 @@ ureq = { version = "2", default-features = false, features = ["tls"] }      # tl
 bootleg-plugin-api = { path = "plugin-api" }
 bootleg-sync = { path = "../vendor/bootleg-sync" }
 bootleg-link = { path = "../vendor/bootleg-link" }
+# USB cables to Android players (link_usb.rs: Android Open Accessory); libusb compiled in, so nothing to install
+rusb = { version = "0.9", features = ["vendored"] }
 # this computer's networks (net_here): the version bootleg-link already uses
 if-addrs = "0.15.0"
 sha2 = "0.10"      # Wi-Fi sync checksums (already built for bootleg-sync)

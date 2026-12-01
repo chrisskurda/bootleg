@@ -71,6 +71,8 @@ fn medium_of(app: &AppHandle, id: &str, dev_name: &str, s: &Value) -> Medium {
         m.files = s["files"].as_u64().unwrap_or(0) as usize; m.bytes = s["bytes"].as_u64().unwrap_or(0);
         m.players = serde_json::from_value(s["players"].clone()).unwrap_or_default(); m.outbox = s["outbox"].as_u64().unwrap_or(0) as usize;
     }
+    // storage the device's system won't let bootleg-pod change (Android 10 and older, removable storage): play only
+    if s["writable"] == false { m.error = Some("Play only: the device's system doesn't let apps change this storage (Android 10 and older allow that only in the app's own folder on it), so bootleg can't sync to it or set it up. The device still plays what is on it.".into()) }
     m
 }
 fn state(app: &AppHandle, id: &str) -> Result<Vec<Value>, String> {

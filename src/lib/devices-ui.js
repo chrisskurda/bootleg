@@ -30,6 +30,13 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   let names = {};
   const notNow = new Set();
   const carrying = () => store.get('devices.carrying', {});
+  // storage the person chose not to see (Devices → Hide), by its id when paired, else the volume's own id or its place;
+  // and whether mounted disk images are shown (Devices → Advanced)
+  const hideKey = m => m.paired ? `id:${m.id}` : m.uuid ? `uuid:${m.uuid}` : `vol:${m.volume}`;
+  const hiddenMap = () => store.get('devices.hidden', {});
+  const hide = m => { const x = hiddenMap(); x[hideKey(m)] = { name: m.paired ? m.name : m.label, at: Date.now() }; store.set('devices.hidden', x); toast(`${m.paired ? m.name : m.label} is hidden: Devices → Advanced shows it again`); paint(); };
+  const unhide = k => { const x = hiddenMap(); delete x[k]; store.set('devices.hidden', x); paint(); };
+  let advancedOpen = false;
   const forget = id => { const k = known(); delete k[id]; store.set('devices.known', k); knownList = null; };
   const state = new Map();                                       // volume → { plan, busy, progress, confirm, msg }
   const st = v => { if (!state.has(v)) state.set(v, {}); return state.get(v); };
@@ -333,7 +340,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
         h('button', { class: 'btn primary', disabled: !!s.busy || !!m.error, onclick: () => sync(m) }, 'Sync'),
         h('span', { class: 'grow' }),
         s.unpair ? h('span', { class: 'dv-confirm' }, 'Unpair? The music stays on the device as ordinary files.', h('button', { class: 'btn', onclick: async () => { try { await invoke('device_unpair', { volume: m.volume }); forget(m.id); toast(`Unpaired ${m.name}`); } catch (e) { toast(String(e), true); } s.unpair = false; refresh(); } }, 'Unpair'), h('button', { class: 'link', onclick: () => { s.unpair = false; paint(); } }, 'cancel'))
-          : h('button', { class: 'link', onclick: () => { s.unpair = true; paint(); } }, 'Unpair…')),
+          : h('span', {}, h('button', { class: 'link', title: 'Don’t show this device here (Devices → Advanced shows it again)', onclick: () => hide(m) }, 'Hide'), ' · ', h('button', { class: 'link', onclick: () => { s.unpair = true; paint(); } }, 'Unpair…'))),
       planBox(m));
   }
 
@@ -342,11 +349,25 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     el.querySelector('i').style.width = (p.done / Math.max(1, p.total) * 100) + '%'; el.querySelector('span').textContent = p.what;
   }
 
+  // Devices → Advanced: disk images, and storage the person hid
+  function advanced(hidden, showImages, images) {
+    const keys = Object.keys(hidden);
+    return h('div', { class: 'dv-advanced' },
+      h('button', { class: 'link small', onclick: () => { advancedOpen = !advancedOpen; paint(); } }, `${advancedOpen ? '▾' : '▸'} Advanced${keys.length ? ` · ${keys.length} hidden` : ''}${images && !showImages ? ` · ${images} disk image${images === 1 ? '' : 's'} not shown` : ''}`),
+      advancedOpen ? h('div', { class: 'srow col' },
+        h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: showImages, onchange: e => { store.set('devices.showImages', e.target.checked); paint(); } }),
+          ' Show mounted disk images (for preparing a card image or testing a sync; a disk image is not a device)'),
+        keys.length ? h('div', { class: 'small' }, h('b', {}, 'Hidden storage'), ...keys.map(k => h('div', { class: 'srow' }, h('span', {}, hidden[k].name || k), h('button', { class: 'link small', onclick: () => unhide(k) }, 'Show again'))))
+          : h('div', { class: 'muted small' }, 'Nothing hidden. Hide storage you never want to sync (a backup drive, a camera card) with Hide on its card.')) : '');
+  }
+
   async function paint() {
     if (root.hidden) return;
     if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists(), types = storageTypes(await loadProfiles());
-    const paired = media.filter(m => m.paired), others = media.filter(m => !m.paired);
+    const hidden = hiddenMap(), showImages = store.get('devices.showImages', false), shown = m => !hidden[hideKey(m)];
+    const paired = media.filter(m => m.paired && shown(m)), others = media.filter(m => !m.paired && shown(m) && (m.volume_kind !== 'image' || showImages));
+    const images = media.filter(m => !m.paired && m.volume_kind === 'image').length;
     const away = Object.values(known()).filter(k => !paired.some(m => m.id === k.id));
     root.replaceChildren(h('div', { class: 'settings devices' },
       h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Devices'), h('button', { class: 'btn', onclick: refresh }, loading ? 'Looking…' : 'Refresh'),
@@ -355,9 +376,12 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       players.el,
       ...paired.map(m => pairedCard(m, playlists, types)),
       others.length ? h('h3', {}, 'Not paired') : '',
-      ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`)), h('div', { class: 'muted small' }, m.volume.startsWith('link:') ? 'Over Wi-Fi: the device asks before anything is written. Pairing writes only a .bootleg folder on it.' : 'Pairing writes only a .bootleg folder on it.'), pairForm(m, types))),
+      ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), m.volume_kind === 'image' ? h('span', { class: 'chip' }, 'disk image') : '', h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`), h('button', { class: 'link small', title: 'Don’t show this storage or offer to sync it (Devices → Advanced shows it again)', onclick: () => hide(m) }, 'Hide')),
+        // storage the device can't change (Android 10 and older): play only, nothing to set up
+        m.error ? h('div', { class: 'err' }, m.error) : h('div', { class: 'muted small' }, m.volume.startsWith('link:') ? 'Over Wi-Fi or a cable: the device asks before anything is written. Pairing writes only a .bootleg folder on it.' : 'Pairing writes only a .bootleg folder on it.'), m.error ? '' : pairForm(m, types))),
       away.length ? h('h3', {}, 'Paired, not connected') : '',
       ...away.map(k => h('div', { class: 'srow' }, h('span', {}, h('b', {}, k.name), h('small', {}, `Last seen ${new Date(k.lastSeen).toLocaleString()}${k.player ? ` in ${k.player}` : ''} at ${k.volume}`)), h('button', { class: 'link', onclick: () => { forget(k.id); paint(); } }, 'forget'))),
+      advanced(hidden, showImages, images),
       !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. A device running bootleg-pod on this network syncs over Wi-Fi once paired (above). (Phones over MTP come later.)') : ''));
   }
 
