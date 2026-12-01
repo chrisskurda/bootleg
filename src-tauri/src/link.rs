@@ -4,7 +4,10 @@
 //   * this computer's key: the OS credential store, `link/identity` (docs/SECRETS.md)
 //   * paired players: link-peers.json in the app-data folder (a throwaway folder under the self-test)
 //   * a known player whose key changed is refused, never re-trusted silently (bootleg_link::check_player)
-use bootleg_link::{check_player, connect, discovery, Hello, Identity, Peer, Peers, Verdict, Writer};
+//   * a player on a USB cable (Android) has the address `usb:<serial>` (link_usb.rs, link protocol §3a); everything
+//     above the cable is the same
+use crate::link_usb;
+use bootleg_link::{check_player, connect, connect_stream, discovery, Hello, Identity, Peer, Peers, Verdict, Writer};
 use bootleg_plugin_api::secrets;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -41,12 +44,17 @@ fn dir(app: &AppHandle) -> PathBuf {
 fn peers(app: &AppHandle) -> Peers { Peers::load(Some(&dir(app).join("link-peers.json"))) }
 /// Last address each paired player was reached at (tried before looking on the network again).
 fn addrs_file(app: &AppHandle) -> PathBuf { dir(app).join("link-addrs.json") }
-fn remember_addr(app: &AppHandle, id: &str, a: SocketAddr) {
+fn remember_addr(app: &AppHandle, id: &str, a: &str) {
     let f = addrs_file(app); let mut m: HashMap<String, String> = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    m.insert(id.into(), a.to_string()); let _ = std::fs::create_dir_all(dir(app)); let _ = std::fs::write(&f, serde_json::to_vec(&m).unwrap_or_default());
+    m.insert(id.into(), a.into()); let _ = std::fs::create_dir_all(dir(app)); let _ = std::fs::write(&f, serde_json::to_vec(&m).unwrap_or_default());
 }
-fn last_addr(app: &AppHandle, id: &str) -> Option<SocketAddr> {
-    std::fs::read(addrs_file(app)).ok().and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok()).and_then(|m| m.get(id).and_then(|a| a.parse().ok()))
+fn addrs(app: &AppHandle) -> HashMap<String, String> { std::fs::read(addrs_file(app)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+fn last_addr(app: &AppHandle, id: &str) -> Option<String> { addrs(app).remove(id) }
+/// Connect to `ip:port` on the network, or `usb:<serial>` over a cable
+fn connect_to(addr: &str, me: &Identity, hello: &Hello) -> Result<bootleg_link::Handshaken, String> {
+    if let Some(serial) = addr.strip_prefix(link_usb::PREFIX) { return connect_stream(link_usb::session(serial)?, me, hello) }
+    let a: SocketAddr = addr.parse().map_err(|_| format!("not an address: {addr}"))?;
+    connect(a, me, hello)
 }
 /// How this computer introduces itself: a random id kept in the app-data folder, and the computer's name.
 fn hello(app: &AppHandle) -> Hello {
@@ -75,7 +83,17 @@ pub async fn link_browse(app: AppHandle, secs: Option<u64>) -> Result<Vec<Player
     blocking(move || {
         let found = discovery::browse(Duration::from_secs(secs.unwrap_or(4).clamp(1, 15)))?;
         let ps = peers(&app);
-        Ok(found.into_iter().map(|f| Player { paired: ps.by_id(&f.id).is_some(), addrs: f.addrs.iter().map(|a| a.to_string()).collect(), name: f.name, id: f.id, port: f.port, caps: f.caps }).collect())
+        let mut out: Vec<Player> = found.into_iter().map(|f| Player { paired: ps.by_id(&f.id).is_some(), addrs: f.addrs.iter().map(|a| a.to_string()).collect(), name: f.name, id: f.id, port: f.port, caps: f.caps }).collect();
+        // Android devices on a USB cable: a player paired over one before shows as itself (its last address), else as the device
+        let last = addrs(&app);
+        for u in link_usb::find() {
+            let addr = format!("{}{}", link_usb::PREFIX, u.serial);
+            let known = last.iter().find(|(_, a)| **a == addr).map(|(id, _)| id.clone()).and_then(|id| ps.by_id(&id).map(|p| (id, p.name.clone())));
+            if let Some((id, _)) = &known { if let Some(p) = out.iter_mut().find(|p| p.id == *id) { p.addrs.insert(0, addr); continue } }
+            let (id, name, paired) = match known { Some((id, n)) => (id, n, true), None => (addr.clone(), format!("{} (USB cable)", u.name), false) };
+            out.push(Player { name, id, addrs: vec![addr], port: 0, caps: "remote,sync".into(), paired });
+        }
+        Ok(out)
     }).await
 }
 
@@ -87,8 +105,7 @@ pub struct PairCode { code: String, name: String }
 #[tauri::command]
 pub async fn link_pair(app: AppHandle, addr: String, on_code: Channel<PairCode>) -> Result<String, String> {
     blocking(move || {
-        let a: SocketAddr = addr.parse().map_err(|_| format!("not an address: {addr}"))?;
-        let mut h = connect(a, &identity()?, &hello(&app))?;
+        let mut h = connect_to(&addr, &identity()?, &hello(&app))?;
         let mut ps = peers(&app);
         let known = check_player(&ps, &h)?;
         if !known { let _ = on_code.send(PairCode { code: h.code.clone(), name: h.peer.name.clone() }); }
@@ -96,7 +113,7 @@ pub async fn link_pair(app: AppHandle, addr: String, on_code: Channel<PairCode>)
         let v: Verdict = serde_json::from_str(&h.conn.recv().map_err(|e| format!("no answer from the player: {e}"))?).map_err(|e| e.to_string())?;
         if !v.ok { return Err(match v.reason.as_deref() { Some("refused") => "The player said no (or nobody pressed A in time).".into(), Some("busy") => "The player is busy (another computer is connected or pairing).".into(), r => format!("The player refused: {}", r.unwrap_or("?")) }) }
         if v.paired { ps.add(&h.peer_key, &h.peer)?; }
-        remember_addr(&app, &h.peer.id, a);
+        remember_addr(&app, &h.peer.id, &addr);
         Ok(h.peer.name)
     }).await
 }
@@ -111,14 +128,19 @@ pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>)
     blocking(move || {
         let ps = peers(&app);
         if ps.by_id(&id).is_none() { return Err("not paired with this player".into()) }
-        let mut tries: Vec<SocketAddr> = last_addr(&app, &id).into_iter().collect();
-        let try_all = |tries: &[SocketAddr]| -> Option<bootleg_link::Handshaken> { tries.iter().find_map(|a| connect(*a, &identity().ok()?, &hello(&app)).ok().map(|h| { remember_addr(&app, &id, *a); h })) };
-        let mut h = try_all(&tries);
+        let last = last_addr(&app, &id);
+        let try_all = |tries: &[String]| -> Option<bootleg_link::Handshaken> { tries.iter().find_map(|a| connect_to(a, &identity().ok()?, &hello(&app)).ok().filter(|h| h.peer.id == id).map(|h| { remember_addr(&app, &id, a); h })) };
+        let mut h = try_all(&last.iter().cloned().collect::<Vec<_>>());
         if h.is_none() {
-            tries = discovery::browse(FIND_FOR)?.into_iter().filter(|f| f.id == id).flat_map(|f| f.addrs.into_iter().map(move |ip| SocketAddr::new(ip, f.port))).collect();
+            let tries: Vec<String> = discovery::browse(FIND_FOR)?.into_iter().filter(|f| f.id == id).flat_map(|f| f.addrs.into_iter().map(move |ip| SocketAddr::new(ip, f.port).to_string())).collect();
             h = try_all(&tries);
         }
-        let mut h = h.ok_or("the player isn't on the network (is its Remote on?)")?;
+        // a player last reached by cable: any Android device on USB that is in accessory mode already may be it
+        if h.is_none() && last.as_deref().is_some_and(|a| a.starts_with(link_usb::PREFIX)) {
+            let tries: Vec<String> = link_usb::find().into_iter().filter(|u| u.accessory).map(|u| format!("{}{}", link_usb::PREFIX, u.serial)).collect();
+            h = try_all(&tries);
+        }
+        let mut h = h.ok_or("the player isn't on the network or a USB cable (is its Remote on?)")?;
         // a player id we paired must show the key we stored; anything else is refused (SAFE-POD-011)
         if !check_player(&ps, &h)? { return Err("this player isn't paired with this computer any more; pair it again".into()) }
         h.conn.set_read_timeout(Some(Duration::from_secs(10)));

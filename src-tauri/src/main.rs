@@ -18,6 +18,7 @@ mod tags;
 mod lan;
 mod proxy;
 mod link;
+mod link_usb;
 mod link_sync;
 mod perf;
 
