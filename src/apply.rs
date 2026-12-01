@@ -70,11 +70,40 @@ fn copy_hashing(src: &Path, range: Option<(u64, u64)>, dest: &Path) -> Result<(u
     Ok((n, hex(&h.finalize())))
 }
 
+/// A zeroed heap buffer whose start is aligned to `align` bytes.
+struct AlignedBuf {
+    ptr: std::ptr::NonNull<u8>,
+    layout: std::alloc::Layout,
+}
+
+impl AlignedBuf {
+    fn new(len: usize, align: usize) -> Self {
+        let layout = std::alloc::Layout::from_size_align(len, align).expect("buffer size and alignment");
+        // SAFETY: the layout has a non-zero size
+        let ptr = std::ptr::NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) }).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
+        AlignedBuf { ptr, layout }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        // SAFETY: `ptr` points to `layout.size()` initialized (zeroed) bytes owned by self
+        unsafe { std::slice::from_raw_parts_mut(self.ptr.as_ptr(), self.layout.size()) }
+    }
+}
+
+impl Drop for AlignedBuf {
+    fn drop(&mut self) {
+        // SAFETY: allocated in `new` with this same layout
+        unsafe { std::alloc::dealloc(self.ptr.as_ptr(), self.layout) }
+    }
+}
+
 /// Hash a file as the medium has it now: past this computer's cache (macOS F_NOCACHE; Linux drops the file's clean
-/// cached pages first), so a write the card got wrong is seen, not the copy still in memory.
+/// cached pages first; Windows reads unbuffered, which first flushes anything still cached for the file), so a write
+/// the card got wrong is seen, not the copy still in memory.
 pub fn read_back_hash(p: &Path) -> Result<(u64, String)> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     use std::os::unix::io::AsRawFd;
+    #[cfg(not(windows))]
     let mut f = std::fs::File::open(p).map_err(|e| io_err(p, e))?;
     #[cfg(target_os = "macos")]
     unsafe {
@@ -84,11 +113,20 @@ pub fn read_back_hash(p: &Path) -> Result<(u64, String)> {
     unsafe {
         libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
     }
+    #[cfg(windows)]
+    let mut f = {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+        std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_NO_BUFFERING).open(p).map_err(|e| io_err(p, e))?
+    };
     let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1024 * 1024];
+    // unbuffered reads on Windows need a sector-aligned buffer and lengths in whole sectors: 4 KiB covers both
+    // 512-byte and 4K-native media, and 1 MiB is a whole number of either (the last read may come back short)
+    let mut buf = AlignedBuf::new(1024 * 1024, 4096);
+    let buf = buf.as_mut_slice();
     let mut n = 0u64;
     loop {
-        let k = f.read(&mut buf).map_err(|e| io_err(p, e))?;
+        let k = f.read(buf).map_err(|e| io_err(p, e))?;
         if k == 0 {
             break;
         }
