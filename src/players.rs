@@ -4,7 +4,7 @@ use crate::{io_err, now, write_atomic, Device, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRecord {
     pub id: String,
     #[serde(default)]
@@ -15,6 +15,15 @@ pub struct PlayerRecord {
     pub app: String,
     #[serde(default)]
     pub last_seen: u64,
+    /// the player can reach a network (Wi-Fi, Ethernet): server connections are worth sending it (§5a)
+    #[serde(default)]
+    pub network: bool,
+    /// its X25519 public key (base64), for secrets sealed to it (§5b)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
+    /// the source plugins it can play from now (`subsonic`, …); empty: it keeps what is sent but can't play it yet
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plays: Vec<String>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -27,6 +36,9 @@ fn file_name(id: &str) -> String {
     let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     format!("{safe}.toml")
 }
+
+/// Where a player's record is on a medium
+pub fn file_of(volume: &Path, id: &str) -> PathBuf { dir(volume).join(file_name(id)) }
 
 /// Record (or refresh) this player on the medium. Keeps keys written by newer versions.
 pub fn touch(volume: &Path, rec: &PlayerRecord) -> Result<()> {

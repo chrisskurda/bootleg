@@ -139,6 +139,23 @@ pub struct DeviceConfig {
     pub fill: Fill,
     #[serde(default)]
     pub profile: Profile,
+    /// what the medium belongs to (revision 1.1, §5c); None on a 1.0 medium
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<Owner>,
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+/// `[owner]` (device format revision 1.1, §2 and §5c)
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Owner {
+    /// a bootleg-pod player's id; None when the owner doesn't run bootleg (a hifi, a car stereo)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -148,7 +165,7 @@ impl DeviceConfig {
         DeviceConfig {
             format: FORMAT, id, name, kind, mode, root: clean_root(&root), created,
             last_sync: None, playlists: vec![], stems: false,
-            fill: Fill::default(), profile: Profile::default(), extra: toml::Table::new(),
+            fill: Fill::default(), profile: Profile::default(), owner: None, extra: toml::Table::new(),
         }
     }
     pub fn parse(text: &str) -> Result<Self, String> {

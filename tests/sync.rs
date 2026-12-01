@@ -276,7 +276,36 @@ fn outbox_and_players_round_trip() {
     outbox::ack(&files[0]).unwrap();
     assert!(outbox::read_all(&f.vol).unwrap().is_empty());
 
-    let rec = players::PlayerRecord { id: "pod-123".into(), name: "R36S".into(), model: "Anbernic R36S".into(), app: "bootleg-pod 0.0.1".into(), last_seen: 0, extra: Default::default() };
+    // the files a reader was handed are acked by what it read: a play written after the read is kept
+    ob.append(&outbox::Event::for_file(&dev, "A/x.flac", "play", serde_json::json!({"seconds": 1}))).unwrap();
+    let read = outbox::read_all(&f.vol).unwrap();
+    ob.append(&outbox::Event::for_file(&dev, "A/x.flac", "skip", serde_json::json!({"seconds": 2}))).unwrap();
+    outbox::ack(&read[0]).unwrap();
+    let left = outbox::read_all(&f.vol).unwrap();
+    assert_eq!(left.len(), 1, "the newer event stays");
+    assert_eq!(left[0].events.len(), 1);
+    assert_eq!(left[0].events[0].kind, "skip");
+    // and the writer keeps writing to the same file after its acked part was cut away
+    ob.append(&outbox::Event::for_file(&dev, "A/x.flac", "play", serde_json::json!({"seconds": 3}))).unwrap();
+    let left = outbox::read_all(&f.vol).unwrap();
+    assert_eq!(left.iter().map(|f| f.events.len()).sum::<usize>(), 2);
+    for f in &left { outbox::ack(f).unwrap(); }
+    assert!(outbox::read_all(&f.vol).unwrap().is_empty());
+
+    // a sealing read: the next event goes to a new file, so the file handed out never changes
+    ob.append(&outbox::Event::for_file(&dev, "A/x.flac", "play", serde_json::json!({"seconds": 4}))).unwrap();
+    let sealed = outbox::read_all_sealing(&f.vol).unwrap();
+    assert_eq!(sealed.len(), 1);
+    ob.append(&outbox::Event::for_file(&dev, "A/x.flac", "play", serde_json::json!({"seconds": 5}))).unwrap();
+    assert_ne!(ob.path(), sealed[0].path.as_path(), "a new file after the seal");
+    assert_eq!(std::fs::metadata(&sealed[0].path).unwrap().len(), sealed[0].size, "the sealed file did not grow");
+    outbox::ack(&sealed[0]).unwrap();
+    let left = outbox::read_all(&f.vol).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].events[0].data["seconds"], 5);
+    outbox::ack(&left[0]).unwrap();
+
+    let rec = players::PlayerRecord { id: "pod-123".into(), name: "R36S".into(), model: "Anbernic R36S".into(), app: "bootleg-pod 0.0.1".into(), last_seen: 0, network: false, public_key: None, plays: vec![], extra: Default::default() };
     players::touch(&f.vol, &rec).unwrap();
     let list = players::list(&f.vol);
     assert_eq!(list.len(), 1);

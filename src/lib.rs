@@ -18,8 +18,11 @@ pub mod journal;
 pub mod manifest;
 pub mod names;
 pub mod outbox;
+pub mod owner;
 pub mod plan;
 pub mod players;
+pub mod sealed;
+pub mod sources;
 
 use config::{DeviceConfig, Mode, FORMAT};
 use manifest::Manifest;
