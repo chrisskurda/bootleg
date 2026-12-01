@@ -102,10 +102,35 @@ pub fn pairing_code(hash: &[u8]) -> String {
     format!("{:03} {:03}", n / 1000, n % 1000)
 }
 
+// ------------------------------------------------------------------ what the link runs over
+/// A byte stream the link runs over: a TCP connection on the network, or a USB cable (Android Open Accessory: the
+/// player's accessory file, the computer's bulk endpoints). Spec §3a.
+pub trait Stream: Read + Write + Send {
+    /// A second handle on the same stream (the reader and the writer run on different threads)
+    fn try_clone(&self) -> io::Result<Box<dyn Stream>>;
+    /// None: block until data comes
+    fn set_read_timeout(&self, t: Option<Duration>) -> io::Result<()>;
+    /// Close both directions, so a blocked read returns (where the stream can)
+    fn shutdown(&self);
+}
+impl Stream for TcpStream {
+    fn try_clone(&self) -> io::Result<Box<dyn Stream>> { Ok(Box::new(TcpStream::try_clone(self)?)) }
+    fn set_read_timeout(&self, t: Option<Duration>) -> io::Result<()> { TcpStream::set_read_timeout(self, t) }
+    fn shutdown(&self) { let _ = TcpStream::shutdown(self, std::net::Shutdown::Both); }
+}
+
 // ------------------------------------------------------------------ frames and the encrypted connection
-fn write_frame(s: &mut TcpStream, b: &[u8]) -> io::Result<()> { s.write_all(&(b.len() as u16).to_be_bytes())?; s.write_all(b) }
-fn read_frame(s: &mut TcpStream) -> io::Result<Vec<u8>> {
+fn write_frame(s: &mut dyn Stream, b: &[u8]) -> io::Result<()> {
+    // one write per frame: a USB transfer per frame, not one for the length and one for the rest
+    let mut v = Vec::with_capacity(b.len() + 2); v.extend_from_slice(&(b.len() as u16).to_be_bytes()); v.extend_from_slice(b);
+    s.write_all(&v)?; s.flush()
+}
+/// A zero-length frame: the sender ends this session; the stream stays open for the next one (a USB cable, §3a). A
+/// Noise frame is never empty, so it can't be mistaken for one.
+pub const END_OF_SESSION: [u8; 2] = [0, 0];
+fn read_frame(s: &mut dyn Stream) -> io::Result<Vec<u8>> {
     let mut n = [0u8; 2]; s.read_exact(&mut n)?;
+    if n == END_OF_SESSION { return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the other side ended the session")) }
     let mut b = vec![0u8; u16::from_be_bytes(n) as usize]; s.read_exact(&mut b)?; Ok(b)
 }
 
@@ -113,8 +138,8 @@ fn read_frame(s: &mut TcpStream) -> io::Result<Vec<u8>> {
 /// Each direction counts its own nonces, so `split` gives a reader and a writer for two threads (a blocking reader never
 /// holds up sending, and never loses half a frame to a read timeout). A replayed or reordered frame fails to decrypt.
 pub struct Conn { reader: Reader, writer: Writer }
-pub struct Reader { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64, partial: Vec<u8>, binary: bool }
-pub struct Writer { stream: TcpStream, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64 }
+pub struct Reader { stream: Box<dyn Stream>, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64, partial: Vec<u8>, binary: bool }
+pub struct Writer { stream: Box<dyn Stream>, state: std::sync::Arc<snow::StatelessTransportState>, nonce: u64 }
 impl Writer {
     pub fn send(&mut self, msg: &str) -> io::Result<()> { self.send_flagged(msg.as_bytes(), 0) }
     /// A binary message (file data); at most MAX_BINARY bytes each
@@ -135,10 +160,10 @@ impl Writer {
     fn chunk(&mut self, plain: &[u8], buf: &mut [u8]) -> io::Result<()> {
         let n = self.state.write_message(self.nonce, plain, buf).map_err(|e| io::Error::other(noise_err(e)))?;
         self.nonce += 1;
-        write_frame(&mut self.stream, &buf[..n])
+        write_frame(&mut *self.stream, &buf[..n])
     }
     /// Close both directions (the reader's blocking read returns).
-    pub fn shutdown(&self) { let _ = self.stream.shutdown(std::net::Shutdown::Both); }
+    pub fn shutdown(&self) { self.stream.shutdown() }
 }
 impl Reader {
     /// The next whole JSON message (blocks); a binary message here is an error
@@ -148,7 +173,7 @@ impl Reader {
     /// The next whole message, JSON or binary (blocks).
     pub fn recv_msg(&mut self) -> io::Result<Msg> {
         loop {
-            let frame = read_frame(&mut self.stream)?;
+            let frame = read_frame(&mut *self.stream)?;
             let mut plain = vec![0u8; frame.len()];
             let n = self.state.read_message(self.nonce, &frame, &mut plain).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, noise_err(e)))?;
             self.nonce += 1;
@@ -170,9 +195,8 @@ impl Conn {
     pub fn recv_msg(&mut self) -> io::Result<Msg> { self.reader.recv_msg() }
     pub fn send_bytes(&mut self, data: &[u8]) -> io::Result<()> { self.writer.send_bytes(data) }
     pub fn split(self) -> (Reader, Writer) { (self.reader, self.writer) }
-    pub fn peer_addr(&self) -> io::Result<SocketAddr> { self.writer.stream.peer_addr() }
     pub fn set_read_timeout(&self, t: Option<Duration>) { let _ = self.reader.stream.set_read_timeout(t); }
-    pub fn try_clone_stream(&self) -> io::Result<TcpStream> { self.writer.stream.try_clone() }
+    pub fn try_clone_stream(&self) -> io::Result<Box<dyn Stream>> { self.writer.stream.try_clone() }
 }
 
 /// A finished handshake: the connection, who is on the other end (key and hello), and the pairing code.
@@ -181,7 +205,7 @@ pub struct Handshaken { pub conn: Conn, pub peer_key: Vec<u8>, pub peer: Hello, 
 fn builder() -> Result<snow::Builder<'static>, String> {
     snow::Builder::new(NOISE.parse().map_err(noise_err)?).prologue(PROLOGUE).map_err(noise_err)
 }
-fn finish(hs: snow::HandshakeState, stream: TcpStream, peer: Hello) -> Result<Handshaken, String> {
+fn finish(hs: snow::HandshakeState, stream: Box<dyn Stream>, peer: Hello) -> Result<Handshaken, String> {
     let code = pairing_code(hs.get_handshake_hash());
     let peer_key = hs.get_remote_static().ok_or("no remote key")?.to_vec();
     let state = std::sync::Arc::new(hs.into_stateless_transport_mode().map_err(noise_err)?);
@@ -192,26 +216,36 @@ fn finish(hs: snow::HandshakeState, stream: TcpStream, peer: Hello) -> Result<Ha
 fn hello_of(b: &[u8]) -> Result<Hello, String> { serde_json::from_slice(b).map_err(|e| format!("bad hello: {e}")) }
 
 /// Player side: run the Noise XX handshake as responder (after `local_peer` said yes). Pairing is decided by the caller.
-pub fn accept(mut stream: TcpStream, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok(); stream.set_nodelay(true).ok();
+pub fn accept(stream: TcpStream, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
+    stream.set_nodelay(true).ok();
+    accept_stream(Box::new(stream), me, hello)
+}
+/// `accept` over any stream (a USB cable: spec §3a)
+pub fn accept_stream(mut stream: Box<dyn Stream>, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
     let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_responder().map_err(noise_err)?;
     let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
-    let m1 = read_frame(&mut stream).map_err(|e| e.to_string())?; hs.read_message(&m1, &mut payload).map_err(noise_err)?;
-    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut stream, &buf[..n]).map_err(|e| e.to_string())?;
-    let m3 = read_frame(&mut stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m3, &mut payload).map_err(noise_err)?;
+    let m1 = read_frame(&mut *stream).map_err(|e| e.to_string())?; hs.read_message(&m1, &mut payload).map_err(noise_err)?;
+    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    let m3 = read_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m3, &mut payload).map_err(noise_err)?;
     let peer = hello_of(&payload[..p])?;
     finish(hs, stream, peer)
 }
 /// Computer side: connect and run the handshake as initiator. Then read the player's `{"ok":…}` (it may wait for a pairing press).
 pub fn connect(addr: SocketAddr, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
-    let mut stream = TcpStream::connect_timeout(&addr, HANDSHAKE_TIMEOUT).map_err(|e| format!("{addr}: {e}"))?;
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok(); stream.set_nodelay(true).ok();
+    let stream = TcpStream::connect_timeout(&addr, HANDSHAKE_TIMEOUT).map_err(|e| format!("{addr}: {e}"))?;
+    stream.set_nodelay(true).ok();
+    connect_stream(Box::new(stream), me, hello)
+}
+/// `connect` over any stream (a USB cable: spec §3a)
+pub fn connect_stream(mut stream: Box<dyn Stream>, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
     let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_initiator().map_err(noise_err)?;
     let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
-    let n = hs.write_message(&[], &mut buf).map_err(noise_err)?; write_frame(&mut stream, &buf[..n]).map_err(|e| e.to_string())?;
-    let m2 = read_frame(&mut stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
+    let n = hs.write_message(&[], &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    let m2 = read_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
     let peer = hello_of(&payload[..p])?;
-    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut stream, &buf[..n]).map_err(|e| e.to_string())?;
+    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
     finish(hs, stream, peer)
 }
 /// Computer side, before trusting a player: a player id paired before must show the same key (spec §5). Never replaced silently.
@@ -256,6 +290,37 @@ pub fn local_peer(ip: IpAddr) -> bool {
     in_subnets(ip, &nets)
 }
 
+/// A private address (10/8, 172.16/12, 192.168/16, IPv6 unique-local fc00::/7) or loopback: never one on the
+/// public internet.
+pub fn private_peer(ip: IpAddr) -> bool {
+    let ip = match ip { IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)), v => v };
+    match ip {
+        IpAddr::V4(a) => a.is_private() || a.is_loopback(),
+        IpAddr::V6(a) => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
+/// A network the person allowed beyond the device's own (SAFE-POD-012, amended 2026-12-01), written `address/prefix`:
+/// an IPv4 /16 to /32 or an IPv6 /48 to /128, inside the private ranges (`private_peer`). Returns (network, netmask)
+/// for `in_subnets`; None for anything wider, malformed or public.
+pub fn private_net(s: &str) -> Option<(IpAddr, IpAddr)> {
+    let (a, p) = s.trim().split_once('/')?;
+    let (ip, p): (IpAddr, u32) = (a.parse().ok()?, p.parse().ok()?);
+    let net = match ip {
+        IpAddr::V4(v) if (16..=32).contains(&p) => { let m = u32::MAX.checked_shl(32 - p).unwrap_or(0); (IpAddr::V4((u32::from(v) & m).into()), IpAddr::V4(m.into())) }
+        IpAddr::V6(v) if (48..=128).contains(&p) => { let m = u128::MAX.checked_shl(128 - p).unwrap_or(0); (IpAddr::V6((u128::from(v) & m).into()), IpAddr::V6(m.into())) }
+        _ => return None,
+    };
+    private_peer(net.0).then_some(net)
+}
+/// `ip`'s network at this prefix length, written as `private_net` reads it (e.g. 10.32.82.54, 24 → "10.32.82.0/24")
+pub fn net_of(ip: IpAddr, prefix: u32) -> String {
+    match ip {
+        IpAddr::V4(v) => { let m = u32::MAX.checked_shl(32 - prefix.min(32)).unwrap_or(0); format!("{}/{}", std::net::Ipv4Addr::from(u32::from(v) & m), prefix.min(32)) }
+        IpAddr::V6(v) => { let m = u128::MAX.checked_shl(128 - prefix.min(128)).unwrap_or(0); format!("{}/{}", std::net::Ipv6Addr::from(u128::from(v) & m), prefix.min(128)) }
+    }
+}
+
 /// Pairing prompts: one at a time, and an address refused three times in a minute is ignored for five (spec §5).
 const REFUSALS: usize = 3;
 const REFUSALS_WINDOW: Duration = Duration::from_secs(60);
@@ -271,6 +336,8 @@ impl Gate {
     }
     pub fn refused(&mut self, ip: IpAddr) { self.refused.entry(ip).or_default().push(Instant::now()) }
 }
+
+pub mod usb;
 
 #[cfg(test)]
 mod tests;
