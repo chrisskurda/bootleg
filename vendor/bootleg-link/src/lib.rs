@@ -128,6 +128,10 @@ fn write_frame(s: &mut dyn Stream, b: &[u8]) -> io::Result<()> {
 /// A zero-length frame: the sender ends this session; the stream stays open for the next one (a USB cable, §3a). A
 /// Noise frame is never empty, so it can't be mistaken for one.
 pub const END_OF_SESSION: [u8; 2] = [0, 0];
+/// A handshake message: an end of session left over from the previous session on a cable is skipped
+fn read_hs_frame(s: &mut dyn Stream) -> io::Result<Vec<u8>> {
+    loop { match read_frame(s) { Err(e) if e.kind() == io::ErrorKind::UnexpectedEof && e.to_string().contains("ended the session") => continue, r => return r } }
+}
 fn read_frame(s: &mut dyn Stream) -> io::Result<Vec<u8>> {
     let mut n = [0u8; 2]; s.read_exact(&mut n)?;
     if n == END_OF_SESSION { return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the other side ended the session")) }
@@ -225,9 +229,9 @@ pub fn accept_stream(mut stream: Box<dyn Stream>, me: &Identity, hello: &Hello) 
     stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
     let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_responder().map_err(noise_err)?;
     let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
-    let m1 = read_frame(&mut *stream).map_err(|e| e.to_string())?; hs.read_message(&m1, &mut payload).map_err(noise_err)?;
+    let m1 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; hs.read_message(&m1, &mut payload).map_err(noise_err)?;
     let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
-    let m3 = read_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m3, &mut payload).map_err(noise_err)?;
+    let m3 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m3, &mut payload).map_err(noise_err)?;
     let peer = hello_of(&payload[..p])?;
     finish(hs, stream, peer)
 }
@@ -243,7 +247,7 @@ pub fn connect_stream(mut stream: Box<dyn Stream>, me: &Identity, hello: &Hello)
     let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_initiator().map_err(noise_err)?;
     let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
     let n = hs.write_message(&[], &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
-    let m2 = read_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
+    let m2 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
     let peer = hello_of(&payload[..p])?;
     let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
     finish(hs, stream, peer)

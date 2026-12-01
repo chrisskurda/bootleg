@@ -170,6 +170,7 @@ fn sessions_follow_each_other_on_one_cable() {
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
     let file = |s: std::os::unix::net::UnixStream| unsafe { std::fs::File::from_raw_fd(s.into_raw_fd()) };
     let (player_end, computer_end) = (Accessory::from_file(file(a)), Accessory::from_file(file(b)));
+    let mut stale: Box<dyn Stream> = Stream::try_clone(&player_end).unwrap();
     let (pk, ck) = (Identity::generate().unwrap(), Identity::generate().unwrap());
     let player = std::thread::spawn(move || {
         let mut got = vec![];
@@ -191,6 +192,8 @@ fn sessions_follow_each_other_on_one_cable() {
         h.conn.send(&format!("session {i}: {}", "x".repeat(70_000))).unwrap();
         let (_r, w) = h.conn.split();
         w.shutdown();
+        // the player answers an ended session with its own end, left on the cable for the next handshake to skip
+        stale.write_all(&END_OF_SESSION).unwrap();
     }
     let got = player.join().unwrap();
     assert_eq!(got.len(), 2);
