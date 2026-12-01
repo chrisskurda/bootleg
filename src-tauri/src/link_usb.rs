@@ -124,7 +124,7 @@ pub fn session(serial: &str) -> Result<Box<dyn bootleg_link::Stream>, String> {
     let drain = |for_: Duration| { let t = Instant::now(); let mut b = vec![0u8; TRANSFER]; while t.elapsed() < for_ { if !matches!(dev.h.read_bulk(dev.ep_in, &mut b, Duration::from_millis(50)), Ok(_)) { break } } };
     drain(Duration::from_millis(500));
     let cable = Cable { dev: dev.clone(), closed, timeout: Arc::new(Mutex::new(None)), serial: serial.into() };
-    if let Err(e) = Cable { closed: Arc::new(AtomicBool::new(false)), ..cable.share() }.write_all(&bootleg_link::END_OF_SESSION) { gone(serial); return Err(format!("USB: {e}")) }
+    if let Err(e) = (Cable { closed: Arc::new(AtomicBool::new(false)), ..cable.share() }).write_all(&bootleg_link::END_OF_SESSION) { gone(serial); return Err(format!("USB: {e}")) }
     drain(Duration::from_millis(300));
     Ok(Box::new(cable))
 }
