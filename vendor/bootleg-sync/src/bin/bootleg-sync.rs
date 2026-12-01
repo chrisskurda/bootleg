@@ -21,6 +21,9 @@ const HELP: &str = "bootleg-sync — bootleg device format 1
   bootleg-sync verify <volume>
   bootleg-sync outbox <volume> [--ack]
   bootleg-sync player <volume> --id ID [--name N] [--model M]
+  bootleg-sync sources <volume> [<sources.json>]      with a file: send those server connections (§5a), each one's
+                                                      `secret` object sealed to every player that reported a network
+                                                      and a key (§5b); an empty list [] takes them off. Without: list.
 
 Only files bootleg wrote (listed in <volume>/.bootleg/manifest.jsonl) are ever replaced or deleted.
 This CLI does not transcode: tracks the player can't play are reported and skipped.";
@@ -287,9 +290,31 @@ fn main() {
         "player" => {
             let v = vol();
             let id = flag(&args, "--id").unwrap_or_else(|| die("--id"));
-            let rec = players::PlayerRecord { id, name: flag(&args, "--name").unwrap_or_default(), model: flag(&args, "--model").unwrap_or_default(), app: format!("bootleg-sync {}", env!("CARGO_PKG_VERSION")), last_seen: 0, extra: Default::default() };
+            let rec = players::PlayerRecord { id, name: flag(&args, "--name").unwrap_or_default(), model: flag(&args, "--model").unwrap_or_default(), app: format!("bootleg-sync {}", env!("CARGO_PKG_VERSION")), last_seen: 0, network: false, public_key: None, plays: vec![], extra: Default::default() };
             players::touch(Path::new(&v), &rec).unwrap_or_else(|e| die(e));
             println!("recorded");
+        }
+        "sources" => {
+            let v = vol();
+            let Some(file) = args.get(2) else {
+                for s in bootleg_sync::sources::list(Path::new(&v)) { println!("{}  {}  {}  secrets: {:?}", s.id, s.plugin, s.title, s.secrets) }
+                for p in players::list(Path::new(&v)) { println!("player {}: network {}, key {}", p.id, p.network, if bootleg_sync::sources::can_receive(&p) { "yes" } else { "no" }) }
+                return;
+            };
+            // [{"id", "plugin", "title", "config": {...}, "secret": {"token": "..."}}]: the fields of `secret` travel sealed
+            let text = std::fs::read_to_string(file).unwrap_or_else(|e| die(format!("{file}: {e}")));
+            let items: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_else(|e| die(format!("{file}: {e}")));
+            let mut secret_of = std::collections::HashMap::new();
+            let list: Vec<bootleg_sync::sources::Source> = items.iter().map(|it| {
+                let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                let secret = it.get("secret").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+                let config: toml::Table = it.get("config").and_then(|c| toml::Table::try_from(c).ok()).unwrap_or_default();
+                secret_of.insert(s("id"), secret.clone());
+                bootleg_sync::sources::Source { id: s("id"), plugin: s("plugin"), title: s("title"), secrets: secret.keys().cloned().collect(), config, extra: Default::default() }
+            }).collect();
+            let d = Device::open(Path::new(&v)).unwrap_or_else(|e| die(e));
+            let w = bootleg_sync::sources::write(&d, &list, &|s| secret_of.get(&s.id).cloned()).unwrap_or_else(|e| die(e));
+            println!("{} source(s); sealed {} for {:?}; removed {}", w.sources, w.sealed, w.players, w.removed);
         }
         _ => println!("{HELP}"),
     }
