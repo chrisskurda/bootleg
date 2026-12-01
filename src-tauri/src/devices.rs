@@ -15,6 +15,10 @@ use std::sync::{Mutex, OnceLock};
 #[derive(Serialize, Default)]
 pub struct Medium {
     pub volume: String,
+    /// what the volume is: "" a drive or card; "image" a mounted disk image (shown only when asked: Devices → Advanced)
+    pub volume_kind: String,
+    /// the volume's own id where the system has one (macOS VolumeUUID), so the page can hide it by more than its name
+    pub uuid: String,
     pub label: String,
     pub paired: bool,
     pub error: Option<String>,
@@ -81,6 +85,41 @@ pub(crate) fn fill_config(m: &mut Medium, c: &bootleg_sync::config::DeviceConfig
     m.owner = c.owner.as_ref().map(|o| serde_json::json!({ "player": o.player, "name": o.name }));
 }
 
+/// What a mounted volume is: "image" (a disk image), "system" (this computer's own volumes: Recovery, Preboot and the
+/// like, or a partition labeled recovery) or "" (a drive or card), and its id where the system has one.
+fn volume_kind(v: &Path) -> (&'static str, String) {
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(o) = std::process::Command::new("diskutil").args(["info", "-plist"]).arg(v).output() else { return ("", String::new()) };
+        let x = String::from_utf8_lossy(&o.stdout);
+        // a plist value: the element after <key>k</key> (<string>…</string>, <true/> or <false/>)
+        let val = |k: &str| -> Option<String> {
+            let rest = x.split(&format!("<key>{k}</key>")).nth(1)?.trim_start();
+            if rest.starts_with("<true/>") { return Some("true".into()) }
+            if rest.starts_with("<false/>") { return Some("false".into()) }
+            rest.strip_prefix("<string>")?.split("</string>").next().map(String::from)
+        };
+        let uuid = val("VolumeUUID").unwrap_or_default();
+        if val("BusProtocol").as_deref() == Some("Disk Image") { return ("image", uuid) }
+        let name = val("VolumeName").unwrap_or_default().to_lowercase();
+        if val("Internal").as_deref() == Some("true") && val("Removable").as_deref() != Some("true") || matches!(name.as_str(), "recovery" | "preboot" | "vm" | "update" | "efi") { return ("system", uuid) }
+        ("", uuid)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // the device behind the mount: a loop device is a disk image
+        let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+        let dev = mounts.lines().filter_map(|l| { let mut f = l.split_whitespace(); Some((f.next()?, f.next()?.replace("\\040", " "))) }).find(|(_, m)| Path::new(m) == v).map(|(d, _)| d.to_string()).unwrap_or_default();
+        if dev.starts_with("/dev/loop") { return ("image", String::new()) }
+        let label = std::fs::read_dir("/dev/disk/by-label").ok().and_then(|r| r.flatten().find(|e| std::fs::canonicalize(e.path()).ok().is_some_and(|t| t == Path::new(&dev))).map(|e| e.file_name().to_string_lossy().to_lowercase())).unwrap_or_default();
+        let name = v.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if label.contains("recovery") || name.contains("recovery") { return ("system", String::new()) }
+        ("", String::new())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    { let _ = v; ("", String::new()) }
+}
+
 fn describe(volume: &Path) -> Medium {
     let d = disk::info(volume).ok();
     let mut m = Medium { volume: volume.display().to_string(), label: label_of(volume), free: d.map(|d| d.free), total: d.map(|d| d.total), fat32: d.map(|d| d.fat32).unwrap_or(false), ..Default::default() };
@@ -107,7 +146,14 @@ fn describe(volume: &Path) -> Medium {
 pub async fn devices_list(known: Vec<String>) -> Vec<Medium> {
     tauri::async_runtime::spawn_blocking(move || {
         let extra: Vec<PathBuf> = known.into_iter().map(PathBuf::from).filter(|p| p.is_dir()).collect();
-        find_media(&extra).into_iter().map(|(p, _)| describe(&p)).collect()
+        find_media(&extra).into_iter().filter_map(|(p, _)| {
+            let (kind, uuid) = volume_kind(&p);
+            let mut m = describe(&p);
+            // the computer's own system and recovery volumes are never offered (paired storage always shows)
+            if kind == "system" && !m.paired { return None }
+            m.volume_kind = if kind == "system" { String::new() } else { kind.into() }; m.uuid = uuid;
+            Some(m)
+        }).collect()
     })
     .await
     .unwrap_or_default()
