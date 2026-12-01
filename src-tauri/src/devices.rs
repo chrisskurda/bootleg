@@ -43,6 +43,15 @@ pub struct Medium {
     pub players: Vec<players::PlayerRecord>,
     pub outbox: usize,
     pub recovered: Option<String>,
+    /// who it belongs to (device format §5c, `[owner]`: `{player, name}`); None when not recorded
+    pub owner: Option<Value>,
+    /// over Wi-Fi: the role on it of the device carrying it (`owner`, `guest`, `unowned`); None for storage in this
+    /// computer or a device older than link protocol revision 1.1
+    pub role: Option<String>,
+    /// over Wi-Fi: the device carrying it speaks revision 1.1 (owners, conversion, its own outbox)
+    pub rev11: bool,
+    /// over Wi-Fi: the device carrying it (`{id, name}`)
+    pub carrier: Option<Value>,
 }
 
 fn label_of(p: &Path) -> String {
@@ -69,6 +78,7 @@ pub(crate) fn fill_config(m: &mut Medium, c: &bootleg_sync::config::DeviceConfig
     m.ascii = c.profile.ascii;
     m.transcode_to = c.profile.transcode_to.clone();
     m.last_sync = c.last_sync;
+    m.owner = c.owner.as_ref().map(|o| serde_json::json!({ "player": o.player, "name": o.name }));
 }
 
 fn describe(volume: &Path) -> Medium {
@@ -115,6 +125,28 @@ pub(crate) fn pair_local(volume: String, name: String, mode: String, root: Strin
     Device::init(&v, &name, kind.as_deref().unwrap_or("generic"), mode, &root).map_err(|e| e.to_string())?;
     Ok(describe(&v))
 }
+
+/// Change who storage belongs to (device format §5c), after the person said yes: over Wi-Fi the device carrying it
+/// asks too (`sync.owner`); storage in this computer is changed here, the page's own question being the yes. `player`:
+/// the bootleg-pod that owns it from now on (over Wi-Fi only the carrier itself), or None for a player that doesn't run
+/// bootleg; `drop`: player records that come off it, with what was sealed to them.
+#[tauri::command]
+pub async fn device_owner(app: tauri::AppHandle, volume: String, player: Option<String>, name: String, drop: Vec<String>) -> Result<Medium, String> {
+    if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::owner(app, id, path, player, name, drop).await }
+    tauri::async_runtime::spawn_blocking(move || {
+        let v = PathBuf::from(&volume);
+        let mut dev = Device::open(&v).map_err(|e| e.to_string())?;
+        bootleg_sync::owner::set_owner(&mut dev, bootleg_sync::config::Owner { player, name, ..Default::default() }, &drop, None).map_err(|e| e.to_string())?;
+        Ok(describe(&v))
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// A paired device's own outbox (plays and ratings it made as a guest, or on plain folders: device format §6, link
+/// protocol revision 1.1), and removing what was merged
+#[tauri::command]
+pub fn device_player_outbox(app: tauri::AppHandle, id: String) -> Result<Vec<OutboxOut>, String> { crate::link_sync::player_outbox(&app, &id) }
+#[tauri::command]
+pub fn device_player_outbox_ack(app: tauri::AppHandle, id: String, files: Vec<String>) -> Result<(), String> { crate::link_sync::player_outbox_ack(&app, &id, files) }
 
 /// Remove the pairing (`.bootleg/`). The music bootleg put there stays, as ordinary files.
 #[tauri::command]

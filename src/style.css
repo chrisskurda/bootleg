@@ -276,6 +276,7 @@ textarea { width: 100%; box-sizing: border-box; background: var(--well); color: 
 .dv-pls { display: flex; flex-wrap: wrap; gap: 4px 14px; max-width: 420px; justify-content: flex-end; }
 .dv-plan { display: flex; flex-direction: column; gap: 6px; } .dv-plan ul { margin: 6px 0; padding-left: 18px; max-height: 240px; overflow: auto; }
 .dv-preview { max-height: 240px; overflow: auto; background: var(--well); border: 1px solid var(--line); border-radius: calc(7px * var(--r, 1)); padding: 8px; font-family: var(--mono); font-size: 11px; }
+.dv-place { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: calc(8px * var(--r, 1)); background: var(--sel); } .dv-place .cbtns { flex-wrap: wrap; }
 .dv-confirm, .dv-out { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; } .dv-prog { display: flex; gap: 10px; align-items: center; }
 
 /* metadata lookups in the album pane (metadata.js) */

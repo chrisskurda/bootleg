@@ -25,7 +25,8 @@ const PLAN_BASE: u64 = 1 << 40;
 pub fn split(volume: &str) -> Option<(String, String)> { volume.strip_prefix(PREFIX)?.split_once('|').map(|(a, b)| (a.to_string(), b.to_string())) }
 fn join(id: &str, path: &str) -> String { format!("{PREFIX}{id}|{path}") }
 
-struct LinkPlan { id: String, path: String, copy: Vec<(String, u64)>, srcs: HashMap<String, PathBuf> }
+/// `copy`: (track, size, conversion target): a track with a target is converted here and sent converted (link 1.1)
+struct LinkPlan { id: String, path: String, copy: Vec<(String, u64, Option<String>)>, srcs: HashMap<String, PathBuf> }
 fn plans() -> &'static Mutex<HashMap<u64, LinkPlan>> { static P: OnceLock<Mutex<HashMap<u64, LinkPlan>>> = OnceLock::new(); P.get_or_init(Default::default) }
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(PLAN_BASE);
 pub fn has_plan(id: u64) -> bool { plans().lock().unwrap().contains_key(&id) }
@@ -53,9 +54,15 @@ impl<'a> Session<'a> {
 }
 impl Drop for Session<'_> { fn drop(&mut self) { self.app.state::<Links>().inbox.lock().unwrap().remove(&self.handle); } }
 
-fn medium_of(id: &str, dev_name: &str, s: &Value) -> Medium {
+/// Whether a connected device speaks link protocol revision 1.1 (its device message says `device_format` 1.1)
+fn rev11(app: &AppHandle, id: &str) -> bool {
+    app.state::<Links>().info.lock().unwrap().get(id).and_then(|i| i["device_format"].as_str()).map(|v| v != "1.0" && v != "1").unwrap_or(false)
+}
+
+fn medium_of(app: &AppHandle, id: &str, dev_name: &str, s: &Value) -> Medium {
     let path = s["volume"].as_str().unwrap_or_default();
-    let mut m = Medium { volume: join(id, path), label: format!("{dev_name} · {}", s["label"].as_str().unwrap_or(path)), free: s["free"].as_u64(), total: s["total"].as_u64(), paired: s["paired"].as_bool().unwrap_or(false), ..Default::default() };
+    let mut m = Medium { volume: join(id, path), label: format!("{dev_name} · {}", s["label"].as_str().unwrap_or(path)), free: s["free"].as_u64(), total: s["total"].as_u64(), paired: s["paired"].as_bool().unwrap_or(false),
+        rev11: rev11(app, id), carrier: Some(json!({ "id": id, "name": dev_name })), role: s["role"].as_str().map(String::from), ..Default::default() };
     if m.paired {
         match bootleg_sync::config::DeviceConfig::parse(s["config"].as_str().unwrap_or_default()) {
             Ok(c) => fill_config(&mut m, &c),
@@ -76,7 +83,7 @@ pub async fn link_media(app: AppHandle) -> Vec<Medium> {
     tauri::async_runtime::spawn_blocking(move || {
         let ids: Vec<String> = app.state::<Links>().ids.lock().unwrap().keys().cloned().collect();
         let names: HashMap<String, String> = crate::link::link_devices(app.clone()).into_iter().map(|d| (d.id().to_string(), d.name().to_string())).collect();
-        ids.iter().filter_map(|id| { let n = names.get(id).cloned().unwrap_or_default(); state(&app, id).ok().map(|v| v.iter().map(|s| medium_of(id, &n, s)).collect::<Vec<_>>()) }).flatten().collect()
+        ids.iter().filter_map(|id| { let n = names.get(id).cloned().unwrap_or_default(); state(&app, id).ok().map(|v| v.iter().map(|s| medium_of(&app, id, &n, s)).collect::<Vec<_>>()) }).flatten().collect()
     }).await.unwrap_or_default()
 }
 
@@ -86,7 +93,7 @@ pub fn settings(app: &AppHandle, id: &str, path: &str, patch: serde_json::Map<St
     patch_config(&mut c, patch)?;
     Session::open(app, id)?.ask(json!({ "type": "sync.config", "volume": path, "text": c.to_toml()? }), "sync.config")?;
     let name = crate::link::link_devices(app.clone()).into_iter().find(|d| d.id() == id).map(|d| d.name().to_string()).unwrap_or_default();
-    state(app, id)?.iter().find(|s| s["volume"] == path).map(|s| medium_of(id, &name, s)).ok_or("that storage is gone from the device".into())
+    state(app, id)?.iter().find(|s| s["volume"] == path).map(|s| medium_of(app, id, &name, s)).ok_or("that storage is gone from the device".into())
 }
 
 /// Set up storage on a paired device for sync (link protocol §6a, 6). The device asks the person holding it first and
@@ -100,7 +107,22 @@ pub async fn pair(app: AppHandle, id: String, path: String, name: String, mode: 
         if r["ok"] != true { return Err(r["error"].as_str().unwrap_or("not set up").to_string()) }
         drop(s);
         let dev_name = crate::link::link_devices(app.clone()).into_iter().find(|d| d.id() == id).map(|d| d.name().to_string()).unwrap_or_default();
-        state(&app, &id)?.iter().find(|x| x["volume"] == path).map(|x| medium_of(&id, &dev_name, x)).ok_or("that storage is gone from the device".into())
+        state(&app, &id)?.iter().find(|x| x["volume"] == path).map(|x| medium_of(&app, &id, &dev_name, x)).ok_or("that storage is gone from the device".into())
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// Change who storage on a device belongs to (link protocol §6a, 7; device format §5c): the device asks the person
+/// holding it first and changes nothing without a yes. Waits for that answer.
+pub async fn owner(app: AppHandle, id: String, path: String, player: Option<String>, name: String, dropping: Vec<String>) -> Result<Medium, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !rev11(&app, &id) { return Err("this device's bootleg-pod is too old to change who storage belongs to; update it first".into()) }
+        let s = Session::open(&app, &id)?;
+        s.send(&json!({ "type": "sync.owner", "volume": path, "owner": { "player": player, "name": name }, "drop": dropping }))?;
+        let r = s.wait_for("sync.owner", bootleg_link::PAIR_WAIT + Duration::from_secs(20), |_| {})?;
+        if r["ok"] != true { return Err(r["error"].as_str().unwrap_or("not changed").to_string()) }
+        drop(s);
+        let dev_name = crate::link::link_devices(app.clone()).into_iter().find(|d| d.id() == id).map(|d| d.name().to_string()).unwrap_or_default();
+        state(&app, &id)?.iter().find(|x| x["volume"] == path).map(|x| medium_of(&app, &id, &dev_name, x)).ok_or("that storage is gone from the device".into())
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -108,11 +130,13 @@ pub async fn plan(app: AppHandle, id: String, path: String, items: Vec<ItemIn>, 
     tauri::async_runtime::spawn_blocking(move || {
         let (items, mut skipped) = crate::devices::items_from(items);
         let srcs: HashMap<String, PathBuf> = items.iter().map(|i| (i.track.clone(), i.src.clone())).collect();
-        let msg = json!({ "type": "sync.plan", "volume": path,
+        // a 1.1 device plans tracks its storage can't play as converted; this computer converts them when sending
+        let convert = rev11(&app, &id);
+        let msg = json!({ "type": "sync.plan", "volume": path, "convert": convert,
             "items": items.iter().map(|i| json!({ "track": i.track, "rel": i.rel, "size": i.size, "src_fp": i.src_fp, "codec": i.codec })).collect::<Vec<_>>(),
             "playlists": playlists.iter().map(|p| json!({ "name": p.name, "tracks": p.tracks })).collect::<Vec<_>>() });
         let r = Session::open(&app, &id)?.ask(msg, "sync.plan")?;
-        let copy: Vec<(String, u64)> = r["copy"].as_array().cloned().unwrap_or_default().iter().map(|c| (c["track"].as_str().unwrap_or_default().to_string(), c["size"].as_u64().unwrap_or(0))).collect();
+        let copy: Vec<(String, u64, Option<String>)> = r["copy"].as_array().cloned().unwrap_or_default().iter().map(|c| (c["track"].as_str().unwrap_or_default().to_string(), c["size"].as_u64().unwrap_or(0), c["convert"].as_str().map(String::from))).collect();
         skipped.extend(r["skipped"].as_array().cloned().unwrap_or_default().iter().map(|s| Skipped { track: s[0].as_str().unwrap_or_default().into(), why: s[1].as_str().unwrap_or_default().into() }));
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let out = PlanOut { id: n, copy: copy.len(), delete: r["delete"].as_u64().unwrap_or(0) as usize, playlists: r["playlists"].as_u64().unwrap_or(0) as usize, unchanged: r["unchanged"].as_u64().unwrap_or(0) as usize,
@@ -131,14 +155,29 @@ pub async fn apply(app: AppHandle, plan_id: u64, on_progress: tauri::ipc::Channe
         let s = Session::open(&app, &p.id)?;
         let total = p.copy.len() + 1;
         let mut failed: Vec<(String, String)> = vec![];
-        for (i, (track, size)) in p.copy.iter().enumerate() {
+        for (i, (track, size, convert)) in p.copy.iter().enumerate() {
             let src = p.srcs.get(track).ok_or_else(|| format!("{track}: no source file"))?;
-            let _ = on_progress.send(Prog { done: i, total, what: format!("send {}", src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()) });
-            let mut f = std::fs::File::open(src).map_err(|e| format!("{}: {e}", src.display()))?;
+            let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            // a track the storage can't play: converted here first (as for a card in this computer), then sent as it is
+            let converted = match convert {
+                None => None,
+                Some(t) => {
+                    let _ = on_progress.send(Prog { done: i, total, what: format!("convert {name}") });
+                    let tmp = std::env::temp_dir().join(format!("bootleg-link-{}-{i}.part", std::process::id()));
+                    match bootleg_sync::apply::Transcoder::transcode(&crate::transcode::Lame, src, &tmp, t) {
+                        Ok(()) => Some(tmp),
+                        Err(e) => { let _ = std::fs::remove_file(&tmp); failed.push((track.clone(), format!("couldn't convert it: {e}"))); continue }
+                    }
+                }
+            };
+            let (from, size) = match &converted { Some(c) => (c.clone(), std::fs::metadata(c).map(|m| m.len()).unwrap_or(0)), None => (src.clone(), *size) };
+            let _ = on_progress.send(Prog { done: i, total, what: format!("send {name}") });
+            let mut f = std::fs::File::open(&from).map_err(|e| format!("{}: {e}", from.display()))?;
             s.send(&json!({ "type": "sync.file", "track": track, "size": size }))?;
             let (mut h, mut buf, mut sent) = (Sha256::new(), vec![0u8; FILE_PIECE], 0u64);
             loop { let n = f.read(&mut buf).map_err(|e| e.to_string())?; if n == 0 { break } h.update(&buf[..n]); s.send_bin(&buf[..n])?; sent += n as u64; }
-            if sent != *size { failed.push((track.clone(), "the file changed on this computer since the check".into())); }
+            drop(f); if let Some(c) = &converted { let _ = std::fs::remove_file(c); }
+            if sent != size { failed.push((track.clone(), "the file changed on this computer since the check".into())); }
             s.send(&json!({ "type": "sync.file_end", "track": track, "sha256": h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() }))?;
             let r = s.wait("sync.file", |_| {})?;
             if r["ok"] != true { failed.push((track.clone(), r["error"].as_str().unwrap_or("not accepted").into())); }
@@ -158,6 +197,15 @@ pub fn outbox(app: &AppHandle, id: &str, path: &str) -> Result<Vec<OutboxOut>, S
 }
 pub fn outbox_ack(app: &AppHandle, id: &str, path: &str, files: Vec<String>) -> Result<(), String> {
     Session::open(app, id)?.ask(json!({ "type": "sync.outbox_ack", "volume": path, "names": files }), "sync.outbox_ack").map(|_| ())
+}
+/// The device's own outbox (no volume: link protocol revision 1.1), and removing what was merged
+pub fn player_outbox(app: &AppHandle, id: &str) -> Result<Vec<OutboxOut>, String> {
+    if !rev11(app, id) { return Ok(vec![]) }
+    let r = Session::open(app, id)?.ask(json!({ "type": "sync.outbox" }), "sync.outbox")?;
+    Ok(r["files"].as_array().cloned().unwrap_or_default().iter().map(|f| OutboxOut { file: f["name"].as_str().unwrap_or_default().into(), events: serde_json::from_value(f["events"].clone()).unwrap_or_default() }).collect())
+}
+pub fn player_outbox_ack(app: &AppHandle, id: &str, files: Vec<String>) -> Result<(), String> {
+    Session::open(app, id)?.ask(json!({ "type": "sync.outbox_ack", "names": files }), "sync.outbox_ack").map(|_| ())
 }
 pub fn notes(app: &AppHandle, id: &str, path: &str, doc: Value) -> Result<(), String> {
     Session::open(app, id)?.ask(json!({ "type": "sync.notes", "volume": path, "doc": doc }), "sync.notes").map(|_| ())

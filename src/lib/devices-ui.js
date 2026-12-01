@@ -4,6 +4,7 @@ import { filesFor, selectionFor, hasSelection, mergeOutbox, notesFor, human, MOD
 import { ALL, forDevice, addTo, ensure, rename as renamePlaylist, findMusic } from '/lib/device-playlists.js';
 import { QUALITIES } from '/lib/offline.js';
 import { searchPlaylists, summaryOf } from '/lib/playlist-search.js';
+import { ownerName, placement, placementText, placeKey, catchUpText } from '/lib/owners.js';
 
 const RATINGS = { 0: 'Off', 3: '★★★ and up', 3.5: '★★★½ and up', 4: '★★★★ and up', 4.5: '★★★★½ and up', 5: '★★★★★ only' };
 const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; return d < 90 ? 'just now' : d < 5400 ? Math.round(d / 60) + ' min ago' : d < 129600 ? Math.round(d / 3600) + ' h ago' : new Date(s * 1000).toLocaleDateString(); };
@@ -23,7 +24,12 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const known = () => store.get('devices.known', {});
   let knownList = null;                                          // known() as a list, for the many → device buttons (cleared when it changes)          // paired media this computer has seen, by id
-  const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: m.players?.[0]?.name || k[m.id]?.player || '' }; store.set('devices.known', k); knownList = null; };
+  const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: ownerName(m, names) || k[m.id]?.player || '', carrier: m.carrier?.name || '' }; store.set('devices.known', k); knownList = null; };
+  // who storage belongs to (owners.js): paired devices' names by id; "Not now" for this session; storage a device
+  // carries for its owner, answered once per storage and device
+  let names = {};
+  const notNow = new Set();
+  const carrying = () => store.get('devices.carrying', {});
   const forget = id => { const k = known(); delete k[id]; store.set('devices.known', k); knownList = null; };
   const state = new Map();                                       // volume → { plan, busy, progress, confirm, msg }
   const st = v => { if (!state.has(v)) state.set(v, {}); return state.get(v); };
@@ -32,8 +38,12 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
   async function refresh() {
     if (!invoke || loading) return; loading = true;
     // cards and drives on this computer, plus the storage of paired devices on the network (Wi-Fi sync: link_sync.rs)
-    try { const [local, wifi] = await Promise.all([invoke('devices_list', { known: Object.values(known()).map(k => k.volume).filter(v => !v.startsWith('link:')) }), invoke('link_media').catch(() => [])]); media = [...local, ...wifi]; media.filter(m => m.paired && m.id).forEach(remember); }
+    try { const [local, wifi] = await Promise.all([invoke('devices_list', { known: Object.values(known()).map(k => k.volume).filter(v => !v.startsWith('link:')) }), invoke('link_media').catch(() => [])]); media = [...local, ...wifi];
+      names = Object.fromEntries((await invoke('link_peers').catch(() => [])).map(p => [p.id, p.name]));
+      media.filter(m => m.paired && m.id).forEach(remember); }
     catch (e) { toast('Devices: ' + (e.message || e), true); }
+    // what connected devices kept for themselves (as guests on someone else's storage): brought in quietly
+    for (const id of new Set(media.filter(m => m.rev11 && m.carrier).map(m => m.carrier.id))) await bringBackPlayer(id, true).catch(e => toast(`Devices: ${e.message || e}`, true));
     loading = false; paint();
     for (const m of media.filter(m => m.paired && m.id)) await playlistDefaults(m).catch(e => toast(`${m.name}: ${e.message || e}`, true));
   }
@@ -95,6 +105,60 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const bits = [r.ratings && plural(r.ratings, 'rating'), r.notes && plural(r.notes, 'note'), r.tags && plural(r.tags, 'tag change'), r.playlists && plural(r.playlists, 'playlist'), r.plays && plural(r.plays, 'play')].filter(Boolean);
     if (!quiet || bits.length) toast(`From ${m.name}: ${bits.join(', ') || 'nothing that applies here'}${r.unknown ? ` (${r.unknown} for files bootleg didn’t put there)` : ''}`);
     return r;
+  }
+
+  /// A device's own outbox (link protocol 1.1): plays and ratings it made as a guest on someone else's storage
+  async function bringBackPlayer(id, quiet = false) {
+    const files = await invoke('device_player_outbox', { id });
+    if (!files.length) return null;
+    const all = new Set([...lib.tracks, ...lib.renders].map(keyOf));
+    const r = await mergeOutbox(notes, files, { known: k => all.has(k) });
+    await invoke('device_player_outbox_ack', { id, files: files.map(f => f.file) });
+    const bits = [r.ratings && plural(r.ratings, 'rating'), r.notes && plural(r.notes, 'note'), r.tags && plural(r.tags, 'tag change'), r.playlists && plural(r.playlists, 'playlist'), r.plays && plural(r.plays, 'play')].filter(Boolean);
+    if (!quiet || bits.length) toast(`From ${names[id] || id}: ${bits.join(', ') || 'nothing that applies here'}`);
+    return r;
+  }
+
+  /// The answer to "where does this storage belong" (owners.js placement): bring in what was made with it first if
+  /// asked, then change the owner (the device carrying it asks the person holding it too), or just remember the answer
+  async function place(m, q, c, { catchUp, name }) {
+    const s = st(m.volume);
+    try {
+      if (catchUp) {
+        s.busy = 'Bringing in plays and ratings…'; paint();
+        await bringBack(m, true);
+        for (const p of (q.owner?.player ? [{ id: q.owner.player }] : q.previous)) if (media.some(x => x.carrier?.id === p.id && x.rev11)) await bringBackPlayer(p.id, true);
+      }
+      if (c.send) {
+        const send = c.askName ? { ...c.send, name: (name || '').trim() } : c.send;
+        if (!send.name) { s.busy = null; toast('Type the name of the player it belongs to', true); paint(); return; }
+        s.busy = `Waiting for a yes on ${q.carrier.name}…`; paint();
+        const n = await invoke('device_owner', { volume: m.volume, player: send.player, name: send.name, drop: send.drop });
+        Object.assign(m, n); remember(m);
+        toast(c.kind === 'move' ? `${m.name} is ${q.carrier.name}'s now` : `${q.carrier.name} is carrying ${m.name} for ${send.name}`);
+      } else {
+        const k = carrying(); k[m.id] = q.carrier.id; store.set('devices.carrying', k);
+        toast(`${q.carrier.name} is carrying ${m.name} for ${q.owner?.name || 'its owner'}`);
+      }
+    } catch (e) { toast(String(e.message || e), true); }
+    s.busy = null; refresh();
+  }
+  function placeBox(m) {
+    const q = placement(m, { names, notNow, carrying: carrying() });
+    if (!q) return '';
+    const s = st(m.volume);
+    const connected = id => media.some(x => x.carrier?.id === id && x.rev11);
+    const catchUp = h('input', { type: 'checkbox', checked: true });
+    const named = h('input', { placeholder: 'e.g. Living room hifi', 'aria-label': 'Name of the player it belongs to', style: 'width:180px' });
+    return h('div', { class: 'dv-place' },
+      h('div', {}, h('b', {}, placementText(m, q))),
+      h('div', { class: 'small muted' }, 'Move it if it lives there now: its music, playlists and settings stay. If that device only carries it (to sync it over Wi-Fi for a player that has none, or for a while), it plays from it but keeps its own plays and ratings to itself. Changing who it belongs to is confirmed on the device.'),
+      h('label', { class: 'small' }, catchUp, ' ', catchUpText(q, connected)),
+      h('div', { class: 'cbtns' },
+        ...q.choices.map(c => c.askName
+          ? h('span', {}, named, ' ', h('button', { class: 'btn', disabled: !!s.busy, onclick: () => place(m, q, c, { catchUp: catchUp.checked, name: named.value }) }, c.label.replace('a player without bootleg…', 'this player')))
+          : h('button', { class: 'btn' + (c.kind === 'move' ? ' primary' : ''), disabled: !!s.busy, onclick: () => place(m, q, c, { catchUp: catchUp.checked }) }, c.label)),
+        h('button', { class: 'link', onclick: () => { notNow.add(placeKey(m)); paint(); } }, 'Not now')));
   }
 
   async function check(m) {
@@ -235,11 +299,16 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
 
   function pairedCard(m, playlists, types) {
     const s = st(m.volume), sel = m.select || {};
-    const player = m.players?.length ? m.players.map(p => `${p.name || p.id}${p.app ? ` (${p.app})` : ''}, ${ago(p.last_seen)}`).join('; ') : 'No player has reported in. bootleg-pod does; other players work without it.';
+    const player = m.players?.length ? m.players.map(p => `${names[p.id] || (p.name !== 'bootleg-pod' && p.name) || p.id}${p.app ? ` (${p.app})` : ''}${m.owner?.player === p.id ? ', owner' : ''}, ${ago(p.last_seen)}`).join('; ') : 'No player has reported in. bootleg-pod does; other players work without it.';
+    // Wi-Fi storage in a 1.1 device is set up like a card: type, formats, converting (the computer converts when sending)
+    const wifiOld = m.volume.startsWith('link:') && !m.rev11;
+    const where = m.owner ? `Belongs to ${ownerName(m, names)}${m.carrier && m.owner.player !== m.carrier.id ? `, carried by ${m.carrier.name}` : ''}` : '';
     const plBoxes = playlists.length ? plPicker(m, playlists) : h('span', { class: 'muted small' }, 'No playlists yet (Playlists → save the queue).');
     return h('div', { class: 'lib-card dv-card' + (m.error ? ' bad' : '') },
       h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, types.find(p => p.id === m.kind)?.name || (m.kind === 'generic' ? 'player' : m.kind)), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
       bar(m),
+      placeBox(m),
+      where ? h('div', { class: 'small' }, where) : '',
       m.error ? h('div', { class: 'err' }, m.error) : '',
       m.recovered ? h('div', { class: 'small muted' }, m.recovered) : '',
       h('div', { class: 'small muted' }, 'Player: ', player),
@@ -248,14 +317,14 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       row('Also rated', 'Every track with at least this rating.', h('select', { onchange: e => set(m, { select: { ...sel, min_rating: +e.target.value } }) }, ...Object.entries(RATINGS).map(([k, l]) => h('option', { value: k, selected: +k === (+sel.min_rating || 0) }, l)))),
       row('Also starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
       offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(/[:(]/)[0].trim() || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',
-      m.volume.startsWith('link:') ? '' : row('Type', 'What plays this device. Choosing a type applies its settings (formats, converting, mode, folder, names); you can change each afterwards.',
+      wifiOld ? '' : row('Type', 'What plays this device. Choosing a type applies its settings (formats, converting, mode, folder, names); you can change each afterwards.',
         h('select', { onchange: async e => { const t = types.find(p => p.id === e.target.value); if (!t) return; await set(m, syncPatch(t)); toast(`${m.name}: ${t.name} settings applied`); } },
           ...(types.some(p => p.id === m.kind) ? [] : [h('option', { value: '', selected: true }, m.kind === 'generic' ? 'A phone, handheld or player (as set below)' : m.kind)]),
           ...types.map(p => h('option', { value: p.id, selected: p.id === m.kind }, p.name)))),
-      h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Plays'), h('small', {}, m.volume.startsWith('link:') ? 'The formats this player can play. Over Wi-Fi, tracks in other formats are skipped (converting is for drives and cards so far).' : 'The formats this player can play. Tracks in other formats are converted (or skipped, if you choose so).')),
+      h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Plays'), h('small', {}, wifiOld ? 'The formats this player can play. Over Wi-Fi to this device, tracks in other formats are skipped (update its bootleg-pod to have them converted).' : 'The formats this player can play. Tracks in other formats are converted (or skipped, if you choose so).')),
         h('span', { class: 'dv-pls' }, ...CODECS.map(c => h('button', { class: 'mini' + ((m.codecs || []).includes(c) ? ' on' : ''), title: (m.codecs || []).includes(c) ? 'Plays it: click to stop sending it' : 'Doesn’t play it: click to send it', onclick: () => set(m, { codecs: (m.codecs || []).includes(c) ? m.codecs.filter(x => x !== c) : [...(m.codecs || []), c] }) }, c.toUpperCase())),
           h('label', { class: 'small', title: 'Names without accents or other characters simple players can’t show' }, h('input', { type: 'checkbox', checked: !!m.ascii, onchange: e => set(m, { ascii: e.target.checked }) }), ' plain names'),
-          m.volume.startsWith('link:') ? '' : h('select', { 'aria-label': 'Convert others to', title: 'What tracks in other formats become', onchange: e => set(m, { transcode_to: e.target.value }) }, ...Object.entries(CONVERT).map(([k, l]) => h('option', { value: k, selected: k === (m.transcode_to ?? 'mp3-v0') }, k ? `others → ${l}` : l))))),
+          wifiOld ? '' : h('select', { 'aria-label': 'Convert others to', title: 'What tracks in other formats become', onchange: e => set(m, { transcode_to: e.target.value }) }, ...Object.entries(CONVERT).map(([k, l]) => h('option', { value: k, selected: k === (m.transcode_to ?? 'mp3-v0') }, k ? `others → ${l}` : l))))),
       row('Stems', 'Stem sets go as their mix and details by default (a few MB). With this on, their stems go too.', h('input', { type: 'checkbox', checked: m.stems, onchange: e => set(m, { stems: e.target.checked }) })),
       row('Keep free', 'Space to leave free on the device (e.g. 2GB). Fill and Add stop there.', h('input', { value: m.keep_free, placeholder: '0', style: 'width:90px', onchange: e => set(m, { keep_free: e.target.value }) })),
       m.outbox ? h('div', { class: 'dv-out' }, h('span', {}, `${m.outbox.toLocaleString()} ${m.outbox === 1 ? 'play, rating or note' : 'plays, ratings and notes'} from the player waiting.`), h('button', { class: 'btn', onclick: async () => { await bringBack(m).catch(e => toast(String(e), true)); refresh(); } }, 'Bring them in')) : '',

@@ -5,6 +5,7 @@
 // Desktop app only.
 import { linkAvailable, browsePlayers, pairedPlayers, forgetPlayer, pairPlayer } from './link.js';
 import { matchProfile, loadProfiles, SUPPORT_LABEL } from './device-profiles.js';
+import { belongsTo } from './owners.js';
 
 export function initPlayers({ h, toast, remotes = null, media = () => [] }) {
   const el = h('div', { class: 'lib-card players' });
@@ -26,7 +27,8 @@ export function initPlayers({ h, toast, remotes = null, media = () => [] }) {
     try { await forgetPlayer(id); remotes?.refresh(); toast(`Forgot ${name}. Also forget this computer on the device (Settings → Paired computers).`); } catch (e) { toast(String(e.message || e), true); }
     await look();
   }
-  const storageOf = id => media().filter(m => m.paired && (m.players || []).some(p => p.id === id)).map(m => m.name || m.label);
+  // a device's storage: what it owns (or, without an owner recorded, what it used); carried storage shows with its owner
+  const storageOf = id => media().filter(m => m.paired && belongsTo(m, id)).map(m => m.name || m.label);
   function paint() {
     if (!linkAvailable()) { el.replaceChildren(h('div', { class: 'muted small' }, 'Pairing devices needs the bootleg desktop app.')); return; }
     const fresh = found.filter(f => !paired.some(p => p.id === f.id));
