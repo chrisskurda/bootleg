@@ -43,6 +43,7 @@ import { VideoLinks } from '/lib/videos.js';
 import { initVideos } from '/lib/videos-ui.js';
 import { startRemoteLinks } from '/lib/remote-link.js';
 import { initShows } from '/lib/shows-ui.js';
+import { initArtists } from '/lib/artists-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -71,7 +72,7 @@ function placeViz() {
 function setDrawer(open) { $('#vizDrawer').hidden = !open; $('#vizStage').classList.toggle('drawer', open); $('#vizGear').classList.toggle('on', open); }
 function show(v) {
   view = v; $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + v; }); $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === v)); placeViz();
-  syncViz(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
+  syncViz(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
 }
 const navClick = b => { b.onclick = () => show(b.dataset.view); }; $$('.nav').forEach(navClick); $('#np').onclick = () => show('now');
 $('#vizGear').onclick = () => setDrawer($('#vizDrawer').hidden); $('#drawerClose').onclick = () => setDrawer(false);
@@ -207,11 +208,11 @@ function renderRenders() {
     h('div', { class: 'badges' }, h('span', { class: 'badge ok' }, `${r.stems.length} stems`), r.sections.length ? h('span', { class: 'badge' }, `${r.sections.length} sections`) : null, r.clipsSrc ? h('span', { class: 'badge' }, 'sample labels') : null)))));
   $('#emptyRenders').hidden = list.length > 0;
 }
-let albumCount = 0, videosUI = null, showsUI = null;      // showsUI: the Shows page (shows-ui.js)
+let albumCount = 0, videosUI = null, showsUI = null, artistsUI = null;      // showsUI: the Shows page (shows-ui.js)
       // videosUI: music videos (videos-ui.js), set up with Now playing below
 function renderAll() {
   const vt = lib.visibleTracks.length, vr = lib.visibleRenders.length, vi = lib.visibleItems.length; $('#nTracks').textContent = vi || ''; $('#nRenders').textContent = vr || ''; if (!(lib._q.length + lib._busy) || view === 'albums') albumCount = lib.albums().length; $('#nAlbums').textContent = albumCount || '';
-  if (view === 'tracks') renderTracks(); else if (view === 'albums') renderAlbums(); else if (view === 'renders') renderRenders(); videosUI?.render($('#search').value); if (showsUI) { $('#nShows').textContent = showsUI.count() || ''; if (view === 'shows') showsUI.render($('#search').value); }
+  if (view === 'tracks') renderTracks(); else if (view === 'albums') renderAlbums(); else if (view === 'renders') renderRenders(); videosUI?.render($('#search').value); if (showsUI) { $('#nShows').textContent = showsUI.count() || ''; if (view === 'shows') showsUI.render($('#search').value); } if (artistsUI) { $('#nArtists').textContent = artistsUI.count() || ''; if (view === 'artists') artistsUI.render($('#search').value); }
   const left = lib._q.length + lib._busy; $('#status').textContent = left ? `Reading tags… ${left} left` : vt || vr ? `${plural(vt, 'track')} · ${plural(vr, 'stem set')}` : '';
 }
 // while tags stream in, redraw less often (each redraw of a big library is work a weaker machine can't spare)
@@ -738,6 +739,7 @@ offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, stor
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
 devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, offline, remotes });     // players and SD cards (desktop)
+artistsUI = initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
   connTitle: id => libs.allConnections().find(c => c.conn.id === id)?.conn.title || '', spectroMode: () => settings.spectro,

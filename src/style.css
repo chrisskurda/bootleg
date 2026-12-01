@@ -200,7 +200,8 @@ textarea { width: 100%; box-sizing: border-box; background: var(--well); color: 
 /* split view */
 .split { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 14px; align-items: start; }
 .slist { display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 190px); overflow: auto; position: sticky; top: 0; padding-right: 4px; }
-.srow2 { display: flex; gap: 10px; align-items: center; padding: 5px 8px; border-radius: calc(8px * var(--r, 1)); cursor: pointer; } .srow2:hover { background: var(--panel); } .srow2.sel { background: var(--sel); } .stext { min-width: 0; } .stext .tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow2 { display: flex; gap: 10px; align-items: center; padding: 5px 8px; border-radius: calc(8px * var(--r, 1)); cursor: pointer; } .srow2:hover { background: var(--panel); } .srow2.sel { background: var(--sel); }
+.arthead { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; } .arthead > .big { font-size: 26px; font-weight: 700; line-height: 1.2; } .artalbum > .big { font-size: 18px; font-weight: 650; } .artalbum { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--line); } .stext { min-width: 0; } .stext .tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spane { background: var(--panel); border: 1px solid var(--line); border-radius: calc(12px * var(--r, 1)); padding: 16px; min-width: 0; max-height: calc(100vh - 190px); overflow: auto; }
 .cover.xl { width: 200px; height: 200px; border-radius: calc(12px * var(--r, 1)); object-fit: cover; flex: none; } .agrow { min-width: 0; display: flex; flex-direction: column; gap: 8px; } .arate { display: flex; gap: 10px; align-items: center; }
 .apane h4 { margin: 18px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 650; }

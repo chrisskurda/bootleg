@@ -28,6 +28,7 @@
   <div class="body">
     <nav class="side" aria-label="Library">
       <button class="nav on" data-view="tracks">Tracks <span id="nTracks" class="count"></span></button>
+      <button class="nav" data-view="artists">Artists <span id="nArtists" class="count"></span></button>
       <button class="nav" data-view="albums">Albums <span id="nAlbums" class="count"></span></button>
       <button class="nav" data-view="renders">Stem sets <span id="nRenders" class="count"></span></button>
       <button class="nav" data-view="videos" hidden>Videos <span id="nVideos" class="count"></span></button>
@@ -47,6 +48,7 @@
         <div id="trackList" class="rows"></div>
         <div id="emptyTracks" class="empty"><b>Add some music.</b><br>Choose a folder (or drop one here). Tags and cover art are read from the files.<br>A folder of stems (a <code>stems/</code> folder, with its mix) is one item in the list and also under <i>Stem sets</i>.</div>
       </section>
+      <section id="view-artists" class="view" hidden></section>
       <section id="view-albums" class="view" hidden>
         <div class="toolbar"><div class="seg" id="albumMode" role="group" aria-label="Album view"><button data-mode="grid" title="Grid">▦ Grid</button><button data-mode="list" title="List">☰ List</button><button data-mode="flow" title="Cover flow">◫ Flow</button><button data-mode="split" title="List with details and notes">▥ Split</button></div></div>
         <div id="albumGrid" class="grid"></div><div id="albumList" class="alist-wrap" hidden><div class="arow head"><span></span><span>Album</span><span>Artist</span><span class="r">Year</span><span class="r">Tracks</span><span class="r">Length</span></div><div id="albumListVc" class="vc"></div></div><div id="albumFlow" class="flowwrap" hidden></div><div id="albumSplit" class="split" hidden><div id="splitList" class="slist"><div id="splitVc" class="vc"></div></div><div id="splitPane" class="spane"></div></div><div id="albumDetail" class="adetail" hidden></div><div id="emptyAlbums" class="empty">No albums yet — albums come from your files' tags.</div></section>

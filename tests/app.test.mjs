@@ -41,6 +41,11 @@ try {
   t('tags drive the list (Unicode title, artist, album), sorted artist → album → track', rows.length === 3 && rows[0].includes('Low Pressure') && rows[1].includes('Café Ünïcødé') && rows[2].includes('Second Quarter'), rows.map(r => r.split('\n').filter(Boolean)[1]).join(' | '));
   await pg.click('.nav[data-view="albums"]'); await pg.waitForSelector('#albumGrid .card'); t('albums view shows 2 albums with cover art from the tags', (await pg.locator('#albumGrid .card').count()) === 2 && (await pg.locator('#albumGrid .card img.cover').count()) === 2);
   if (shots) await pg.screenshot({ path: path.join(shots, 'albums.png') });
+  await pg.click('.nav[data-view="artists"]'); await pg.waitForSelector('#view-artists .srow2');
+  { const names = await pg.locator('#view-artists .srow2 .tt').allInnerTexts(), head = await pg.locator('#view-artists .spane .arthead .big').innerText(), albums = await pg.locator('#view-artists .spane .ahead').count(), count = await pg.locator('#nArtists').innerText();
+    t('artists view: one row per artist, the first one open with its albums, a count in the nav', names.length >= 1 && head === names[0] && albums >= 1 && +count === names.filter(n => n !== 'Unknown artist').length, `${names.join(' | ')} · open: ${head} · ${albums} album(s) · count ${count}`); }
+  if (shots) await pg.screenshot({ path: path.join(shots, 'artists.png') });
+  await pg.click('.nav[data-view="albums"]');
   await pg.click('#albumMode button[data-mode="list"]'); await pg.waitForSelector('#albumList .arow:not(.head)'); t('list view shows one row per album with artist, year and track count', (await pg.locator('#albumList .arow:not(.head)').count()) === 2 && (await pg.locator('#albumList').innerText()).includes('2026'));
   await pg.locator('#albumList .arow', { hasText: 'Funk Report' }).click(); await pg.waitForFunction(() => document.querySelectorAll('#albumDetail .atrack').length === 2 && /Funk Report/.test(document.querySelector('#albumDetail .ahead div.big').textContent)); t('selecting a row in list view shows its tracks in the detail panel', true);
   if (shots) await pg.screenshot({ path: path.join(shots, 'albums-list.png') });
