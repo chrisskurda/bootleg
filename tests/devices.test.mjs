@@ -1,4 +1,4 @@
-import { relFor, filesFor, selectionFor, hasSelection, mergeOutbox, notesFor } from '../src/lib/devices.js';
+import { relFor, filesFor, selectionFor, hasSelection, mergeOutbox, notesFor, canReceiveServers, serversFor } from '../src/lib/devices.js';
 import { NotesStore } from '../src/lib/notes.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const keyOf = x => x.kind === 'render' ? 'render:' + x.dir : 'file:' + x.src.path + '#' + x.src.size;
@@ -69,5 +69,21 @@ const pls = await store.playlists();
 t('outbox: a playlist made on the player is saved once per name, with the tracks bootleg knows', pls.length === 1 && pls[0].id === 'player:night' && pls[0].items.length === 1 && pls[0].items[0] === k && r.playlists === 2, JSON.stringify(pls));
 const doc = await notesFor(store, [k]);
 t('notes.json holds only the card\'s tracks', doc.format === 'bootleg-notes' && doc.tracks.length === 1 && doc.tracks[0].key === k);
+
+
+// ---- server connections (device format §5a): only to players that can use them; only declared secret fields
+{
+  const pod = { id: 'pod-1', network: true, public_key: 'K' };
+  t('servers: offered when a player reported a network and a key', canReceiveServers({ players: [pod] }) && !canReceiveServers({ players: [{ id: 'old', network: true }] }) && !canReceiveServers({ players: [{ id: 'x', public_key: 'K' }] }) && !canReceiveServers({}));
+  const all = [{ id: 'c1', plugin: 'subsonic', title: 'Home', config: { url: 'https://m', username: 'me' }, secrets: ['token'] },
+    { id: 'c2', plugin: 'stemserver', title: 'Stems', config: { url: 'http://s' }, secrets: [] }, { id: 'c3', plugin: 'plex', title: 'Plex', config: {}, secrets: ['token'] }];
+  const asked = [];
+  const kc = { c1: { token: 'T1', other: 'NOT-DECLARED' }, c3: { token: 'T3' } };
+  const out = await serversFor({ servers: ['c1', 'c2'] }, all, async c => { asked.push(c.id); return kc[c.id]; });
+  t('servers: only the chosen ones go', out.sources.map(s => s.id).join() === 'c1,c2', JSON.stringify(out.sources.map(s => s.id)));
+  t('servers: the keychain is read only for chosen ones with secrets', asked.join() === 'c1', asked.join());
+  t('servers: only the plugin\'s declared secret fields leave the keychain', JSON.stringify(out.secrets) === '{"c1":{"token":"T1"}}', JSON.stringify(out.secrets));
+  t('servers: nothing chosen sends an empty list (it takes them off the device)', (await serversFor({}, all, async () => kc.c1)).sources.length === 0);
+}
 
 if (bad) { console.log(`\n${bad} failed`); process.exit(1); } else console.log('\nall devices tests passed');

@@ -1,6 +1,6 @@
 // The Devices page: pair SD cards and USB-storage players, choose what goes on each, sync, and bring back what was
 // played and rated on them. Desktop only. Logic: devices.js; the card itself: src-tauri/src/devices.rs.
-import { filesFor, selectionFor, hasSelection, mergeOutbox, notesFor, human, MODES } from '/lib/devices.js';
+import { filesFor, selectionFor, hasSelection, mergeOutbox, notesFor, human, MODES, canReceiveServers, serversFor } from '/lib/devices.js';
 import { ALL, forDevice, addTo, ensure, rename as renamePlaylist, findMusic } from '/lib/device-playlists.js';
 import { QUALITIES } from '/lib/offline.js';
 import { searchPlaylists, summaryOf } from '/lib/playlist-search.js';
@@ -19,7 +19,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null }) {
+export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const known = () => store.get('devices.known', {});
@@ -204,11 +204,31 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       const ch = new T.core.Channel(); ch.onmessage = p => { s.progress = p; paintProgress(m.volume); };
       const r = await invoke('device_apply', { planId: s.plan.id, onProgress: ch });
       await invoke('device_write_notes', { volume: m.volume, doc: await notesFor(notes, s.keys || []) }).catch(() => {});
+      await sendServers(m).catch(e => toast(`${m.name}: servers not sent: ${e.message || e}`, true));
       toast(r.cancelled ? `Stopped. ${plural(r.copied, 'file')} copied so far.` : `${m.name}: ${plural(r.copied, 'file')} copied (${human(r.bytes)}), ${r.deleted} removed${r.failed.length ? `, ${r.failed.length} failed` : ''}`, !!r.failed.length);
       s.msg = [r.rewritten ? `${plural(r.rewritten, 'file')} read back wrong from ${m.name} and had to be written again. Every file was checked, so what's there is right — but a device that does this may be failing: test it (f3 on a Mac or Linux, H2testw on Windows).` : '', ...r.failed.slice(0, 5).map(([p, e]) => `${p}: ${e}`)].filter(Boolean).join('\n');
     } catch (e) { toast(String(e.message || e), true); }
     s.plan = null; s.busy = null; s.progress = null; s.confirm = false; s.fetched = null; s.remote = null; s.pending = null;
     await offline?.afterCard(); await refresh();
+  }
+
+  // ---- server connections (device format §5a, §5b): only for storage a player with a network and a key has used
+  const canReceive = canReceiveServers;
+  // at each sync: the chosen connections, their secrets read from the keychain for this send only and sealed on the way
+  async function sendServers(m) {
+    if (!servers || !invoke || (!canReceive(m) && !(m.sources || []).length)) return null;
+    const { sources, secrets } = await serversFor(m, servers.list(), servers.secret);
+    return invoke('device_sources', { volume: m.volume, sources, secrets });
+  }
+  function serversRow(m) {
+    const all = servers?.list() || [];
+    if (!all.length) return '';
+    if (!canReceive(m)) return row('Servers', 'Server connections go to devices whose player can reach a network and says so (bootleg-pod 0.6 and later). No player here has yet: open bootleg-pod on it once.', h('span', { class: 'muted small' }, 'not offered'));
+    const on = m.servers || [];
+    const there = new Set(m.sources || []);
+    return h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Servers'), h('small', {}, 'Connections sent with each sync, so the device can use them without being set up. Sign-ins are sealed to the device: only it can open them (a lost card leaks nothing, unless the device keeps its key on that same card).')),
+      h('span', { class: 'dv-pls' }, ...all.map(c => h('button', { class: 'mini' + (on.includes(c.id) ? ' on' : ''), title: `${c.kind}${there.has(c.id) ? ' · on the device now' : ''}: click to ${on.includes(c.id) ? 'stop sending it' : 'send it'}`,
+        onclick: () => set(m, { servers: on.includes(c.id) ? on.filter(x => x !== c.id) : [...on, c.id] }) }, c.title || c.kind))));
   }
 
   async function set(m, patch) {
@@ -332,6 +352,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
         h('span', { class: 'dv-pls' }, ...CODECS.map(c => h('button', { class: 'mini' + ((m.codecs || []).includes(c) ? ' on' : ''), title: (m.codecs || []).includes(c) ? 'Plays it: click to stop sending it' : 'Doesn’t play it: click to send it', onclick: () => set(m, { codecs: (m.codecs || []).includes(c) ? m.codecs.filter(x => x !== c) : [...(m.codecs || []), c] }) }, c.toUpperCase())),
           h('label', { class: 'small', title: 'Names without accents or other characters simple players can’t show' }, h('input', { type: 'checkbox', checked: !!m.ascii, onchange: e => set(m, { ascii: e.target.checked }) }), ' plain names'),
           wifiOld ? '' : h('select', { 'aria-label': 'Convert others to', title: 'What tracks in other formats become', onchange: e => set(m, { transcode_to: e.target.value }) }, ...Object.entries(CONVERT).map(([k, l]) => h('option', { value: k, selected: k === (m.transcode_to ?? 'mp3-v0') }, k ? `others → ${l}` : l))))),
+      serversRow(m),
       row('Stems', 'Stem sets go as their mix and details by default (a few MB). With this on, their stems go too.', h('input', { type: 'checkbox', checked: m.stems, onchange: e => set(m, { stems: e.target.checked }) })),
       row('Keep free', 'Space to leave free on the device (e.g. 2GB). Fill and Add stop there.', h('input', { value: m.keep_free, placeholder: '0', style: 'width:90px', onchange: e => set(m, { keep_free: e.target.value }) })),
       m.outbox ? h('div', { class: 'dv-out' }, h('span', {}, `${m.outbox.toLocaleString()} ${m.outbox === 1 ? 'play, rating or note' : 'plays, ratings and notes'} from the player waiting.`), h('button', { class: 'btn', onclick: async () => { await bringBack(m).catch(e => toast(String(e), true)); refresh(); } }, 'Bring them in')) : '',

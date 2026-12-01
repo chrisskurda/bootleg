@@ -738,7 +738,10 @@ const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, li
 offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
-devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, offline, remotes });     // players and SD cards (desktop)
+// server connections for devices that can reach a network (device format §5a): each with the names of its secret fields, which are read
+// from the keychain only when a sync sends them (sealed to the device: SAFE-BOOTLEG-016)
+const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ id: conn.id, plugin: conn.plugin, title: conn.title, config: conn.config, secrets: getSource(conn.plugin)?.secrets || [], kind: getSource(conn.plugin)?.name || conn.plugin })), secret: c => secrets.getJSON(connKey(c)).catch(() => null) };
+devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
