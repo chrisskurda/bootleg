@@ -363,6 +363,17 @@ fn read_back_hash_matches_what_was_written() {
     assert_eq!((n, h), bootleg_sync::hash_file(&p).unwrap());
 }
 
+/// A sync is planned against the volume's free space, so every OS bootleg runs on must report it (Windows did not
+/// until 2026-11-30, and no sync could be planned there).
+#[test]
+fn free_space_is_known_on_every_os() {
+    let f = fixture();
+    let d = bootleg_sync::disk::info(&f.vol).unwrap();
+    assert!(d.total > 0 && d.free > 0 && d.free <= d.total, "{d:?}");
+    // the test volume is wherever the temp folder is, never a FAT card
+    assert!(!d.fat32);
+}
+
 /// Opening the device while a sync runs (a page refresh, a settings change, the computer asking over Wi-Fi) must not
 /// "recover" the running sync: that deleted its temporary copies and ended its journal (2026-11-28).
 #[test]
