@@ -1,0 +1,30 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "generic-ios",
+  "name": "iPhone (iOS)",
+  "match": {
+    "os": "ios"
+  },
+  "support": "experimental",
+  "tier": "full",
+  "hardware": {},
+  "features": {
+    "remote": true,
+    "sync_card": false,
+    "sync_wifi": true,
+    "sync_usb": false,
+    "streaming": true,
+    "visualizers": false
+  },
+  "notes": [
+    {
+      "text": "Music arrives by Wi-Fi sync only: an iOS app can't read a memory card or USB drive. Keep bootleg-pod open while a long sync runs; the screen stays on until it is done.",
+      "source": "measured, 2026-12-01 (iPhone 16e: 301 tracks)"
+    },
+    {
+      "text": "Each install gives the app a new folder; bootleg-pod moves its saved locations along.",
+      "source": "measured, 2026-12-01 (iPhone 16e)"
+    }
+  ]
+}

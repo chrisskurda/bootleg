@@ -13,6 +13,7 @@
     "remote": true,
     "sync_card": false,
     "sync_wifi": true,
+    "sync_usb": false,
     "streaming": true,
     "visualizers": true
   },

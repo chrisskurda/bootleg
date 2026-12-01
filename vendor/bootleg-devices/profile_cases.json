@@ -1,0 +1,40 @@
+{
+  "about": "Test cases for device profile format 1 (device_profile.md). `rules`: made-up profiles that pin down the matching order of §3, whatever ships. `shipped`: reports matched against profiles/. Both bootleg-pod and bootleg run these.",
+  "rules": {
+    "profiles": [
+      { "id": "generic-android", "match": { "os": "android" } },
+      { "id": "kf-any", "match": { "os": "android", "model": ["KF"] } },
+      { "id": "kf-tuwi", "match": { "os": "android", "model": ["KFTUWI"] } },
+      { "id": "b-same", "match": { "os": "android", "model": ["Pixel"] } },
+      { "id": "a-same", "match": { "os": "android", "model": ["pixel"] } },
+      { "id": "any-os", "match": { "model": ["Zero"] } },
+      { "id": "linux-box", "match": { "os": "linux", "model": ["R36S"] } },
+      { "id": "storage-speaker", "match": { "storage": true } }
+    ],
+    "cases": [
+      { "report": { "os": "android", "model": "KFTUWI" }, "expect": "kf-tuwi", "why": "the longest model string wins" },
+      { "report": { "os": "android", "model": "KFQUWI" }, "expect": "kf-any", "why": "a shorter string still matches" },
+      { "report": { "os": "android", "model": "Pixel 9" }, "expect": "a-same", "why": "a tie goes to the smaller id; case is ignored" },
+      { "report": { "os": "android", "model": "Moto G" }, "expect": "generic-android", "why": "no model matches: the profile for the system" },
+      { "report": { "os": "linux", "model": "Raspberry Pi Zero 2 W" }, "expect": "any-os", "why": "a profile without os fits every system" },
+      { "report": { "os": "android", "model": "R36S" }, "expect": "generic-android", "why": "the model matches, the os doesn't" },
+      { "report": { "os": "ios", "model": "iPhone17,5" }, "expect": null, "why": "no profile fits" },
+      { "report": {}, "expect": null, "why": "nothing reported" },
+      { "report": { "os": "linux", "model": "speaker" }, "expect": null, "why": "a storage-only type is never matched" }
+    ]
+  },
+  "shipped": [
+    { "report": { "os": "android", "model": "GammaOS Full" }, "expect": "gammaos-mangmi-air-x" },
+    { "report": { "os": "android", "model": "KFTUWI" }, "expect": "fire-tablet" },
+    { "report": { "os": "android", "model": "motorola razr plus 2023" }, "expect": "motorola-razr" },
+    { "report": { "os": "android", "model": "HPP-L55B" }, "expect": "hpp-l55b" },
+    { "report": { "os": "android", "model": "Pixel 9" }, "expect": "generic-android" },
+    { "report": { "os": "linux", "model": "R36S" }, "expect": "r36s-knulli" },
+    { "report": { "os": "android", "model": "R36S" }, "expect": "generic-android" },
+    { "report": { "os": "linux", "model": "Raspberry Pi Zero 2 W Rev 1.0" }, "expect": "raspberry-pi-zero" },
+    { "report": { "os": "linux", "model": "Some Board" }, "expect": "generic-linux" },
+    { "report": { "os": "ios", "model": "iPhone17,5" }, "expect": "generic-ios" },
+    { "report": { "os": "macos", "model": "MacBookPro18,3" }, "expect": "generic-macos" },
+    { "report": {}, "expect": null }
+  ]
+}

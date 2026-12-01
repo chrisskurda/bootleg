@@ -6,8 +6,12 @@ export function matchProfile(profiles, info) {
   const os = String(info?.os || '').toLowerCase(), model = String(info?.model || '').toLowerCase();
   // storage-only types (match.storage) are chosen by the user, never matched against a report
   const fits = p => !p.match?.storage && (!p.match?.os || p.match.os === os);
-  return profiles.find(p => fits(p) && (p.match?.model || []).some(m => model.includes(String(m).toLowerCase())))
-    || profiles.find(p => fits(p) && !(p.match?.model || []).length) || null;
+  // device profile format 1, §3: the longest model string the report contains wins, then the smaller id; else the
+  // profile for the system (no model), smaller id first. Never the order of the files.
+  const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const longest = p => model ? Math.max(0, ...(p.match?.model || []).filter(m => model.includes(String(m).toLowerCase())).map(m => String(m).length)) : 0;
+  const hit = profiles.filter(p => fits(p) && longest(p) > 0).sort((a, b) => longest(b) - longest(a) || byId(a, b))[0];
+  return hit || profiles.filter(p => fits(p) && !(p.match?.model || []).length).sort(byId)[0] || null;
 }
 /** The types a user can give storage-only players (a speaker, a car stereo), in file order */
 export const storageTypes = profiles => profiles.filter(p => p.match?.storage);

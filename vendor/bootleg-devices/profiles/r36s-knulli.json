@@ -19,7 +19,7 @@
     },
     "memory": {
       "value": "about 1 GB",
-      "source": "docs/PLAN.md"
+      "source": "owner, 2026-11-26 (docs/PLAN.md)"
     },
     "screen": {
       "value": "640x480",
@@ -30,6 +30,7 @@
     "remote": true,
     "sync_card": true,
     "sync_wifi": true,
+    "sync_usb": false,
     "streaming": true,
     "visualizers": false
   },

@@ -12,6 +12,10 @@ t('an unknown Android device: the generic profile', matchProfile(profiles, { os:
 t('the R36S under Linux, not Android', matchProfile(profiles, { os: 'linux', model: 'R36S' })?.id === 'r36s-knulli' && matchProfile(profiles, { os: 'android', model: 'R36S' })?.id === 'generic-android');
 t('nothing reported: no profile', matchProfile(profiles, {}) === null || matchProfile(profiles, {}).match?.os === undefined);
 t('the razr', matchProfile(profiles, { os: 'android', model: 'motorola razr plus 2023' })?.id === 'motorola-razr');
+// the format's own cases (profile_cases.json, from bootleg-pod): made-up profiles for each rule of §3, and the shipped ones
+{ const cases = JSON.parse(fs.readFileSync(path.join(dir, '../profile_cases.json'), 'utf8'));
+  for (const c of cases.rules.cases) t(`rule: ${c.why}`, (matchProfile(cases.rules.profiles, c.report)?.id ?? null) === c.expect, `${JSON.stringify(c.report)} gave ${matchProfile(cases.rules.profiles, c.report)?.id}`);
+  for (const c of cases.shipped) t(`shipped: ${JSON.stringify(c.report)} is ${c.expect}`, (matchProfile(profiles, c.report)?.id ?? null) === c.expect, `gave ${matchProfile(profiles, c.report)?.id}`); }
 const types = storageTypes(profiles), MODES = ['add', 'mirror', 'fill'], TO = ['', 'mp3-v0', 'mp3-v2', 'mp3-320', 'mp3-256', 'mp3-192', 'mp3-128'];
 t('storage-only types: Generic, Speaker, Car stereo', ['storage-generic', 'storage-speaker', 'storage-car'].every(id => types.some(p => p.id === id)));
 t('a storage-only type never matches a reported device', [{}, { os: 'android', model: 'x' }, { os: 'linux' }, { model: 'speaker' }].every(i => !matchProfile(profiles, i)?.match?.storage));

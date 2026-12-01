@@ -1,0 +1,46 @@
+{
+  "format": "bootleg-device-profile",
+  "version": 1,
+  "id": "hpp-l55b",
+  "name": "HPP-L55B (Android 10)",
+  "match": {
+    "os": "android",
+    "model": [
+      "HPP-L55B"
+    ]
+  },
+  "support": "experimental",
+  "tier": "full",
+  "hardware": {
+    "soc": {
+      "value": "MediaTek",
+      "source": "measured, 2026-12-01 (USB vendor 0E8D)"
+    },
+    "screen": {
+      "value": "960 × 480, touch",
+      "source": "measured, 2026-12-01"
+    },
+    "storage": {
+      "value": "internal storage and a memory card slot",
+      "source": "measured, 2026-12-01"
+    }
+  },
+  "features": {
+    "remote": true,
+    "sync_card": false,
+    "sync_wifi": true,
+    "sync_usb": true,
+    "streaming": true,
+    "visualizers": false
+  },
+  "notes": [
+    {
+      "text": "Android 10: apps can't write to a memory card or USB drive except in their own folder, so bootleg-pod syncs to the card in its own folder (shown as “<card> · bootleg-pod's folder”); the card itself is play only.",
+      "source": "measured, 2026-12-01"
+    },
+    {
+      "text": "USB tethering is RNDIS, which macOS can't use; the USB cable (accessory mode) works with no setup.",
+      "source": "measured, 2026-12-01"
+    }
+  ]
+}
