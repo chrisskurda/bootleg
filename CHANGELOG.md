@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Fixed (code review, 2026-12-03)
+- **Syncing to a device** (vendored bootleg-sync and bootleg-link): a path in a device's records that points outside it is ignored, never deleted or written; a card swapped between preview and sync is refused; a failed copy or conversion keeps the old copy; damaged records no longer make a device unopenable.
 - **Your files:** "Clear temporary offline files" deletes only files bootleg made; an unreadable offline index is no longer replaced with an empty one; editing a show no longer loses songs, footnote marks, checksums or runtime from its info file, and an info file or `bootleg.json` that can't be read is not overwritten; writing tags refuses ambiguous or outdated server matches and paths that leave the chosen folder, and keeps a symbolic link a link; tag writes, imports and device notes are flushed to disk before they replace a file.
 - **Notes and ratings:** what you type while the song changes is saved on the song it was typed about; a CD defect import and a rating at the same moment no longer overwrite each other; a damaged notes file imports what is sound.
 - **Server libraries:** a dropped connection during a scan no longer removes tracks. An album, render or artist the server can't give for its own reasons is skipped, and then nothing is removed from the library.
