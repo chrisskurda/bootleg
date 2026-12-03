@@ -71,6 +71,8 @@ fn local_subnets_only() {
     assert!(in_subnets("127.0.0.1".parse().unwrap(), &[]) && in_subnets("::1".parse().unwrap(), &[]));
     assert!(in_subnets("::ffff:192.168.1.5".parse().unwrap(), &nets), "IPv4-mapped IPv6");
     assert!(!in_subnets("10.0.0.1".parse().unwrap(), &[]), "no interfaces known: refused (fails closed)");
+    let any = [("10.9.9.9".parse().unwrap(), "0.0.0.0".parse().unwrap())];
+    assert!(!in_subnets("8.8.8.8".parse().unwrap(), &any), "an interface with a /0 mask lets nobody in");
     assert!(!local_peer("8.8.8.8".parse().unwrap()) && local_peer("127.0.0.1".parse().unwrap()));
 }
 
@@ -115,6 +117,21 @@ fn identity_and_peers_persist() {
     let mut p = Peers::load(Some(&d.join("peers.json"))); p.add(&a.public, &Hello::new("mac-1", "Desk", "bootleg")).unwrap();
     let q = Peers::load(Some(&d.join("peers.json"))); assert!(q.known(&a.public).is_some());
     let mut q = q; q.forget("mac-1").unwrap(); assert!(Peers::load(Some(&d.join("peers.json"))).list.is_empty());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_key_that_cant_be_read_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = std::env::temp_dir().join(format!("link-key-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d);
+    let f = d.join("link-key");
+    let a = Identity::load_or_create(&f).unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // root reads it anyway: nothing to check then
+    if std::fs::read(&f).is_err() { assert!(Identity::load_or_create(&f).is_err()); }
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(Identity::load_or_create(&f).unwrap().public, a.public);
     let _ = std::fs::remove_dir_all(&d);
 }
 
