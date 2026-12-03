@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Performance (code review, 2026-12-03)
 - Adding libraries with many stem sets: 0.6 s to 0.03 s for 25,000 files with 800 sets. Server rating sync with nothing changed (20,000 tracks): 5.2 s to 6 ms. Checksum verification: about 5× faster. Server rating syncs no longer redraw pages once per rating.
 
+### Fixed
+- **Album art for server tracks reaches the device.** A sync to a device (card, USB, or Wi-Fi to bootleg-pod) sent a server track's audio file and nothing else, so art showed only if it was embedded in the file; the 2026-11-28 change that sends each album's cover image skipped server tracks. Now each album's cover, as the server serves it (Subsonic's getCoverArt, which for Navidrome is its default art when the album has none), is fetched with the tracks and kept beside them as `cover.jpg`, one per album folder (also where a server gives each track its own cover id), and counted in the download size.
+
 ### Added
 - **Device profile format 1 is final**, with two new profiles (the iPhone, and the HPP-L55B handheld). A device finds its profile by the longest model string it matches, then by id: no longer by the order of the files. The profiles and the format's test cases are vendored from bootleg-pod (`vendor/bootleg-devices/`).
 - **Devices: hide storage you never sync, and no disk images or system volumes.** Each storage card has Hide; hidden storage isn't shown or offered for sync, and Devices → Advanced lists it with Show again. Mounted disk images are left out unless Advanced → Show mounted disk images is on (for preparing a card image). The computer's own system and recovery volumes (macOS Recovery and the like, Linux partitions labeled recovery) are never offered. Storage already paired always shows.

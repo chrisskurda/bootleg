@@ -28,8 +28,14 @@ export function relFor(t, local = '') {
  */
 // `coverOf(track)`: the path of an album's cover image beside a local track (cover.jpg, folder.png …), or null. It goes
 // into the album's folder on the device once (players show covers kept beside the files, as well as embedded ones).
-export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, coverOf = () => null }) {
+// `coverSrcOf(track)`: for a server track, a source for its album's cover as the server serves it (getCoverArt: the
+// server's own default art when the album has none), which is fetched like the track and kept beside it as cover.jpg.
+export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, coverOf = () => null, coverSrcOf = () => null }) {
   const files = [], skipped = [], remote = [], seen = new Set();
+  // device folders' cover files already on the way: a server may give every track of an album its own cover id, and one
+  // album's tracks may come from several source folders, but each device folder takes one cover of a name
+  const covers = new Set();
+  const newCover = to => { const k = to.toLowerCase(); if (covers.has(k)) return false; covers.add(k); return true; };
   const add = (track, path, rel) => { if (!seen.has(track)) { seen.add(track); files.push({ track, path, rel }); } };
   // a remote file goes in when it has a local copy; otherwise it is listed to fetch
   const want = (owner, k, src, rel, title) => {
@@ -55,11 +61,18 @@ export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, c
       continue;
     }
     if (!t.src?.path) { skipped.push({ track: key, title: t.title, why: 'not a file' }); continue; }
-    if (t.src.kind === 'remote') { const p = localOf(t.src); if (p) add(key, p, relFor(t, p)); else remote.push({ track: key, src: t.src, title: t.title }); continue; }
+    if (t.src.kind === 'remote') {
+      const p = localOf(t.src), rel = relFor(t, p || '');
+      if (p) add(key, p, rel); else remote.push({ track: key, src: t.src, title: t.title });
+      const cs = coverSrcOf(t), to = `${dir(rel)}/cover.jpg`;
+      // (keyed by the device folder: one server cover shared by two folders goes into both, and is fetched once)
+      if (cs && newCover(to)) want(key, `cover:${dir(rel)}`, cs, to, t.title);
+      continue;
+    }
     const rel = relFor(t);
     add(key, t.src.path, rel);
     const c = coverOf(t);
-    if (c) add(`cover:${dir(c)}`, c, `${dir(rel)}/${base(c)}`);
+    if (c && newCover(`${dir(rel)}/${base(c)}`)) add(`cover:${dir(c)}`, c, `${dir(rel)}/${base(c)}`);
   }
   return { files, skipped, remote };
 }

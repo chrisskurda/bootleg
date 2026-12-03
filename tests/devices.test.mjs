@@ -28,6 +28,18 @@ t('stem set goes as mix + metadata, mix carries the set key', rf[0].track === 'r
   const fc = filesFor([a1, a2], { keyOf, coverOf: t => t.src.path.startsWith('/m/X/Al/') ? '/m/X/Al/cover.jpg' : null });
   const covers = fc.files.filter(x => x.path === '/m/X/Al/cover.jpg');
   t('an album cover goes once, into the album folder on the device', covers.length === 1 && covers[0].rel === relFor(a1).replace(/\/[^/]+$/, '') + '/cover.jpg', JSON.stringify(covers)); }
+{ const r1 = { kind: 'track', title: 'One', artist: 'X', album: 'Al', track: 1, src: { kind: 'remote', path: 'subsonic:c/1', name: '1.flac', remote: { item: { coverId: 'al1' } } } }, r2 = { ...r1, title: 'Two', track: 2, src: { ...r1.src, path: 'subsonic:c/2' } };
+  const csrc = t => ({ kind: 'remote', cover: true, path: 'subsonic:c/cover:al1', name: 'cover.jpg' });
+  const got = filesFor([r1, r2], { keyOf, localOf: s => (s.path === 'subsonic:c/cover:al1' ? '/store/cover.jpg' : '/store/' + s.path.split('/').pop() + '.flac'), coverSrcOf: csrc });
+  const cv = got.files.filter(x => x.path === '/store/cover.jpg');
+  t('a server album\'s cover goes once, beside its tracks, as cover.jpg', cv.length === 1 && cv[0].rel === relFor(r1, '/store/1.flac').replace(/\/[^/]+$/, '') + '/cover.jpg', JSON.stringify(cv));
+  const need = filesFor([r1, r2], { keyOf, localOf: () => null, coverSrcOf: csrc });
+  t('a cover not fetched yet is listed to fetch, once', need.remote.filter(x => x.src.cover).length === 1);
+  const perTrack = filesFor([r1, r2], { keyOf, localOf: s => '/store/' + s.path.split(/[/:]/).pop() + '.jpg', coverSrcOf: t => ({ kind: 'remote', cover: true, path: `subsonic:c/cover:${t.title}`, name: 'cover.jpg' }) });
+  t('a cover id per track still makes one cover.jpg in the album folder', perTrack.files.filter(x => x.rel.endsWith('/cover.jpg')).length === 1);
+  const two = filesFor([r1, { ...r2, album: 'Bl' }], { keyOf, localOf: s => '/store/' + s.path.split(/[/:]/).pop() + '.jpg', coverSrcOf: csrc });
+  const tc = two.files.filter(x => x.rel.endsWith('/cover.jpg'));
+  t('one server cover shared by two album folders goes into both', tc.length === 2 && tc[0].track !== tc[1].track, JSON.stringify(tc)); }
 t('stems only when the card asks for them', filesFor([render], { keyOf, stems: true }).files.some(x => x.rel === 'Stem sets/gm - Night/stems/kick.flac'));
 
 const byKey = new Map([a, b, untagged, render].map(x => [keyOf(x), x]));

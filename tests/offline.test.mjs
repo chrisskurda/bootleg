@@ -22,6 +22,8 @@ t('only plugins that allow offline copies (and local files) can be kept', canKee
 const jo = jobFor(a.src, 'original', { getPlugin, sessionOf }), jh = jobFor(a.src, 'high', { getPlugin, sessionOf }), jf = jobFor(nas.src, 'saver', { getPlugin, sessionOf });
 t('original: the server\'s download, kept as the file it is', jo.id === 'subsonic:c1/a|original' && /download\.view/.test(jo.url) && jo.ext === 'flac' && jo.size === 30e6);
 t('high: converted by the server, sized from the duration', jh.id === 'subsonic:c1/a|high' && /format=mp3&maxBitRate=320/.test(jh.url) && jh.ext === 'mp3' && jh.size === 200 * 320 * 125);
+{ const cs = { ...a.src, cover: true, name: 'cover.jpg', path: 'subsonic:c1/cover:al1', remote: { ...a.src.remote, item: { ...a.src.remote.item, coverId: 'al1' } } }, jc = jobFor(cs, 'high', { getPlugin, sessionOf });
+  t('a server album\'s cover is a job of its own: getCoverArt, one image whatever the quality', jc.id === 'subsonic:c1/cover:al1|cover' && /getCoverArt\.view/.test(jc.url) && /id=al1/.test(jc.url) && jc.ext === 'jpg' && jc.fp === 'cover:al1' && jc.size > 0); }
 t('local files are copied as they are, whatever quality is asked', jf.id === '/Volumes/NAS/x.flac|original' && jf.path === nas.src.path && !jf.url);
 
 const rules = [{ type: 'playlist', id: 'p1', name: 'TestPlaylist' }, { type: 'album', key: 'X\u0000Y', name: 'Y' }];
