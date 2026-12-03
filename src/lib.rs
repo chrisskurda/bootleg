@@ -38,6 +38,20 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 fn b64() -> base64::engine::GeneralPurpose { base64::engine::general_purpose::STANDARD }
 fn noise_err(e: snow::Error) -> String { format!("noise: {e}") }
 
+/// Write a file and flush it before it is renamed into place, so a power loss doesn't leave an empty one. `private`:
+/// readable by its owner only, from the moment it exists.
+fn write_flushed(file: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)] if private { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+    let mut f = o.open(file)?;
+    // a leftover from an earlier try keeps its old mode; filesystems without modes (FAT) refuse, which is fine
+    #[cfg(unix)] if private { use std::os::unix::fs::PermissionsExt; let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600)); }
+    #[cfg(not(unix))] let _ = private;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 // ------------------------------------------------------------------ identity and peers
 /// A long-term X25519 key pair (spec §1).
 #[derive(Clone)]
@@ -49,12 +63,17 @@ impl Identity {
     }
     /// The player's key file (64 bytes: private, then public), made on first use with mode 0600.
     pub fn load_or_create(file: &Path) -> Result<Identity, String> {
-        if let Ok(b) = std::fs::read(file) { if b.len() == 64 { return Ok(Identity { private: b[..32].to_vec(), public: b[32..].to_vec() }) } }
+        match std::fs::read(file) {
+            Ok(b) if b.len() == 64 => return Ok(Identity { private: b[..32].to_vec(), public: b[32..].to_vec() }),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            // a key that is there but can't be read now is not replaced: every pairing hangs on it
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        }
         let id = Identity::generate()?;
         if let Some(d) = file.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, [id.private.as_slice(), id.public.as_slice()].concat()).map_err(|e| e.to_string())?;
-        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
+        write_flushed(&tmp, &[id.private.as_slice(), id.public.as_slice()].concat(), true).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, file).map_err(|e| e.to_string())?;
         Ok(id)
     }
@@ -92,7 +111,7 @@ impl Peers {
         let Some(f) = &self.file else { return Ok(()) };
         if let Some(d) = f.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
         let tmp = f.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.list).unwrap_or_default()).and_then(|_| std::fs::rename(&tmp, f)).map_err(|e| e.to_string())
+        write_flushed(&tmp, &serde_json::to_vec_pretty(&self.list).unwrap_or_default(), false).and_then(|_| std::fs::rename(&tmp, f)).map_err(|e| e.to_string())
     }
 }
 
@@ -280,7 +299,8 @@ pub fn listen() -> io::Result<TcpListener> { TcpListener::bind(("0.0.0.0", DEFAU
 pub fn in_subnets(ip: IpAddr, nets: &[(IpAddr, IpAddr)]) -> bool {
     if ip.is_loopback() { return true }
     let ip = match ip { IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)), v => v };
-    nets.iter().any(|(net, mask)| match (ip, net, mask) {
+    // a /0 mask (some tunnel interfaces report one) would let every address in, so it matches nothing
+    nets.iter().filter(|(_, mask)| !mask.is_unspecified()).any(|(net, mask)| match (ip, net, mask) {
         (IpAddr::V4(a), IpAddr::V4(n), IpAddr::V4(m)) => u32::from(a) & u32::from(*m) == u32::from(*n) & u32::from(*m),
         (IpAddr::V6(a), IpAddr::V6(n), IpAddr::V6(m)) => u128::from(a) & u128::from(*m) == u128::from(*n) & u128::from(*m),
         _ => false,
