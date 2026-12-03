@@ -133,8 +133,11 @@ impl Device {
         let mut d = Device { volume: volume.to_path_buf(), config, manifest, recovered: None };
         // a sync running now in this process is not interrupted: recovering it would delete its temporary copies,
         // rewrite the manifest under it and end its journal (seen as "No such file" on rename, 2026-11-28)
-        if !applying::is_applying(volume) {
-            d.recovered = journal::recover(&mut d)?;
+        // recovery takes the same guard as a sync, so none can start (and no second recovery) while it runs
+        if journal::path(&d).exists() {
+            if let Some(_guard) = applying::begin(volume) {
+                d.recovered = journal::recover(&mut d)?;
+            }
         }
         Ok(d)
     }

@@ -213,7 +213,8 @@ pub fn ack(file: &OutboxFile) -> Result<()> {
     }
     if bytes.len() == read { return std::fs::remove_file(p).map_err(|e| io_err(p, e)) }
     let tmp = p.with_extension("jsonl.tmp");
-    std::fs::write(&tmp, &bytes[read..]).map_err(|e| io_err(&tmp, e))?;
+    // flushed first: these events exist nowhere else
+    std::fs::File::create(&tmp).and_then(|mut f| f.write_all(&bytes[read..]).and_then(|_| f.sync_all())).map_err(|e| io_err(&tmp, e))?;
     std::fs::rename(&tmp, p).map_err(|e| io_err(p, e))
 }
 

@@ -134,6 +134,9 @@ pub fn plan(dev: &Device, items: &[Item], playlists: &[PlaylistSpec], disk: &Dis
         }
     }
 
+    // a set, not a scan of `deletes` per collision: a mirror that re-keys a whole library collides on every track
+    let freed_keys: HashSet<String> = deletes.iter().filter_map(|o| if let Op::Delete { path, .. } = o { Some(key(path)) } else { None }).collect();
+
     // 2. what each wanted track needs
     for it in items {
         // only audio is the player's business: covers, stem-set details and other side files go as they are
@@ -170,7 +173,7 @@ pub fn plan(dev: &Device, items: &[Item], playlists: &[PlaylistSpec], disk: &Dis
                 let old = other.map(|e| (Op::Delete { path: e.path.clone(), size: e.size }, e.size));
                 let mut d = wanted_path.clone();
                 let mut n = 0;
-                while taken.contains(&key(&d)) || (!m.contains(&d) && dev.abs(&d).exists()) || (m.contains(&d) && !deletes.iter().any(|op| matches!(op, Op::Delete { path, .. } if key(path) == key(&d)))) {
+                while taken.contains(&key(&d)) || (!m.contains(&d) && dev.abs(&d).exists()) || (m.contains(&d) && !freed_keys.contains(&key(&d))) {
                     n += 1;
                     if n > 99 {
                         break;
@@ -197,7 +200,8 @@ pub fn plan(dev: &Device, items: &[Item], playlists: &[PlaylistSpec], disk: &Dis
     }
 
     // 3. space
-    let freed: u64 = deletes.iter().map(|o| if let Op::Delete { size, .. } = o { *size } else { 0 }).sum();
+    // saturating: sizes come from the medium's manifest and, over Wi-Fi, from the computer
+    let freed: u64 = deletes.iter().map(|o| if let Op::Delete { size, .. } = o { *size } else { 0 }).fold(0, u64::saturating_add);
     let keep_free = cfg.keep_free().map_err(Error::Refused)?;
     let mut budget = disk.free as i128 - keep_free as i128;
     if let Some(pct) = cfg.fill.max_use {
@@ -229,16 +233,17 @@ pub fn plan(dev: &Device, items: &[Item], playlists: &[PlaylistSpec], disk: &Dis
             }
         }
     }
-    p.bytes_freed = freed + chosen.iter().map(|c| c.2).sum::<u64>();
+    p.bytes_freed = chosen.iter().map(|c| c.2).fold(freed, u64::saturating_add);
     let replaced_old: Vec<Op> = chosen.iter_mut().filter_map(|c| c.3.take()).collect();
-    p.bytes_in = chosen.iter().map(|c| c.1).sum();
+    p.bytes_in = chosen.iter().map(|c| c.1).fold(0, u64::saturating_add);
 
     // 4. playlists (Playlists/ under the managed root), pointing at where each track ends up
     let pl_dir = if cfg.root.is_empty() { "Playlists".to_string() } else { format!("{}/Playlists", cfg.root) };
     let ext = prof.playlist_ext();
     let mut pl_paths = HashSet::new();
     for pl in playlists {
-        let dest = safe_path(&cfg.root, &format!("Playlists/{}.{ext}", pl.name), prof);
+        // a slash in a playlist's name is part of the name: a subfolder would break the relative paths inside it
+        let wanted_path = safe_path(&cfg.root, &format!("Playlists/{}.{ext}", pl.name.replace(['/', '\\'], "_")), prof);
         if !pl.tracks.iter().any(|t| placed.contains_key(t)) {
             p.skipped.push((format!("playlist:{}", pl.name), Skip::EmptyPlaylist));
             continue;
@@ -250,6 +255,17 @@ pub fn plan(dev: &Device, items: &[Item], playlists: &[PlaylistSpec], disk: &Dis
                 text.push_str(&if prof.path_sep == "\\" { rel.replace('/', "\\") } else { rel });
                 text.push('\n');
             }
+        }
+        // two playlists whose names come out the same must not write over each other
+        let mut dest = wanted_path.clone();
+        let mut n = 0;
+        while n <= 99 && (pl_paths.contains(&key(&dest)) || taken.contains(&key(&dest))) {
+            n += 1;
+            dest = alternative(&wanted_path, n);
+        }
+        if n > 99 {
+            p.skipped.push((format!("playlist:{}", pl.name), Skip::NameTaken));
+            continue;
         }
         let content = if ext == "m3u" { text.chars().map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }).collect() } else { text.into_bytes() };
         let mine = m.get(&dest).is_some();

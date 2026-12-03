@@ -1,11 +1,12 @@
 //! Carry out a plan (device format §4): journal first, copies to `.bootleg-tmp` then renamed, manifest
 //! updated after each file, compacted at the end. Safe to interrupt at any point.
-use crate::config::Mode;
+use crate::config::{Mode, FORMAT};
 use crate::journal::{self, tmp_of, Intent};
 use crate::manifest::{Entry, Kind};
 use crate::plan::{Op, Plan};
 use crate::{hash_file, hex, io_err, now, Device, Error, Result};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -147,8 +148,28 @@ fn prune_empty(dev: &Device, rel: &str) {
     }
 }
 
+/// The volume must still hold the medium that was opened: a card swapped under the same mount point since then would
+/// otherwise be written and deleted from by the old card's manifest.
+fn same_medium(dev: &Device) -> Result<()> {
+    let file = dev.meta_dir().join("device.toml");
+    let text = match std::fs::read_to_string(&file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Error::NotPaired),
+        Err(e) => return Err(io_err(&file, e)),
+    };
+    let table = text.parse::<toml::Table>().map_err(|e| Error::Parse(file.clone(), e.to_string()))?;
+    if let Some(f) = table.get("format").and_then(|f| f.as_integer()).filter(|&f| f > FORMAT as i64) {
+        return Err(Error::NewerFormat(f as u32));
+    }
+    if table.get("id").and_then(|i| i.as_str()) != Some(dev.config.id.as_str()) {
+        return Err(Error::Refused("different storage is there now than the sync was planned for; check again".into()));
+    }
+    Ok(())
+}
+
 pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transcoder: Option<&dyn Transcoder>) -> Result<Report> {
     let _running = crate::applying::begin(&dev.volume).ok_or_else(|| Error::Refused("a sync is already running on this device".into()))?;
+    same_medium(dev)?;
     if let Some(n) = plan.short_by {
         if dev.config.mode == Mode::Mirror {
             return Err(Error::Refused(format!("the selection does not fit: {n} bytes short. Choose less, free space, or use fill mode")));
@@ -161,6 +182,9 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
             Op::Copy { dest, replaces: true, .. } | Op::Playlist { dest, replaces: true, .. } => (dest, true),
             Op::Copy { dest, .. } | Op::Playlist { dest, .. } => (dest, false),
         };
+        if !crate::names::stays_inside(path) {
+            return Err(Error::Refused(format!("{path} is not a path on this device")));
+        }
         let mine = dev.manifest.contains(path);
         if mine_required && !mine {
             return Err(Error::Refused(format!("{path} is not bootleg's file; not replacing or deleting it")));
@@ -184,6 +208,8 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
     journal::begin(dev, &intents)?;
 
     let mut r = Report::default();
+    // tracks whose copy failed: their older copy in another format must stay
+    let mut not_written: HashSet<&str> = HashSet::new();
     let total = plan.ops.len();
     for (i, op) in plan.ops.iter().enumerate() {
         if progress.cancelled() {
@@ -192,6 +218,10 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
         }
         match op {
             Op::Delete { path, .. } => {
+                // the old copy goes only once its replacement is written (it would otherwise be the only one)
+                if dev.manifest.get(path).and_then(|e| e.track.as_deref()).is_some_and(|t| not_written.contains(t)) {
+                    continue;
+                }
                 progress.step(i, total, &format!("delete {path}"));
                 let abs = dev.abs(path);
                 // its macOS companion goes with it (a Mac removes it itself; another computer would leave it behind)
@@ -250,6 +280,7 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
                     Err(e) => {
                         let _ = std::fs::remove_file(&tmp);
                         r.failed.push((dest.clone(), e.to_string()));
+                        not_written.insert(track);
                     }
                 }
             }
@@ -261,8 +292,10 @@ pub fn apply(dev: &mut Device, plan: &Plan, progress: &mut dyn Progress, transco
                         std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
                     }
                     let tmp = tmp_of(&abs);
-                    std::fs::write(&tmp, content).map_err(|e| io_err(&tmp, e))?;
-                    std::fs::rename(&tmp, &abs).map_err(|e| io_err(&abs, e))
+                    // flushed before the rename (§4), or a pulled card can keep the new name with nothing in it
+                    std::fs::File::create(&tmp).and_then(|mut f| f.write_all(content).and_then(|_| f.sync_all()))
+                        .and_then(|_| std::fs::rename(&tmp, &abs))
+                        .map_err(|e| { let _ = std::fs::remove_file(&tmp); io_err(&abs, e) })
                 })();
                 match res {
                     Ok(()) => {

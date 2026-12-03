@@ -290,6 +290,8 @@ fn main() {
         "player" => {
             let v = vol();
             let id = flag(&args, "--id").unwrap_or_else(|| die("--id"));
+            // nothing is written to a volume until it is paired (SAFE-POD-002)
+            open(&v);
             let rec = players::PlayerRecord { id, name: flag(&args, "--name").unwrap_or_default(), model: flag(&args, "--model").unwrap_or_default(), app: format!("bootleg-sync {}", env!("CARGO_PKG_VERSION")), last_seen: 0, network: false, public_key: None, plays: vec![], extra: Default::default() };
             players::touch(Path::new(&v), &rec).unwrap_or_else(|e| die(e));
             println!("recorded");

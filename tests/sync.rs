@@ -465,3 +465,143 @@ fn side_files_are_copied_as_they_are() {
     assert_eq!((r.transcoded, r.failed.len()), (1, 0), "{:?}", r.failed);
     assert!(t.file("Music/A/Album/02 b.mp3").is_file());
 }
+
+/// The manifest, the journal and a plan are all that decide what is deleted or written; a path in any of them that
+/// leaves the volume is never honored.
+#[test]
+fn paths_that_leave_the_volume_are_never_honored() {
+    let f = fixture();
+    let dev = Device::init(&f.vol, "Card", "generic", Mode::Mirror, "Music").unwrap();
+    let outside = f.vol.parent().unwrap().join("outside.txt");
+    let outside_tmp = f.vol.parent().unwrap().join("other.bootleg-tmp");
+    fs::write(&outside, b"not on the card").unwrap();
+    fs::write(&outside_tmp, b"not on the card either").unwrap();
+    fs::write(dev.meta_dir().join("manifest.jsonl"), format!("{{\"format\":1,\"device\":\"{}\"}}\n{{\"path\":\"../outside.txt\",\"size\":15,\"sha256\":\"x\",\"kind\":\"track\",\"track\":\"t:gone\"}}\n", dev.config.id)).unwrap();
+    fs::write(journal::path(&dev), "{\"op\":\"copy\",\"path\":\"../other\"}\n").unwrap();
+    let mut dev = Device::open(&f.vol).unwrap();
+    assert!(dev.manifest.is_empty(), "the entry is ignored");
+    sync(&mut dev, &[], &[]);
+    assert!(outside.exists() && outside_tmp.exists());
+    let it = f.track("x.mp3", b"x");
+    let mut p = plan(&dev, &[], &[], &BIG, &PlanOptions::default()).unwrap();
+    p.ops = vec![Op::Copy { track: it.track, src: it.src, range: None, dest: "../escaped.mp3".into(), size: 1, src_fp: "x".into(), transcode: None, replaces: false }];
+    assert!(matches!(apply(&mut dev, &p, &mut (), None), Err(Error::Refused(_))));
+    assert!(!f.vol.parent().unwrap().join("escaped.mp3").exists());
+}
+
+/// An old copy in another format goes only once its replacement is written; a failed conversion must not leave
+/// the track gone from the card.
+#[test]
+fn a_failed_conversion_keeps_the_old_copy() {
+    struct Fails;
+    impl Transcoder for Fails {
+        fn transcode(&self, _: &Path, _: &Path, _: &str) -> Result<(), String> { Err("no".into()) }
+    }
+    for mode in [Mode::Add, Mode::Mirror] {
+        let f = fixture();
+        let mut dev = Device::init(&f.vol, "Card", "generic", mode, "Music").unwrap();
+        let a = f.track("A/x.flac", b"flac");
+        sync(&mut dev, &[a.clone()], &[]);
+        dev.config.profile.codecs = vec!["mp3".into()];
+        let changed = Item { src_fp: "changed".into(), ..a };
+        let p = plan(&dev, &[changed], &[], &BIG, &PlanOptions { can_transcode: true }).unwrap();
+        assert_eq!(p.ops.len(), 2, "{:?}", p.ops);
+        let r = apply(&mut dev, &p, &mut (), Some(&Fails)).unwrap();
+        assert_eq!((r.failed.len(), r.deleted), (1, 0));
+        assert_eq!(fs::read(f.file("Music/A/x.flac")).unwrap(), b"flac");
+        assert!(Device::open(&f.vol).unwrap().manifest.contains("Music/A/x.flac"));
+    }
+}
+
+/// A power loss can leave bytes that aren't text; that costs the damaged lines, not the whole medium.
+#[test]
+fn a_damaged_manifest_or_journal_still_opens() {
+    let f = fixture();
+    let mut dev = Device::init(&f.vol, "Card", "generic", Mode::Add, "Music").unwrap();
+    sync(&mut dev, &[f.track("A/1.flac", b"1")], &[]);
+    let m = dev.meta_dir().join("manifest.jsonl");
+    let mut bytes = fs::read(&m).unwrap();
+    bytes.extend_from_slice(b"\xff\xfe\x00garbage\n");
+    fs::write(&m, bytes).unwrap();
+    fs::write(journal::path(&dev), b"\xff\xfe\n{\"op\":\"delete\",\"path\":\"Music/A/9.flac\"}\n").unwrap();
+    let d = Device::open(&f.vol).unwrap();
+    assert_eq!(d.manifest.len(), 1);
+    assert!(!journal::path(&d).exists());
+}
+
+#[test]
+fn playlist_names_neither_nest_nor_collide() {
+    let f = fixture();
+    let mut dev = Device::init(&f.vol, "Card", "generic", Mode::Mirror, "Music").unwrap();
+    let a = f.track("A/1.flac", b"a");
+    let b = f.track("B/2.flac", b"b");
+    let lists = [
+        PlaylistSpec { name: "AC/DC".into(), tracks: vec![a.track.clone()] },
+        PlaylistSpec { name: "Mix".into(), tracks: vec![a.track.clone()] },
+        PlaylistSpec { name: "mix".into(), tracks: vec![b.track.clone()] },
+    ];
+    sync(&mut dev, &[a.clone(), b.clone()], &lists);
+    let read = |p: &str| fs::read_to_string(f.file(p)).unwrap();
+    assert_eq!(read("Music/Playlists/AC_DC.m3u8"), "#EXTM3U\n../A/1.flac\n");
+    assert_eq!(read("Music/Playlists/Mix.m3u8"), "#EXTM3U\n../A/1.flac\n");
+    assert_eq!(read("Music/Playlists/mix (bootleg).m3u8"), "#EXTM3U\n../B/2.flac\n");
+    assert!(plan(&dev, &[a, b], &lists, &BIG, &PlanOptions::default()).unwrap().is_noop(), "stable on the next sync");
+}
+
+/// A playlist rewritten just before the card was pulled: the manifest must take the new content.
+#[test]
+fn an_interrupted_playlist_rewrite_is_recorded() {
+    let f = fixture();
+    let mut dev = Device::init(&f.vol, "Card", "generic", Mode::Add, "Music").unwrap();
+    let a = f.track("A/1.flac", b"a");
+    sync(&mut dev, &[a.clone()], &[PlaylistSpec { name: "P".into(), tracks: vec![a.track.clone()] }]);
+    fs::write(f.file("Music/Playlists/P.m3u8"), b"#EXTM3U\nnew content\n").unwrap();
+    journal::begin(&dev, &[journal::Intent { op: "copy".into(), path: "Music/Playlists/P.m3u8".into(), track: None, src: None, kind: Some(Kind::Playlist) }]).unwrap();
+    let d = Device::open(&f.vol).unwrap();
+    assert_eq!(d.recovered.as_ref().unwrap().adopted.len(), 1);
+    assert!(d.verify().unwrap().changed.is_empty());
+}
+
+/// A card swapped under the same mount point between planning and syncing must not be touched with the other
+/// card's manifest.
+#[test]
+fn a_swapped_card_is_refused() {
+    let f = fixture();
+    let mut dev = Device::init(&f.vol, "Card", "generic", Mode::Mirror, "Music").unwrap();
+    sync(&mut dev, &[f.track("A/1.flac", b"a")], &[]);
+    let p = plan(&dev, &[], &[], &BIG, &PlanOptions::default()).unwrap();
+    // the other card: another id, and the user's own file where the first card had bootleg's
+    fs::remove_dir_all(f.file(".bootleg")).unwrap();
+    Device::init(&f.vol, "Other", "generic", Mode::Add, "Music").unwrap();
+    fs::write(f.file("Music/A/1.flac"), b"the user's").unwrap();
+    assert!(matches!(apply(&mut dev, &p, &mut (), None), Err(Error::Refused(_))));
+    assert_eq!(fs::read(f.file("Music/A/1.flac")).unwrap(), b"the user's");
+    fs::remove_dir_all(f.file(".bootleg")).unwrap();
+    assert!(matches!(apply(&mut dev, &p, &mut (), None), Err(Error::NotPaired)));
+    assert!(!f.file(".bootleg").exists());
+}
+
+#[test]
+fn only_player_records_are_listed_and_an_empty_drop_removes_nothing() {
+    let f = fixture();
+    let mut dev = Device::init(&f.vol, "Card", "pod", Mode::Add, "Music").unwrap();
+    let rec = players::PlayerRecord { id: "pod-1".into(), ..Default::default() };
+    players::touch(&f.vol, &rec).unwrap();
+    // a temporary copy left by a power loss
+    fs::copy(players::file_of(&f.vol, "pod-1"), f.file(".bootleg/players/pod-1.bootleg-tmp")).unwrap();
+    assert_eq!(players::list(&f.vol).len(), 1);
+    let sealed = bootleg_sync::sources::sealed_path(&f.vol, "pod-1", "c1");
+    fs::create_dir_all(sealed.parent().unwrap()).unwrap();
+    fs::write(&sealed, "x").unwrap();
+    let owner = bootleg_sync::config::Owner { player: Some("pod-1".into()), name: "Pod".into(), ..Default::default() };
+    bootleg_sync::owner::set_owner(&mut dev, owner, &[String::new()], None).unwrap();
+    assert!(sealed.exists());
+}
+
+#[test]
+fn the_tool_records_no_player_on_an_unpaired_volume() {
+    let f = fixture();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bootleg-sync")).args(["player", f.vol.to_str().unwrap(), "--id", "x"]).output().unwrap();
+    assert!(!out.status.success());
+    assert!(!f.file(".bootleg").exists());
+}

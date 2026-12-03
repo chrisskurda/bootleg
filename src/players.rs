@@ -58,7 +58,8 @@ pub fn touch(volume: &Path, rec: &PlayerRecord) -> Result<()> {
 
 pub fn list(volume: &Path) -> Vec<PlayerRecord> {
     let mut v: Vec<PlayerRecord> = std::fs::read_dir(dir(volume))
-        .map(|r| r.flatten().filter_map(|e| std::fs::read_to_string(e.path()).ok()).filter_map(|t| toml::from_str(&t).ok()).collect())
+        // only records: a temporary copy left by a power loss is not another player
+        .map(|r| r.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "toml")).filter_map(|e| std::fs::read_to_string(e.path()).ok()).filter_map(|t| toml::from_str(&t).ok()).collect())
         .unwrap_or_default();
     v.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
     v

@@ -33,7 +33,13 @@ impl KeyPair {
     fn from_secret(secret: [u8; 32]) -> KeyPair { KeyPair { public: MontgomeryPoint::mul_base_clamped(secret).to_bytes(), secret } }
     /// The key pair kept in `file` (base64 of the secret half, readable by its owner only), made on first use.
     pub fn load_or_create(file: &Path) -> Result<KeyPair, String> {
-        if let Ok(t) = std::fs::read_to_string(file) {
+        let read = match std::fs::read_to_string(file) {
+            Ok(t) => Some(t),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            // a key that is there but can't be read now is not replaced: everything sealed to it would be lost
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        };
+        if let Some(t) = read {
             let b = B64.decode(t.trim()).map_err(|e| format!("{}: {e}", file.display()))?;
             let s: [u8; 32] = b.try_into().map_err(|_| format!("{}: not a key", file.display()))?;
             return Ok(KeyPair::from_secret(s));
@@ -41,11 +47,23 @@ impl KeyPair {
         let kp = KeyPair::generate()?;
         if let Some(d) = file.parent() { std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?; }
         let tmp = file.with_extension("tmp");
-        std::fs::write(&tmp, B64.encode(kp.secret)).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)); }
+        write_private(&tmp, B64.encode(kp.secret).as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, file).map_err(|e| format!("{}: {e}", file.display()))?;
         Ok(kp)
     }
+}
+
+/// A new file only its owner can read, flushed (so a power loss doesn't leave an empty key behind)
+fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); }
+    let mut f = o.open(file)?;
+    // a leftover from an earlier try keeps its old mode; filesystems without modes (FAT) refuse, which is fine
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600)); }
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 pub fn encode_key(k: &[u8; 32]) -> String { B64.encode(k) }

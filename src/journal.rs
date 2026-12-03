@@ -61,14 +61,16 @@ pub struct Recovery {
 
 pub(crate) fn recover(dev: &mut Device) -> Result<Option<Recovery>> {
     let p = path(dev);
-    let text = match std::fs::read_to_string(&p) {
+    let bytes = match std::fs::read(&p) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_err(&p, e)),
     };
     let mut r = Recovery::default();
-    for line in text.lines() {
+    // lossy: garbage left by a power loss costs its own lines, not the whole medium
+    for line in String::from_utf8_lossy(&bytes).lines() {
         let Ok(i) = serde_json::from_str::<Intent>(line) else { continue };
+        if !crate::names::stays_inside(&i.path) { continue }
         let abs = dev.abs(&i.path);
         match i.op.as_str() {
             "copy" => {
@@ -81,7 +83,8 @@ pub(crate) fn recover(dev: &mut Device) -> Result<Option<Recovery>> {
                 if !abs.is_file() {
                     continue;
                 }
-                let old = dev.manifest.get(&i.path).map(|e| (e.src == i.src, e.size, e.sha256.clone()));
+                // playlists have no source fingerprint, so only their content can say whether the manifest is current
+                let old = dev.manifest.get(&i.path).map(|e| (i.src.is_some() && e.src == i.src, e.size, e.sha256.clone()));
                 if matches!(old, Some((true, _, _))) {
                     continue;
                 }
