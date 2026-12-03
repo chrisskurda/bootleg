@@ -19,7 +19,12 @@ export function activate(api) {
     get on() { return !!this.token && !this.error; },
     async init() {
       this.token = await api.secrets.get('listenbrainzToken'); this.user = ''; this.error = ''; if (!this.token) return;
-      try { const j = await (await net(`${LB}/1/validate-token`, { headers: { Authorization: `Token ${this.token}` } })).json(); if (j.valid) this.user = j.user_name; else this.error = 'The token was not accepted. Copy it again from your ListenBrainz settings.'; }
+      try {
+        const r = await net(`${LB}/1/validate-token`, { headers: { Authorization: `Token ${this.token}` } }), j = await r.json();
+        if (j.valid) this.user = j.user_name;
+        else if (j.valid === false || r.status === 401) this.error = 'The token was not accepted. Copy it again from your ListenBrainz settings.';
+        else throw new Error(`server answered ${r.status}`);      // busy or down: says nothing about the token
+      }
       catch (e) { this.user = ''; note(`ListenBrainz: could not check the token (${e.message || e}); listens wait in the queue`, true); }
     },
     async post(body) {
@@ -27,7 +32,8 @@ export function activate(api) {
       if (r.ok) return { ok: true };
       if (r.status === 401) return { action: 'auth', msg: 'The token was refused. Copy it again from your ListenBrainz settings.' };
       if (r.status === 429) return { action: 'retry', wait: (+r.headers.get('X-RateLimit-Reset-In') || 10) * 1000, msg: 'rate limited' };
-      if (r.status >= 500) return { action: 'retry', msg: `server error ${r.status}` };
+      // only "this listen is wrong" drops it; anything else (a proxy's 403 or 404, a timeout) keeps it for later
+      if (r.status !== 400 && r.status !== 413) return { action: 'retry', msg: `server error ${r.status}` };
       return { action: 'drop', msg: `refused (${r.status}): ${(await r.text().catch(() => '')).slice(0, 200)}` };
     },
     nowPlaying(l) { return this.post(lbBody('playing_now', [l], client)); },
@@ -66,14 +72,17 @@ export function activate(api) {
   const services = [lb, lfm];
 
   // ── sending ─────────────────────────────────────────────────────────────────────────────────────────────────────
-  let sending = false;
+  let sending = false, stopped = false;
   async function flush() {
-    if (sending) return; sending = true;
+    if (sending || stopped) return; sending = true;
     try {
       for (const s of services) {
         while (s.on && queue.ready(s.id) && queue.count(s.id)) {
           const batch = queue.take(s.id, s.single ? 1 : s.batch); let r;
           try { r = await s.submit(batch.map(x => x.listen)); } catch (e) { r = { action: 'retry', msg: e.message || String(e) }; }
+          // stopped (or restarted for a changed setting) while sending: the new instance owns the saved queue now, and
+          // writing ours over it would lose what it has counted. Sending a listen twice is the lesser harm.
+          if (stopped) return;
           if (r.ok) { queue.done(batch); queue.ok(s.id); note(`${s.name}: sent ${batch.length === 1 ? `“${batch[0].listen.title}”` : `${batch.length} listens`}`); continue; }
           if (r.action === 'auth') { s.error = r.msg; note(`${s.name}: ${r.msg}`, true); break; }
           if (r.action === 'drop') { if (batch.length > 1) { s.single = true; continue; } queue.done(batch); note(`${s.name}: dropped “${batch[0].listen.title}”: ${r.msg}`, true); continue; }      // a refused batch: go one by one to find the listen it refuses
@@ -126,7 +135,7 @@ export function activate(api) {
 
   Promise.all(services.map(s => s.init())).then(() => { paint(); flush(); });
   return {
-    stop() { clearInterval(timer); clearInterval(retry); globalThis.removeEventListener?.('online', onOnline); remove(); },
+    stop() { stopped = true; clearInterval(timer); clearInterval(retry); globalThis.removeEventListener?.('online', onOnline); remove(); },
     status() {
       const on = services.filter(s => s.on).map(s => s.name + (s.user ? ` (${s.user})` : '')), bad = services.filter(s => s.error).map(s => `${s.name}: sign in again`), n = queue.count();
       return [paused ? 'paused' : on.length ? on.join(', ') : 'not set up', ...bad, n ? `${n} waiting` : ''].filter(Boolean).join(' · ');

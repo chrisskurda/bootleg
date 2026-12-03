@@ -3,12 +3,17 @@
 use crate::{accuraterip as ar, backend::{self, Backend, DriveInfo, ReadOpts}, rip::{self, RipRequest}, secure::{Hooks, ReadError}, toc::{lba_to_msf, Toc}};
 use bootleg_plugin_api::{jobs, JobEvent};
 use serde::Serialize;
-use std::{sync::{Mutex, OnceLock}, time::Duration};
+use std::{sync::{Mutex, MutexGuard, OnceLock, TryLockError}, time::Duration};
 use tauri::{ipc::Channel, plugin::{Builder, TauriPlugin}, Runtime};
 
 fn backend() -> &'static dyn Backend { static B: OnceLock<Box<dyn Backend>> = OnceLock::new(); B.get_or_init(backend::platform).as_ref() }
 /// One rip at a time per app: drives are shared hardware, and two readers on one drive would thrash it.
 fn busy() -> &'static Mutex<()> { static M: OnceLock<Mutex<()>> = OnceLock::new(); M.get_or_init(|| Mutex::new(())) }
+
+/// Take the lock if it is free. A rip that crashed poisons it; it guards no data, so that must not end all ripping.
+fn claim(m: &Mutex<()>) -> Result<MutexGuard<'_, ()>, String> {
+    match m.try_lock() { Ok(g) => Ok(g), Err(TryLockError::Poisoned(p)) => Ok(p.into_inner()), Err(TryLockError::WouldBlock) => Err("another rip is running".into()) }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,7 +41,7 @@ fn accuraterip(toc: &Toc) -> Option<Vec<ar::Response>> {
     if std::env::var_os("BOOTLEG_CD_OFFLINE").is_some() { return None; }   // tests and the self-test never touch the network
     let url = format!("http://www.accuraterip.com/accuraterip/{}", toc.accuraterip_path());
     match ureq::get(&url).timeout(Duration::from_secs(15)).call() {
-        Ok(r) => { let mut b = vec![]; std::io::Read::read_to_end(&mut r.into_reader(), &mut b).ok()?; let (i1, i2) = toc.accuraterip_ids(); Some(ar::parse(&b, (i1, i2, toc.cddb_id()))) }
+        Ok(r) => { let mut b = vec![]; std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), 4 << 20), &mut b).ok()?; /* an entry is a few KB; over plain HTTP, so bounded */ let (i1, i2) = toc.accuraterip_ids(); Some(ar::parse(&b, (i1, i2, toc.cddb_id()))) }
         Err(ureq::Error::Status(404, _)) => Some(vec![]),
         Err(_) => None,
     }
@@ -45,7 +50,7 @@ fn accuraterip(toc: &Toc) -> Option<Vec<ar::Response>> {
 #[tauri::command]
 fn rip(drive: String, request: RipRequest, on_event: Channel<JobEvent>) -> u64 {
     jobs().spawn(on_event, move |ctx| {
-        let _guard = busy().try_lock().map_err(|_| "another rip is running".to_string())?;
+        let _guard = claim(busy())?;
         let mut d = backend().open(&drive).map_err(|e| e.to_string())?;
         let toc = d.toc().map_err(|e| e.to_string())?;
         ctx.progress(0.0, "Looking the disc up in AccurateRip…");
@@ -103,6 +108,16 @@ async fn probe(drive: String) -> Probe {
         step(&mut p, "MCN / barcode", true, d.mcn().unwrap_or("none on this disc".into()));
         p
     }).await.unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn a_crashed_rip_does_not_lock_out_the_next_one() {
+        let m = Mutex::new(());
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _g = m.lock().unwrap(); panic!("the rip crashed") }));
+        let g = claim(&m).expect("free again"); assert!(claim(&m).is_err()); drop(g);
+    }
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {

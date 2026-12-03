@@ -4,6 +4,9 @@ All notable changes to this plugin. It is versioned on its own, apart from the a
 
 ## [Unreleased]
 
+### Fixed
+- One failed request no longer makes every later lookup fail.
+
 ## [0.1.0] - 2026-11-26
 ### Added
 - A metadata provider: albums looked up by title and artist (and discs by disc id), only when asked.

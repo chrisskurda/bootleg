@@ -35,14 +35,16 @@ pub fn fingerprint_file(path: &Path) -> Result<Print, String> {
     let rate = track.codec_params.sample_rate.ok_or("no sample rate")?; let ch = track.codec_params.channels.map(|c| c.count()).unwrap_or(2) as u32;
     let mut dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| e.to_string())?;
     let config = Configuration::preset_test2(); let mut p = Fingerprinter::new(&config); p.start(rate, ch).map_err(|e| format!("{e:?}"))?;
-    let limit = (MAX_SECONDS * rate as f64) as u64; let mut fed = 0u64; let mut sb: Option<SampleBuffer<i16>> = None;
+    let limit = (MAX_SECONDS * rate as f64) as u64; let mut fed = 0u64; let mut end = 0u64; let mut sb: Option<SampleBuffer<i16>> = None;
     loop {
         let pkt = match fmt.next_packet() { Ok(p) => p, Err(Error::IoError(_)) | Err(Error::ResetRequired) => break, Err(e) => return Err(e.to_string()) };
         if pkt.track_id() != track.id { continue; }
+        end = end.max(pkt.ts() + pkt.dur());
         if fed >= limit { continue; }      // keep reading packets only to learn the length when the header doesn't say
         match dec.decode(&pkt) {
             Ok(buf) => {
-                let spec = *buf.spec(); if sb.as_ref().map_or(true, |s| s.capacity() < buf.capacity()) { sb = Some(SampleBuffer::new(buf.capacity() as u64, spec)); }
+                let spec = *buf.spec(); if sb.as_ref().map_or(true, |s| s.capacity() < buf.capacity() * spec.channels.count()) {      // capacity() counts samples here, frames there
+                     sb = Some(SampleBuffer::new(buf.capacity() as u64, spec)); }
                 let s = sb.as_mut().unwrap(); s.copy_interleaved_ref(buf);
                 let frames = (s.samples().len() as u64 / ch as u64).min(limit - fed); p.consume(&s.samples()[..(frames * ch as u64) as usize]); fed += frames;
             }
@@ -53,7 +55,9 @@ pub fn fingerprint_file(path: &Path) -> Result<Print, String> {
     }
     p.finish();
     if p.fingerprint().is_empty() { return Err("too short to fingerprint".into()); }
-    let duration = track.codec_params.n_frames.map(|n| n as f64 / rate as f64).unwrap_or(fed as f64 / rate as f64);
+    // without a length in the header: where the last packet ended (`fed` stops at the two minutes fingerprinted)
+    let read = track.codec_params.time_base.map(|b| { let t = b.calc_time(end); t.seconds as f64 + t.frac }).unwrap_or(0.0).max(fed as f64 / rate as f64);
+    let duration = track.codec_params.n_frames.map(|n| n as f64 / rate as f64).unwrap_or(read);
     Ok(Print { duration: duration.round(), fingerprint: encode(p.fingerprint(), &config) })
 }
 

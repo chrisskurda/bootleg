@@ -25,9 +25,21 @@ pub const DEFAULT_TEMPLATE: &str = "{albumartist}/{album}/{track} {title}";
 #[serde(rename_all = "camelCase")]
 pub struct Saved { pub path: String, pub number: u32, pub title: String, pub seconds: f64, pub clicks: usize, pub click_times: Vec<f64> }
 
+/// Flushes a finished temporary file before it takes its real name. Some network shares can't flush at all (EINVAL,
+/// ENOTTY or ENOTSUP from macOS's F_FULLFSYNC); that is not a failed write.
+fn flush_to_disk(p: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::File::options().write(true).open(p)?.sync_all() {
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported || (cfg!(unix) && matches!(e.raw_os_error(), Some(22 | 25 | 45))) => Ok(()),
+        r => r,
+    }
+}
+
 fn safe(s: &str) -> String {
     let t: String = s.chars().map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect();
-    let t = t.trim().trim_end_matches('.').trim().to_string(); if t.is_empty() { "_".into() } else { t.chars().take(120).collect() }
+    let t = t.trim().trim_end_matches('.').trim(); if t.is_empty() { return "_".into(); }
+    // 120 characters, and 200 bytes: filesystems limit a name to 255 bytes, and the temporary file and extension need room
+    let cut = t.char_indices().enumerate().take_while(|(n, (i, c))| *n < 120 && i + c.len_utf8() <= 200).last().map_or(0, |(_, (i, c))| i + c.len_utf8());
+    t[..cut].trim_end().trim_end_matches('.').to_string()
 }
 pub fn render(r: &SaveRequest, t: &TrackSpec) -> PathBuf {
     let aa = if r.album_artist.is_empty() { "Unknown Artist" } else { &r.album_artist }; let al = if r.album.is_empty() { "Unknown Album" } else { &r.album };
@@ -35,6 +47,23 @@ pub fn render(r: &SaveRequest, t: &TrackSpec) -> PathBuf {
     let tpl = if r.template.is_empty() { DEFAULT_TEMPLATE } else { &r.template };
     tpl.split('/').map(|part| { let mut s = part.to_string(); for (k, v) in [("{albumartist}", aa.to_string()), ("{artist}", t.artist.clone()), ("{album}", al.to_string()), ("{title}", title.clone()), ("{track}", format!("{:02}", t.number)), ("{disc}", r.disc.max(1).to_string()), ("{year}", r.year.clone()), ("{genre}", r.genre.clone())] { s = s.replace(k, &v); } safe(&s) }).collect()
 }
+
+const FROM: &str = "BOOTLEG_RECORDING";      // tag: the raw recording a track was cut from
+
+/// Where a track goes: `stem.flac`, or "stem (2).flac" … when that name holds anything but an earlier save of this same
+/// track of this same recording. Two untitled sides both render "01 Track 01"; the second must not replace the first.
+fn free_path(stem: &Path, recording: &str, number: u32, taken: &[Saved]) -> PathBuf {
+    let with = |suffix: String| { let mut s = stem.as_os_str().to_owned(); s.push(suffix); PathBuf::from(s) };   // not with_extension: "01 Mr. X"
+    let mut p = with(".flac".into()); let mut k = 2;
+    while taken.iter().any(|s| Path::new(&s.path) == p) || (p.exists() && !saved_from(&p, recording, number)) { p = with(format!(" ({k}).flac")); k += 1; }
+    p
+}
+fn saved_from(p: &Path, recording: &str, number: u32) -> bool {
+    use lofty::{prelude::*, probe::Probe, tag::ItemKey};
+    let Ok(tf) = Probe::open(p).and_then(|p| p.read()) else { return false };
+    tf.primary_tag().is_some_and(|t| t.get_string(&ItemKey::Unknown(FROM.into())) == Some(recording) && t.track() == Some(number))
+}
+fn file_name(p: &str) -> String { Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
 
 /// Float samples → integers at `bits`; 16 bits gets TPDF dither (so quiet passages don't turn into distortion).
 pub fn quantize(x: &[f32], bits: u32, seed: &mut u32) -> Vec<i32> {
@@ -70,11 +99,13 @@ pub fn save(r: &SaveRequest, progress: &mut dyn FnMut(f64, &str), cancelled: &dy
         for k in 0..fade { let g = k as f32 / fade as f32; for c in 0..ch { x[k * ch + c] *= g; x[(frames - 1 - k) * ch + c] *= g; } }
         let pcm = quantize(&x, r.bits, &mut seed); drop(x);
         let bytes = encode_flac(&pcm, ch, r.bits as usize, rate as usize)?; drop(pcm);
-        let dest = Path::new(&r.dest).join(render(r, t)).with_extension("flac");
+        let dest = free_path(&Path::new(&r.dest).join(render(r, t)), &file_name(&r.recording), t.number, &out);
         if let Some(d) = dest.parent() { std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?; }
         let tmp = dest.with_file_name(format!(".bootleg-capture-{}", dest.file_name().unwrap().to_string_lossy()));
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        if let Err(e) = tag(&tmp, r, t, n) { let _ = std::fs::remove_file(&tmp); return Err(e); }
+        let written = std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))
+            .and_then(|()| tag(&tmp, r, t, n))
+            .and_then(|()| flush_to_disk(&tmp).map_err(|e| format!("{}: {e}", tmp.display())));    // the raw recording may be deleted next
+        if let Err(e) = written { let _ = std::fs::remove_file(&tmp); return Err(e); }
         std::fs::rename(&tmp, &dest).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("{}: {e}", dest.display()) })?;
         out.push(Saved { path: dest.to_string_lossy().into(), number: t.number, title: t.title.clone(), seconds: (b - a) as f64 / rate as f64, clicks: clicks.len(), click_times: clicks.iter().take(500).map(|c| c.frame as f64 / rate as f64).collect() });
     }
@@ -82,7 +113,7 @@ pub fn save(r: &SaveRequest, progress: &mut dyn FnMut(f64, &str), cancelled: &dy
 }
 
 fn tag(path: &Path, r: &SaveRequest, t: &TrackSpec, total: usize) -> Result<(), String> {
-    use lofty::{config::WriteOptions, prelude::*, probe::Probe, tag::{ItemKey, Tag}};
+    use lofty::{config::WriteOptions, prelude::*, probe::Probe, tag::{ItemKey, ItemValue, Tag, TagItem}};
     let mut tf = Probe::open(path).map_err(|e| format!("tags: {e}"))?.guess_file_type().map_err(|e| format!("tags: {e}"))?.read().map_err(|e| format!("tags: {e}"))?;
     if tf.primary_tag_mut().is_none() { let tt = tf.primary_tag_type(); tf.insert_tag(Tag::new(tt)); }
     let tag = tf.primary_tag_mut().ok_or("this format cannot hold tags")?;
@@ -93,5 +124,6 @@ fn tag(path: &Path, r: &SaveRequest, t: &TrackSpec, total: usize) -> Result<(), 
     let from = match r.source.as_str() { "vinyl" => "vinyl", "tape" => "tape", _ => "an analogue source" };
     set(ItemKey::Comment, &format!("Recorded from {from}{} with bootleg", if r.device.is_empty() { String::new() } else { format!(" ({})", r.device) }));
     set(ItemKey::EncodedBy, "bootleg capture");
+    tag.insert_unchecked(TagItem::new(ItemKey::Unknown(FROM.into()), ItemValue::Text(file_name(&r.recording))));     // insert_text refuses unknown keys
     tf.save_to_path(path, WriteOptions::default()).map_err(|e| format!("tags: {e}"))
 }

@@ -32,7 +32,30 @@ impl Meta {
 /// Keep names valid on every filesystem bootleg syncs to (FAT on players included).
 pub fn safe(s: &str) -> String {
     let t: String = s.chars().map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect();
-    let t = t.trim().trim_end_matches('.').trim().to_string(); if t.is_empty() { "_".into() } else { t.chars().take(120).collect() }
+    let t = t.trim().trim_end_matches('.').trim(); if t.is_empty() { return "_".into(); }
+    // 120 characters, and 200 bytes: filesystems limit a name to 255 bytes, and the temporary file and extension need room
+    let cut = t.char_indices().enumerate().take_while(|(n, (i, c))| *n < 120 && i + c.len_utf8() <= 200).last().map_or(0, |(_, (i, c))| i + c.len_utf8());
+    t[..cut].trim_end().trim_end_matches('.').to_string()
+}
+/// `path` + "." + `ext`. Not `Path::with_extension`, which would cut "03 Mr. Brightside" down to "03 Mr".
+pub fn add_ext(path: &Path, ext: &str) -> PathBuf { let mut s = path.as_os_str().to_owned(); s.push("."); s.push(ext); PathBuf::from(s) }
+
+/// Where a track may be written: `stem.ext`, unless that name already holds something this rip must not destroy —
+/// another disc (two discs ripped without metadata share every name), another track (a template without {track}), a
+/// file bootleg didn't rip, or an AccurateRip-verified copy when this one isn't. Then "stem (2).ext", and so on.
+pub fn free_path(stem: &Path, ext: &str, mb_disc_id: &str, track: u8, verified: bool) -> PathBuf {
+    let mut p = add_ext(stem, ext); let mut k = 2;
+    while p.exists() && !replaceable(&p, mb_disc_id, track, verified) { p = add_ext(&numbered(stem, k), ext); k += 1; }
+    p
+}
+/// "name" → "name (k)".
+pub fn numbered(stem: &Path, k: u32) -> PathBuf { let mut s = stem.as_os_str().to_owned(); s.push(format!(" ({k})")); PathBuf::from(s) }
+fn replaceable(path: &Path, mb_disc_id: &str, track: u8, verified: bool) -> bool {
+    use lofty::{prelude::*, probe::Probe, tag::ItemKey};
+    let Ok(tf) = Probe::open(path).and_then(|p| p.read()) else { return false };
+    let Some(t) = tf.primary_tag() else { return false };
+    let was_verified = t.get_string(&ItemKey::Unknown("ACCURATERIPRESULT".into())).is_some_and(|s| s.contains("accurate (confidence"));
+    t.get_string(&ItemKey::Unknown("MUSICBRAINZ_DISCID".into())) == Some(mb_disc_id) && t.track() == Some(track as u32) && (verified || !was_verified)
 }
 /// `{albumartist}/{album}/{track} {title}` — fields: albumartist artist album title track (2 digits) disc date year genre.
 pub fn render(template: &str, m: &Meta, t: &TrackMeta) -> PathBuf {
@@ -90,18 +113,29 @@ pub fn aiff(pcm: &[u8]) -> Vec<u8> {
 #[derive(Clone, Debug, Default)]
 pub struct Extra { pub isrc: Option<String>, pub ar: String, pub tracks: u32, pub mb_disc_id: String }
 
+/// Flushes a finished temporary file before it takes its real name. Some network shares can't flush at all (EINVAL,
+/// ENOTTY or ENOTSUP from macOS's F_FULLFSYNC); that is not a failed write.
+fn flush_to_disk(p: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::File::options().write(true).open(p)?.sync_all() {
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported || (cfg!(unix) && matches!(e.raw_os_error(), Some(22 | 25 | 45))) => Ok(()),
+        r => r,
+    }
+}
+
 /// Encode, verify, tag, and move into place atomically (a crash leaves no half-written file under the final name).
 pub fn write_track(dest: &Path, format: Format, pcm: &[u8], m: &Meta, t: &TrackMeta, x: &Extra) -> Result<(), String> {
     let bytes = match format { Format::Flac => { let b = encode_flac(pcm)?; verify_flac(&b, pcm)?; b } Format::Wav => wav(pcm), Format::Aiff => aiff(pcm) };
     if let Some(dir) = dest.parent() { std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?; }
     let tmp = dest.with_file_name(format!(".bootleg-rip-{}", dest.file_name().unwrap().to_string_lossy()));
-    std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    if let Err(e) = tag(&tmp, m, t, x) { let _ = std::fs::remove_file(&tmp); return Err(e); }
+    let written = std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))
+        .and_then(|()| tag(&tmp, m, t, x))
+        .and_then(|()| flush_to_disk(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))); // on disk before it takes the name
+    if let Err(e) = written { let _ = std::fs::remove_file(&tmp); return Err(e); }
     std::fs::rename(&tmp, dest).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("{}: {e}", dest.display()) })
 }
 
 fn tag(path: &Path, m: &Meta, t: &TrackMeta, x: &Extra) -> Result<(), String> {
-    use lofty::{config::WriteOptions, picture::{MimeType, Picture, PictureType}, prelude::*, probe::Probe, tag::{ItemKey, Tag}};
+    use lofty::{config::WriteOptions, picture::{MimeType, Picture, PictureType}, prelude::*, probe::Probe, tag::{ItemKey, ItemValue, Tag, TagItem}};
     let mut tf = Probe::open(path).map_err(|e| format!("tags: {e}"))?.guess_file_type().map_err(|e| format!("tags: {e}"))?.read().map_err(|e| format!("tags: {e}"))?;
     if tf.primary_tag_mut().is_none() { let tt = tf.primary_tag_type(); tf.insert_tag(Tag::new(tt)); }
     let tag = tf.primary_tag_mut().ok_or("this format cannot hold tags")?;
@@ -113,8 +147,9 @@ fn tag(path: &Path, m: &Meta, t: &TrackMeta, x: &Extra) -> Result<(), String> {
     set(ItemKey::Isrc, x.isrc.as_deref().unwrap_or(""));
     set(ItemKey::MusicBrainzReleaseId, &m.release_id); set(ItemKey::MusicBrainzReleaseGroupId, &m.release_group_id); set(ItemKey::MusicBrainzReleaseArtistId, &m.artist_id);
     set(ItemKey::MusicBrainzRecordingId, &t.recording_id); set(ItemKey::MusicBrainzTrackId, &t.track_id);
-    set(ItemKey::Unknown("MUSICBRAINZ_DISCID".into()), &x.mb_disc_id); set(ItemKey::Unknown("ACCURATERIPRESULT".into()), &x.ar);
     set(ItemKey::EncodedBy, "bootleg CD");
+    // lofty silently refuses keys it doesn't know in insert_text
+    for (k, v) in [("MUSICBRAINZ_DISCID", &x.mb_disc_id), ("ACCURATERIPRESULT", &x.ar)] { if !v.is_empty() { tag.insert_unchecked(TagItem::new(ItemKey::Unknown(k.into()), ItemValue::Text(v.clone()))); } }
     if !m.cover_jpeg_base64.is_empty() {
         use base64::Engine; if let Ok(img) = base64::engine::general_purpose::STANDARD.decode(&m.cover_jpeg_base64) { tag.push_picture(Picture::new_unchecked(PictureType::CoverFront, Some(MimeType::Jpeg), None, img)); }
     }

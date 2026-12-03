@@ -4,6 +4,9 @@ All notable changes to this plugin. It is versioned on its own, apart from the a
 
 ## [Unreleased]
 
+### Fixed
+- An answer that is not a listing no longer empties the library; an artist whose videos can't be listed makes the scan keep what it had; a brief network drop no longer aborts sign-in.
+
 ## [0.1.0] - 2026-11-26
 ### Added
 - Sign in with plex.tv (PIN flow in the browser); the server is picked by name or is the first one, at the first of its addresses that answers (this network first, relays last). Only the server's access token is kept (system keychain).

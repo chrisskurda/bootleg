@@ -25,7 +25,7 @@ export class PlayTracker {
       const dPos = pos - c.lastPos, dT = t - c.lastT;
       if (dPos > 0 && dPos <= dT * 2 + 1) c.heard += dPos;      // a jump further than the wall clock allows is a seek, not listening
       if (pos + 1 < c.lastPos && pos < 2) { Object.assign(c, { startedAt: Math.round(t), heard: 0, counted: false, announced: false }); }   // the same track again from the top (repeat)
-      if (!c.announced) { c.announced = true; out.start = listenOf(c.item, c.startedAt); }
+      if (!c.announced) { c.announced = true; c.startedAt = Math.round(t); out.start = listenOf(c.item, c.startedAt); }      // it starts when it first plays, not when it is loaded (a restored session sits paused)
       if (!c.counted && c.heard >= needed(c.item.duration)) { c.counted = true; out.counted = listenOf(c.item, c.startedAt); }
     }
     c.lastPos = pos; c.lastT = t;
@@ -85,7 +85,7 @@ export function lfmForm(method, params, { key, secret, sk }, md5) {
 }
 /// Last.fm error codes → what to do: 'auth' (sign in again), 'retry', or 'drop' (the listen itself was refused).
 export function lfmErrorAction(code) {
-  if ([4, 9, 10, 14, 26].includes(code)) return 'auth';           // auth failed / invalid session / invalid key / not authorised / suspended key
+  if ([4, 9, 10, 13, 14, 26].includes(code)) return 'auth';       // auth failed / invalid session / invalid key / bad signature (a wrong shared secret: every listen would be "refused") / not authorised / suspended key
   if ([8, 11, 16, 29].includes(code)) return 'retry';             // operation failed / offline / temporarily unavailable / rate limited
   return 'drop';
 }

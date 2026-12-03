@@ -80,6 +80,17 @@ await t('scan: tracks (paged) and the artists\' music videos; ratings, playlists
   await assert.rejects(src.playlists(src.session({ url: 'http://10.0.0.9:32400', token: 'OLD' })), /connect again/);
 });
 
+await t('a failed answer fails the scan instead of reading as an empty library; one dropped poll does not end a sign-in', async () => {
+  const m = mock(), ses = { url: 'http://10.0.0.9:32400', clientId: 'c', token: 'SERVER' };
+  const drain = async src => { for await (const p of src.scan(src.session(ses))) void p; };
+  const page = plex(async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => { throw new Error('<html>'); } }), fast);
+  await assert.rejects(drain(page), /not a Plex listing/); await assert.rejects(page.playlists(page.session(ses)), /not a Plex listing/);
+  const busy = plex(async (u, i) => (/extras/.test(u) ? res({}, 503) : m.net(u, i)), fast); await assert.rejects(drain(busy), /Plex answered 503/);
+  await drain(plex(async (u, i) => (/extras/.test(u) ? res({}, 404) : m.net(u, i)), fast));
+  let dropped = false; const flaky = plex(async (u, i) => { if (/pins\/77/.test(u) && !dropped) { dropped = true; throw new Error('network changed'); } return m.net(u, i); }, { ...fast, open: () => {} });
+  assert.equal((await flaky.connect({})).config.token, 'SERVER'); assert.ok(dropped);
+});
+
 await t('addresses', () => { assert.equal(base('http://h:32400/web/index.html#!/'), 'http://h:32400'); });
 
 // ---- a real server (optional): one on this network that allows access without signing in

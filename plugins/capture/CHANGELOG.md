@@ -3,6 +3,11 @@
 All notable changes to this plugin. It is versioned on its own, apart from the app ([docs/UPDATES.md](../../docs/UPDATES.md)). Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Fixed
+- Saving no longer overwrites tracks from another recording; saving again over tracks made by an earlier build makes numbered copies.
+- Titles with dots are kept whole.
+- Turning the plugin off while recording keeps the recording; "Delete the raw recording" cannot point at a different one.
 ### Changed
 - The level meter, the clip mark and the waveform take their colors from the app’s theme, so they stay readable in a light theme.
 

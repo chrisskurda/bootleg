@@ -62,15 +62,6 @@ pub fn read_range(drive: &mut dyn Drive, a: i32, b: i32, disc_end: i32, s: &Secu
     let wanted: Vec<i32> = (a..=b).filter(|l| inside(*l)).collect();
     let total_work = (wanted.len() * s.min_passes.max(1) as usize).max(1) as f64; let mut done = 0usize;
 
-    // one sector at a time (after a failed multi-sector command, and for re-reads)
-    let read_one = |drive: &mut dyn Drive, l: i32, slots: &mut Vec<Slot>| {
-        let slot = &mut slots[(l - a) as usize];
-        match drive.read(l, 1, ReadOpts { c2, subq: false }) {
-            Ok(r) => slot.add(&r.audio, r.c2.as_ref().is_some_and(|v| v.iter().any(|x| *x != 0))),
-            Err(_) => { slot.reads += 1; slot.failures += 1; }
-        }
-    };
-
     for pass in 0..s.min_passes.max(1) {
         if pass > 0 { flush(drive, a, b, disc_end, s.cache_defeat); }
         let mut i = 0;
@@ -84,7 +75,7 @@ pub fn read_range(drive: &mut dyn Drive, a: i32, b: i32, disc_end: i32, s: &Secu
                     slots[(start - a) as usize + k].add(&r.audio[k * SECTOR_BYTES..(k + 1) * SECTOR_BYTES], flagged);
                 },
                 Err(Error::NoDisc) => return Err(ReadError::Drive(Error::NoDisc)),
-                Err(_) => for k in 0..len as i32 { read_one(drive, start + k, &mut slots); },
+                Err(_) => for k in 0..len as i32 { read_one(drive, start + k, c2, &mut slots[(start + k - a) as usize])?; },
             }
             i += len; done += len;
             (h.progress)(done as f64 / total_work, &format!("pass {} of {}", pass + 1, s.min_passes));
@@ -101,7 +92,7 @@ pub fn read_range(drive: &mut dyn Drive, a: i32, b: i32, disc_end: i32, s: &Secu
         let want = s.speeds.get(round as usize / 2).copied().unwrap_or(*s.speeds.last().unwrap_or(&None));
         if want != speed && drive.set_speed(want).is_ok() { speed = want; (h.log)(&format!("round {}: speed {}", round + 1, want.map(|k| format!("{:.0}×", k as f64 / 176.4)).unwrap_or("max".into()))); }
         flush(drive, bad[0], *bad.last().unwrap(), disc_end, s.cache_defeat);
-        for &l in &bad { if (h.cancelled)() { break; } read_one(drive, l, &mut slots); }
+        for &l in &bad { if (h.cancelled)() { break; } read_one(drive, l, c2, &mut slots[(l - a) as usize])?; }
         bad.retain(|l| !settled(&slots[(l - a) as usize]));
         (h.progress)(1.0, &format!("re-read round {}: {} sectors left", round + 1, bad.len()));
     }
@@ -115,6 +106,17 @@ pub fn read_range(drive: &mut dyn Drive, a: i32, b: i32, disc_end: i32, s: &Secu
         if let Some(c) = cand { map.data[i * SECTOR_BYTES..(i + 1) * SECTOR_BYTES].copy_from_slice(&c.data); map.agree[i] = c.count; }
     }
     Ok(map)
+}
+
+/// One sector at a time (after a failed multi-sector command, and for re-reads). A bad sector is only counted; a disc
+/// that is gone ends the rip, or every sector left would be "unreadable" and written out as silence.
+fn read_one(drive: &mut dyn Drive, l: i32, c2: bool, slot: &mut Slot) -> Result<(), ReadError> {
+    match drive.read(l, 1, ReadOpts { c2, subq: false }) {
+        Ok(r) => slot.add(&r.audio, r.c2.as_ref().is_some_and(|v| v.iter().any(|x| *x != 0))),
+        Err(Error::NoDisc) => return Err(ReadError::Drive(Error::NoDisc)),
+        Err(_) => { slot.reads += 1; slot.failures += 1; }
+    }
+    Ok(())
 }
 
 /// Read `n` sectors away from `lo..=hi` (the sectors about to be read again) so the drive's cache no longer holds them.
@@ -196,6 +198,26 @@ mod tests {
         assert_eq!((dmg[1].from, dmg[1].kind), (150 * 588, SectorState::Uncertain));
         // everything else is exact
         assert_eq!(&pcm[..100 * 588 * 4], &truth[..100 * 588 * 4]); assert_eq!(&pcm[105 * 588 * 4..150 * 588 * 4], &truth[105 * 588 * 4..150 * 588 * 4]);
+    }
+    /// A drive whose disc is taken out after `left` sectors: until then sector 5 never reads.
+    struct Ejected { inner: SimDrive, left: i64 }
+    impl Drive for Ejected {
+        fn info(&self) -> crate::backend::DriveInfo { self.inner.info() }
+        fn capabilities(&mut self) -> crate::backend::Capabilities { self.inner.capabilities() }
+        fn toc(&mut self) -> crate::backend::Result<crate::toc::Toc> { self.inner.toc() }
+        fn read(&mut self, lba: i32, count: u32, opts: ReadOpts) -> crate::backend::Result<crate::backend::Sectors> {
+            self.left -= count as i64; if self.left < 0 { return Err(Error::NoDisc); } self.inner.read(lba, count, opts)
+        }
+    }
+    #[test] fn a_disc_taken_out_ends_the_rip_instead_of_writing_silence() {
+        // 200 = during the re-read rounds; 105 = during the single-sector fallback of the second pass
+        for left in [205, 105] {
+            let cfg = SimConfig { cache_sectors: 0, faults: vec![Fault { from: 5, to: 5, kind: FaultKind::Dead, p: 1.0, max_kbps: 0 }], ..Default::default() };
+            let mut d = Ejected { inner: SimDrive::new("t", SimDisc::synthetic(&[100], 1), cfg), left };
+            let (mut p, c, mut l) = quiet(); let mut h = Hooks { progress: &mut p, cancelled: &c, log: &mut l };
+            let r = read_range(&mut d, 0, 99, 100, &SecureSettings { cache_defeat: 0, ..Default::default() }, &mut h);
+            assert_eq!(r.err(), Some(ReadError::Drive(Error::NoDisc)), "after {left} sectors");
+        }
     }
     #[test] fn cancel_stops_reading() {
         let disc = SimDisc::synthetic(&[100], 1); let mut d = SimDrive::new("t", disc, SimConfig::default());

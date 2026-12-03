@@ -23,15 +23,19 @@ export function plex(net, { open = () => {}, version = '0.1.0', clientId = null,
   async function req(url, { method = 'GET', headers = {}, timeout = 0 } = {}) {
     const ac = timeout ? new AbortController() : null, t = ac && setTimeout(() => ac.abort(), timeout);
     try { return await net(url, { method, headers, ...(ac ? { signal: ac.signal } : {}) }); }
-    catch (e) { throw new Error(`Could not reach ${new URL(url).host} (${e.message || e})`); } finally { clearTimeout(t); }
+    catch (e) { throw Object.assign(new Error(`Could not reach ${new URL(url).host} (${e.message || e})`), { transient: true }); } finally { clearTimeout(t); }
   }
   const json = async r => (r.status === 204 || r.headers?.get?.('content-length') === '0') ? null : r.json().catch(() => null);
-  async function call(ses, path, { method = 'GET', query = {} } = {}) {
+  async function call(ses, path, { method = 'GET', query = {}, listing = false } = {}) {
     const c = ses.config, q = qs(query), r = await req(`${ses.base}${path}${q ? '?' + q : ''}`, { method, headers: { ...ident(c.clientId), ...(c.token ? { 'X-Plex-Token': c.token } : {}) } });
-    if (r.status === 401) throw new Error('The Plex server did not accept the sign-in (connect again in Settings)');
-    if (!r.ok) throw new Error(`Plex answered ${r.status}`);
-    return (await json(r))?.MediaContainer || {};
+    if (r.status === 401) throw Object.assign(new Error('The Plex server did not accept the sign-in (connect again in Settings)'), { transient: true });
+    if (!r.ok) throw Object.assign(new Error(`Plex answered ${r.status}`), { status: r.status, transient: [408, 429, 502, 503, 504].includes(r.status) });
+    const mc = (await json(r))?.MediaContainer;
+    // a listing that isn't one (a page in the way, half an answer) must fail the scan: read as empty, it would empty the library
+    if (listing && !mc) throw new Error('The answer was not a Plex listing');
+    return mc || {};
   }
+  const listing = (ses, path, query) => call(ses, path, { query, listing: true });
   const media = (ses, path, query = {}) => `${ses.base}${path}${path.includes('?') ? '&' : '?'}${qs({ ...query, 'X-Plex-Token': ses.config.token || undefined })}`.replace(/\?$/, '');
 
   // ---- the plex.tv PIN flow → the account token
@@ -41,8 +45,8 @@ export function plex(net, { open = () => {}, version = '0.1.0', clientId = null,
     await open(`${APP_AUTH}?${qs({ clientID: cid, code: pin.code, 'context[device][product]': 'bootleg' })}`);
     for (const until = Date.now() + pinTimeoutMs; Date.now() < until;) {
       if (signal?.aborted) throw new Error('Cancelled'); await sleep(pollMs);
-      const r = await req(`${plexTv}/api/v2/pins/${pin.id}`, { headers: ident(cid) }); if (!r.ok) continue;
-      const p = await r.json(); if (p.authToken) return p.authToken;
+      try { const r = await req(`${plexTv}/api/v2/pins/${pin.id}`, { headers: ident(cid) }); if (!r.ok) continue; const p = await r.json(); if (p.authToken) return p.authToken; }
+      catch { /* one dropped poll must not end a sign-in the user is in the middle of approving */ }
     }
     throw new Error('Plex sign-in was not approved in time (approve bootleg on the plex.tv page, then try again)');
   }
@@ -100,23 +104,26 @@ export function plex(net, { open = () => {}, version = '0.1.0', clientId = null,
     },
     session: config => ({ config, base: base(config.url) }),
     async *scan(ses, { signal } = {}) {
-      const sections = ((await call(ses, '/library/sections')).Directory || []).filter(d => d.type === 'artist'); let songs = 0, vids = 0;
+      const sections = ((await listing(ses, '/library/sections')).Directory || []).filter(d => d.type === 'artist'); let songs = 0, vids = 0;
       for (const s of sections) {
         for (let start = 0; ;) {      // (a server may send fewer than asked for: page by what came and the total it reports)
           if (signal?.aborted) return;
-          const mc = await call(ses, `/library/sections/${s.key}/all`, { query: { type: 10, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE } }), got = mc.Metadata || [];
+          const mc = await listing(ses, `/library/sections/${s.key}/all`, { type: 10, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': PAGE }), got = mc.Metadata || [];
           start += got.length; songs += got.length; yield { items: got.map(t => track(t, s.key)), progress: `Reading Plex… ${songs.toLocaleString()} tracks` };
           if (!got.length || start >= (mc.totalSize ?? mc.size ?? start)) break;
         }
         if (this.videos === false) continue;
-        const artists = (await call(ses, `/library/sections/${s.key}/all`, { query: { type: 8 } })).Metadata || [];
-        const found = await pool(artists, 6, async a => { if (signal?.aborted) return []; try { return ((await call(ses, `/library/metadata/${a.ratingKey}/extras`)).Metadata || []).filter(x => x.subtype === 'musicVideo' || x.extraType === 4).map(x => video(x, a)); } catch { return []; } });
-        const items = found.flat(); vids += items.length; if (items.length) yield { items, progress: `Reading Plex… ${songs.toLocaleString()} tracks, ${vids.toLocaleString()} videos` };
+        const artists = (await listing(ses, `/library/sections/${s.key}/all`, { type: 8 })).Metadata || [];
+        // an artist that is gone (404) has no videos; one the server can't list for its own reasons makes the scan partial
+        // (nothing is removed); a failure that says nothing about the artist fails the scan
+        let partial = false;
+        const found = await pool(artists, 6, async a => { if (signal?.aborted) return []; try { return ((await listing(ses, `/library/metadata/${a.ratingKey}/extras`)).Metadata || []).filter(x => x.subtype === 'musicVideo' || x.extraType === 4).map(x => video(x, a)); } catch (e) { if (e.transient) throw e; partial ||= e.status !== 404; return []; } });
+        const items = found.flat(); vids += items.length; if (items.length || partial) yield { items, partial, progress: `Reading Plex… ${songs.toLocaleString()} tracks, ${vids.toLocaleString()} videos` };
       }
     },
     async playlists(ses) {
-      const list = (await call(ses, '/playlists', { query: { playlistType: 'audio' } })).Metadata || [];
-      return Promise.all(list.map(async p => ({ id: String(p.ratingKey), name: p.title || 'Playlist', owner: '', items: ((await call(ses, `/playlists/${p.ratingKey}/items`)).Metadata || []).map(x => String(x.ratingKey)) })));
+      const list = (await listing(ses, '/playlists', { playlistType: 'audio' })).Metadata || [];
+      return pool(list, 6, async p => ({ id: String(p.ratingKey), name: p.title || 'Playlist', owner: '', items: ((await listing(ses, `/playlists/${p.ratingKey}/items`)).Metadata || []).map(x => String(x.ratingKey)) }));      // 6 at a time
     },
     setRating: (ses, id, stars) => call(ses, '/:/rate', { method: 'PUT', query: { key: id, identifier: 'com.plexapp.plugins.library', rating: stars > 0 ? Math.round(stars * 2) : -1 } }),
     async rescan(ses) { for (const s of ((await call(ses, '/library/sections')).Directory || []).filter(d => d.type === 'artist')) await call(ses, `/library/sections/${s.key}/refresh`); },

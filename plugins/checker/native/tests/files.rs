@@ -102,3 +102,19 @@ fn accuraterip_for_an_album_in_the_library() {
     // not whole sectors: not a CD rip
     assert!(album::toc_from(&[588 * 10 + 1]).is_err());
 }
+
+#[test]
+fn a_silent_file_does_not_cost_the_results_cache() {
+    let d = dir("silent"); let p = d.join("silence.flac"); write_flac(&p, &vec![0u8; 44_100 * 4]);
+    let file = d.join("results.json");
+    let mut cache = Cache::load(Some(file.clone())); let c = check(&p).unwrap(); assert_eq!(c.measures.peak_db, f64::NEG_INFINITY);
+    cache.put("silence", 1, 2, c.clone()); cache.save().unwrap();
+    assert_eq!(Cache::load(Some(file)).get("silence", 1, 2), Some(&c));
+}
+
+#[test]
+fn a_flac_behind_an_id3_tag_is_readable() {
+    let d = dir("id3"); let p = d.join("tagged.flac");
+    let mut b = b"ID3\x04\x00\x00\x00\x00\x01\x00".to_vec(); b.resize(10 + 128, 0); b.extend(encode_flac(&music(4.0, 5)).unwrap()); std::fs::write(&p, b).unwrap();
+    let c = check(&p).unwrap(); assert_eq!(c.md5.as_deref(), Some("ok")); assert!(c.damage.is_empty() && !c.truncated);
+}

@@ -1,7 +1,7 @@
 // Everything measured from the decoded samples, in one pass: peak, clipping, DR, the spectrum (for the lossy-source and
 // upsampling checks), the bits really used, and AccurateRip sums. Samples arrive interleaved as i32 at full 32-bit scale
 // (a 16-bit sample is shifted left by 16), so the same code serves every bit depth and plateaus compare exactly.
-use rustfft::{num_complex::Complex32, FftPlanner};
+use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 use serde::Serialize;
 
 pub const FFT: usize = 4096;
@@ -18,6 +18,7 @@ pub struct Analyzer {
     block: Vec<(f64, i64)>, block_len: u64, block_frames: u64, dr_blocks: Vec<Vec<(f64, f64)>>,
     // spectrum: windows of mono taken every `stride` frames
     stride: u64, win: Vec<f32>, collecting: bool, power: Vec<f64>, windows: usize,
+    fft: std::sync::Arc<dyn Fft<f32>>, hann: Vec<f32>,     // made once: planning and 4096 cosines per window add up over a library
     // bits used: OR of every sample
     or_bits: u32,
     // AccurateRip (16-bit stereo 44.1 kHz only)
@@ -35,6 +36,7 @@ impl Analyzer {
             channels, rate, frames: 0, peak: 0, runs: vec![Run { last: i64::MIN, len: 0 }; channels], run_hist: Default::default(),
             block: vec![(0.0, 0); channels], block_len, block_frames: 0, dr_blocks: vec![vec![]; channels],
             stride, win: Vec::with_capacity(FFT), collecting: false, power: vec![0.0; FFT / 2], windows: 0, or_bits: 0,
+            fft: FftPlanner::new().plan_fft_forward(FFT), hann: (0..FFT).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT - 1) as f32).cos()).collect(),
             ar: (channels == 2 && rate == 44_100 && bits == 16).then(ArAcc::default),
         }
     }
@@ -69,8 +71,8 @@ impl Analyzer {
     fn add_window(&mut self) {
         let rms = (self.win.iter().map(|x| (x * x) as f64).sum::<f64>() / FFT as f64).sqrt();
         if rms < 10f64.powf(-50.0 / 20.0) { return; }        // silence says nothing about the spectrum
-        let mut buf: Vec<Complex32> = self.win.iter().enumerate().map(|(i, &x)| { let w = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT - 1) as f32).cos(); Complex32::new(x * w, 0.0) }).collect();
-        FftPlanner::new().plan_fft_forward(FFT).process(&mut buf);
+        let mut buf: Vec<Complex32> = self.win.iter().zip(&self.hann).map(|(&x, &w)| Complex32::new(x * w, 0.0)).collect();
+        self.fft.process(&mut buf);
         for (p, c) in self.power.iter_mut().zip(&buf) { *p += c.norm_sqr() as f64; }
         self.windows += 1;
     }
@@ -95,12 +97,16 @@ impl Analyzer {
 #[derive(Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Measures {
-    pub frames: u64, pub peak_db: f64, pub clip_runs: u64, pub clip_samples: u64, pub dr: Option<f64>,
+    pub frames: u64, #[serde(deserialize_with = "or_silent")] pub peak_db: f64, pub clip_runs: u64, pub clip_samples: u64, pub dr: Option<f64>,
     /// Bits that carry anything (counted from the top): 16 in a 24-bit file means it is padded 16-bit audio.
     pub used_bits: u32,
     pub spectrum: Option<Spectrum>,
     #[serde(skip_serializing_if = "Option::is_none")] pub ar: Option<ArSums>,
 }
+
+/// JSON has no −∞ (digital silence has that peak): it is written as null, and has to read back, or one silent file
+/// makes the whole results cache unreadable.
+fn or_silent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> { Ok(<Option<f64> as serde::Deserialize>::deserialize(d)?.unwrap_or(f64::NEG_INFINITY)) }
 
 /// TT DR meter method: per channel, 3 s blocks; RMS of the loudest 20% of blocks against the second-highest block peak.
 fn dr(blocks: &[Vec<(f64, f64)>]) -> Option<f64> {
@@ -119,7 +125,7 @@ fn dr(blocks: &[Vec<(f64, f64)>]) -> Option<f64> {
 #[serde(rename_all = "camelCase")]
 pub struct Spectrum {
     /// Where the content stops (Hz), and whether it stops at a cliff (a lowpass filter) rather than fading out.
-    pub cutoff_hz: f64, pub steep: bool, pub drop_db: f64,
+    pub cutoff_hz: f64, pub steep: bool, #[serde(deserialize_with = "or_silent")] pub drop_db: f64,
     /// Coarse spectrum for the page: dB per band, bands of `band_hz`.
     pub band_hz: f64, pub bands: Vec<f32>,
 }

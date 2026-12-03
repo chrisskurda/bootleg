@@ -1,7 +1,7 @@
 // Library checker (docs/plugins/CHECKER.md): the Library check page. The native part (plugins/checker/native) decodes and
 // measures every file; this page chooses what to check, runs it as a job, and writes what it finds into the library as
 // tags, a note and defects (checker-logic.js decides what the measurements mean).
-import { findings, arFinding, albums, annotation, LABEL, fmtT } from './checker-logic.js';
+import { findings, arFinding, albums, annotation, inFolder, LABEL, fmtT } from './checker-logic.js';
 
 const ORDER = ['unreadable', 'damaged', 'truncated', 'md5', 'suspect', 'lossy', 'upsampled', 'padded', 'clipping', 'verified'];
 const LEVEL = { unreadable: 'bad', damaged: 'bad', truncated: 'bad', md5: 'bad', suspect: 'warn', lossy: 'warn', upsampled: 'warn', padded: 'warn', clipping: 'info', verified: 'ok' };
@@ -15,6 +15,10 @@ export function activate(api) {
 
   const local = () => api.library.tracks.filter(t => t.src?.kind === 'tauri' && t.src.path);
   const byPath = () => new Map(local().map(t => [t.src.path, t]));
+  const writing = new Map();      // path → its latest write
+  // one write at a time per file: annotate reads the notes and then replaces ours, so the file's and the album's
+  // results written side by side would leave two "Library check" notes
+  function queue(path) { const p = (writing.get(path) || Promise.resolve()).then(() => write(path)); writing.set(path, p); return p; }
   async function write(path) {
     const r = results.get(path); if (!r) return;
     try { await api.library.annotate(path, annotation(r.check, r.ar, r.error)); } catch (e) { console.warn('checker: annotate', path, e); }
@@ -22,7 +26,7 @@ export function activate(api) {
 
   async function start() {
     const scope = S('scope', 'all'), folder = S('folder', '');
-    let tracks = local(); if (scope === 'folder' && folder) tracks = tracks.filter(t => t.src.path.startsWith(folder.replace(/[\\/]?$/, '/')));
+    let tracks = local(); if (scope === 'folder' && folder) tracks = tracks.filter(t => inFolder(t.src.path, folder));
     if (!tracks.length) { error = scope === 'folder' ? 'No tracks in that folder.' : 'No local files in the library to check.'; paint(); return; }
     results.clear(); summary = null; error = ''; progress = { fraction: 0, text: 'Starting…' }; paint();
     const request = { files: tracks.map(t => t.src.path), albums: albums(tracks), recheck: !!S('recheck', false), accuraterip: S('accuraterip', true) };
@@ -30,12 +34,12 @@ export function activate(api) {
     job = api.native.job('check', { request }, ev => {
       if (ev.type === 'progress') { progress = ev; paintProgress(); }
       if (ev.type !== 'event') return; const d = ev.data;
-      if (d.kind === 'file') { results.set(d.path, { check: d.check, error: d.error, ar: undefined }); pending.push(write(d.path)); }
-      if (d.kind === 'album') d.paths.forEach((p, i) => { const r = results.get(p); if (!r) return; r.ar = arFinding(d.check, i); r.album = d.check.state; pending.push(write(p)); });
+      if (d.kind === 'file') { results.set(d.path, { check: d.check, error: d.error, ar: undefined }); pending.push(queue(d.path)); }
+      if (d.kind === 'album') d.paths.forEach((p, i) => { const r = results.get(p); if (!r) return; r.ar = arFinding(d.check, i); r.album = d.check.state; pending.push(queue(p)); });
       schedule();
     });
     try { summary = await job.done; } catch (e) { error = e.cancelled ? 'Stopped. What was checked so far is in the library.' : String(e.message || e); }
-    await Promise.all(pending); job = null; paint();
+    await Promise.all(pending); writing.clear(); job = null; paint();
   }
 
   // ── the page ────────────────────────────────────────────────────────────────────────────────────────────────────

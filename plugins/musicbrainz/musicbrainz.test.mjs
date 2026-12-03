@@ -28,6 +28,9 @@ t('track fit: same count and lengths = 1; the plugin\'s copy agrees with the app
   await Promise.all([get('a'), get('b'), get('c')]); t('at most one request a second', calls === 3 && slept >= 2200, `slept ${slept}`);
   let first = true; const busy = limiter(async () => (first ? (first = false, { ok: false, status: 503 }) : { ok: true, status: 200, json: async () => 'ok' }), { now: () => now, sleep: async ms => { now += ms; } });
   t('a 503 is retried once', (await busy('x')) === 'ok');
+  let n = 0; const flaky = limiter(async () => (n++ ? { ok: true, status: 200, json: async () => 'ok' } : { ok: false, status: 404 }), { now: () => now, sleep: async ms => { now += ms; } });
+  const failed = flaky('x'), queued = flaky('y');
+  t('a request that fails does not fail the ones after it', (await failed.catch(e => e.message)) === 'MusicBrainz: HTTP 404' && (await queued.catch(e => e.message)) === 'ok' && (await flaky('z').catch(e => e.message)) === 'ok');
 }
 
 { // the plugin, with a mocked MusicBrainz, through the app's registry

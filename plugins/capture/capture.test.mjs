@@ -31,4 +31,19 @@ t('provenance and tag for the library', info.provenance.kind === 'vinyl-rip' && 
   inst._test.side.tracks[0].title = 'Opener'; await inst._test.saveTracks();
   t('save → files imported into the library with provenance', imported.p.length === 2 && imported.p[0].endsWith('01 Opener.flac') && imported.i.provenance.kind === 'vinyl-rip' && /4 clicks removed/.test(imported.i.provenance.note) && inst._test.saved.length === 2);
 }
+{ // stopping the plugin keeps a running recording; a save that outlives its recording on screen doesn't claim the next one
+  const calls = []; let finishSave;
+  const api = { settings: { get: (k, d) => d, set: () => {} }, ui: { addView: () => () => {} }, metadata: { providers: [] }, library: { roots: () => ['/music'], import: async () => {} },
+    native: {
+      invoke: async (c, args) => { calls.push([c, args]); return { backend_info: { backend: 'sim' }, devices: [{ id: 'sim:Deck', name: 'Deck', default: true, rates: [], channels: 2, defaultRate: 44100 }], recordings: [], analyze: { rate: 44100, channels: 2, seconds: 100, overview: [], rmsDb: [], start: 1, end: 99, splits: [], floorDb: -60, thresholdDb: -45 }, finish: true }[c]; },
+      job: c => (c === 'record' ? { id: Promise.resolve(7), done: new Promise(() => {}), cancel: () => calls.push(['cancel']) } : { id: Promise.resolve(8), done: new Promise(r => { finishSave = r; }), cancel() {} }),
+    } };
+  api.settings = { get: (k, d) => (k === 'device' ? 'sim:Deck' : d), set: () => {} };
+  const inst = activate(api); await inst._test.refresh();
+  await inst._test.open('/rec/a.wav'); const saving = inst._test.saveTracks(); await new Promise(r => setTimeout(r, 5));
+  await inst._test.open('/rec/b.wav'); finishSave([{ path: '/music/x.flac', number: 1, title: '', seconds: 1, clicks: 0 }]); await saving;
+  t('a save that finishes after another recording was opened is not shown (or deletable) as that one\'s', inst._test.side.path === '/rec/b.wav' && inst._test.saved === null);
+  inst._test.startRecording(); inst.stop(); await new Promise(r => setTimeout(r, 5));
+  t('stopping the plugin finishes the recording instead of throwing it away', calls.some(([c, a]) => c === 'finish' && a.job === 7) && !calls.some(([c]) => c === 'cancel'));
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall capture tests pass'); process.exit(bad ? 1 : 0);

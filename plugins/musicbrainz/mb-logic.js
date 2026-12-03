@@ -43,11 +43,15 @@ export function candidate(r, query, { exact = false } = {}) {
 /// Spacing calls to MusicBrainz: at most one a second (their rule), one retry on 503 (rate limited).
 export function limiter(fetchFn, { gap = 1100, sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now() } = {}) {
   let last = 0, chain = Promise.resolve();
-  return (url, init) => (chain = chain.then(async () => {
-    for (let attempt = 0; ; attempt++) {
-      const wait = last + gap - now(); if (wait > 0) await sleep(wait); last = now();
-      const r = await fetchFn(url, init); if (r.status === 503 && attempt === 0) { await sleep(2000); continue; }
-      if (!r.ok) throw new Error(`MusicBrainz: HTTP ${r.status}`); return r.json();
-    }
-  }));
+  return (url, init) => {
+    const asked = chain.then(async () => {
+      for (let attempt = 0; ; attempt++) {
+        const wait = last + gap - now(); if (wait > 0) await sleep(wait); last = now();
+        const r = await fetchFn(url, init); if (r.status === 503 && attempt === 0) { await sleep(2000); continue; }
+        if (!r.ok) throw new Error(`MusicBrainz: HTTP ${r.status}`); return r.json();
+      }
+    });
+    chain = asked.catch(() => {});      // a failed request is its caller's to report; the next one still goes out
+    return asked;
+  };
 }

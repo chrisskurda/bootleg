@@ -2,7 +2,9 @@
 // result as it comes, so the page and the library fill in while the run goes on.
 use crate::{album::{self, AlbumCheck}, cache::{stat, Cache}, decode::{self, FileCheck}};
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc}, time::Duration};
+use std::{path::Path, sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, mpsc}, time::{Duration, Instant}};
+
+const SAVE_EVERY: Duration = Duration::from_secs(120);
 
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -64,6 +66,7 @@ pub fn run(req: &Request, cache: &mut Cache, h: &mut Hooks) -> Summary {
             });
         }
         drop(tx);
+        let mut saved = Instant::now();
         loop {
             if (h.cancelled)() { stop.store(true, Ordering::Relaxed); }
             match rx.recv_timeout(Duration::from_millis(200)) {
@@ -74,6 +77,9 @@ pub fn run(req: &Request, cache: &mut Cache, h: &mut Hooks) -> Summary {
                         Err(e) => { sum.failed += 1; (h.emit)(Out::File { path: p.clone(), cached: false, check: None, error: Some(e) }); }
                     }
                     (h.progress)(done as f64 / total as f64 * 0.95, &format!("Checked {done} of {total}"));
+                    // a large library takes hours: what has been read must survive the app being quit. (A failure is
+                    // reported by the caller's save at the end.)
+                    if saved.elapsed() >= SAVE_EVERY { let _ = cache.save(); saved = Instant::now(); }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,

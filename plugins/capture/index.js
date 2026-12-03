@@ -24,7 +24,7 @@ export function activate(api) {
     const job = api.native.job('record', { device: dev.id, rate: +S('rate', 0) || 0, name: S('label', 'side-a') }, ev => { if (ev.type === 'event') { levels = ev.data; paintMeters(); } });
     rec = { job, started: Date.now() }; paint();
     job.done.then(async r => { rec = null; kept = await api.native.invoke('recordings').catch(() => kept); await open(r.path); if (r.ended !== 'finished') msg = `Recording stopped: ${r.ended}. What was recorded is kept.`; paint(); },
-      e => { rec = null; msg = e.cancelled ? 'Recording thrown away.' : String(e.message || e); paint(); });
+      async e => { rec = null; kept = await api.native.invoke('recordings').catch(() => kept); msg = e.cancelled ? 'Recording thrown away.' : String(e.message || e); paint(); });   // a failed recording may still have left its file
   }
   async function open(path) {
     await call(async () => {
@@ -42,13 +42,14 @@ export function activate(api) {
   }
   async function saveTracks() {
     let dest = S('dest', '') || api.library.roots()[0] || ''; if (!dest) { dest = await api.dialog.folder({ title: 'Where to save the tracks' }); if (!dest) return; set('dest', dest); }
-    const request = { recording: side.path, dest, template: S('template', '{albumartist}/{album}/{track} {title}'), album: meta.album, albumArtist: meta.albumArtist, year: meta.year, genre: meta.genre, disc: +meta.disc || 0,
+    const of = side;      // another recording can be opened while this one saves: the result (and its delete button) belongs to this one
+    const request = { recording: of.path, dest, template: S('template', '{albumartist}/{album}/{track} {title}'), album: meta.album, albumArtist: meta.albumArtist, year: meta.year, genre: meta.genre, disc: +meta.disc || 0,
       tracks: side.tracks.map(t => ({ start: t.start, end: t.end, number: t.number, title: t.title, artist: t.artist })), bits: +S('bits', 24), declick: S('declick', true), source: S('source', 'vinyl'), device: S('deck', '') };
     await call(async () => {
       const job = api.native.job('save', { request }, ev => { if (ev.type === 'progress') { busy = ev.text; paintBusy(); } });
       const out = await job.done, dev = devices.find(d => d.id === S('device'));
       await api.library.import(out.map(s => s.path), importInfo(out, { source: S('source', 'vinyl'), deck: S('deck', ''), input: dev?.name || '', meta }));
-      saved = out;
+      if (side === of) saved = out;
     }, 'Saving…');
   }
   async function discard(path) { await call(async () => { await api.native.invoke('discard', { path }); if (side?.path === path) side = null; kept = await api.native.invoke('recordings'); }, 'Deleting…'); }
@@ -112,7 +113,11 @@ export function activate(api) {
   }
   const remove = api.ui.addView({ title: 'Record', mount(r) { r.append(el('style', {}, CSS)); root = el('div'); r.append(root); paint(); refresh(); return () => { root = null; }; } });
   return {
-    stop() { rec?.job.cancel(); remove(); },
+    // stopping the plugin (turning it off, or a restart for a changed setting) is not "Throw away": the recording is kept
+    stop() {
+      // (a recording that has only just started may not be listening yet: `finish` then answers false, so ask once more)
+      rec?.job.id.then(async job => { if (await api.native.invoke('finish', { job }) === false) { await new Promise(r => setTimeout(r, 300)); await api.native.invoke('finish', { job }); } }).catch(e => console.warn('capture: finish', e)); remove();
+    },
     status: () => (rec ? 'recording…' : devices.length ? `${devices.length} input${devices.length === 1 ? '' : 's'}` : ''),
     _test: { refresh, startRecording, open, saveTracks, get side() { return side; }, get rec() { return rec; }, get saved() { return saved; }, get levels() { return levels; } },
   };

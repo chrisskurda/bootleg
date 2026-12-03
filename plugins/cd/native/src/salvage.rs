@@ -12,6 +12,10 @@ pub enum Fill { Keep, Silence, Interpolate }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FillPolicy { pub uncertain: Fill, pub unreadable_short: Fill, pub unreadable_long: Fill, pub short_ms: u32 }
+impl FillPolicy {
+    /// Change nothing: for stretches proven correct by AccurateRip, which still get listed.
+    pub const KEEP: FillPolicy = FillPolicy { uncertain: Fill::Keep, unreadable_short: Fill::Keep, unreadable_long: Fill::Keep, short_ms: 0 };
+}
 impl Default for FillPolicy { fn default() -> Self { FillPolicy { uncertain: Fill::Keep, unreadable_short: Fill::Interpolate, unreadable_long: Fill::Silence, short_ms: 30 } } }
 
 /// A defect as the library stores it (plugin spec 2.0 §6): seconds, kind, confidence, detail.

@@ -58,6 +58,13 @@ await t('favourites, playlists, offline copies', async () => {
   await assert.rejects(src.playlists(src.session({ url: 'http://jf:8096', userId: 'u1', token: 'OLD' })), /sign in again/);
 });
 
+await t('an answer that is not a listing fails the scan and the playlists instead of reading as empty', async () => {
+  const page = { ok: true, status: 200, headers: { get: () => 'text/html' }, json: async () => { throw new Error('not json'); } };
+  const src = jellyfin(async () => page), ses = src.session({ url: 'http://jf:8096', userId: 'u1', token: 'TOKEN' });
+  await assert.rejects(async () => { for await (const p of src.scan(ses)) assert.fail(`yielded ${p.items.length} items`); }, /not a Jellyfin listing/);
+  await assert.rejects(src.playlists(ses), /not a Jellyfin listing/);
+});
+
 // ---- a real server (optional)
 const L = { url: process.env.BOOTLEG_JELLYFIN_URL, user: process.env.BOOTLEG_JELLYFIN_USER, pass: process.env.BOOTLEG_JELLYFIN_PASS };
 if (L.url) await t(`a real server (${L.url})`, async () => {

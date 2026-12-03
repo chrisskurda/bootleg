@@ -38,10 +38,21 @@ fn drutil_drives() -> Vec<(String, String, String, String, Option<String>)> {
         if n.parse::<u32>().is_err() || line.len() < b { continue; }
         let col = |x: usize, y: usize| line.get(x..y.min(line.len())).unwrap_or("").trim().to_string();
         let status = Command::new("drutil").args(["-drive", n, "status"]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
-        let dev = status.lines().find_map(|l| l.trim().strip_prefix("Name:").map(|s| s.trim().to_string()));
+        let dev = status_device(&status);
         v.push((n.to_string(), col(a, b), col(b, c), col(c, d), dev));
     }
     v
+}
+
+/// The disk node in `drutil status` output. drutil puts it on the same line as the media type
+/// ("Type: CD-ROM   Name: /dev/disk4"), so the label is looked for anywhere in the line.
+fn status_device(status: &str) -> Option<String> {
+    status.lines().find_map(|l| l.split_once("Name:")?.1.split_whitespace().next().filter(|d| d.starts_with("/dev/")).map(str::to_string))
+}
+
+/// A failed read: a disc (or drive) that is gone ends the rip, anything else is a bad sector.
+fn read_error(lba: i32, e: std::io::Error) -> Error {
+    match e.raw_os_error() { Some(libc::ENXIO) | Some(libc::ENODEV) => Error::NoDisc, _ => Error::Read { lba, msg: e.to_string() } }
 }
 
 impl Backend for MacBackend {
@@ -80,7 +91,7 @@ impl MacDrive {
 /// Parse a full TOC (MMC READ TOC format 0010b): 4-byte header, then 11-byte descriptors.
 pub fn parse_full_toc(b: &[u8]) -> Result<Toc> {
     if b.len() < 4 { return Err(Error::NoDisc); }
-    let len = (u16::from_be_bytes([b[0], b[1]]) as usize + 2).min(b.len());
+    let len = (u16::from_be_bytes([b[0], b[1]]) as usize + 2).clamp(4, b.len()); // a drive can report a length shorter than the header
     let mut tracks: Vec<Track> = vec![]; let mut leadout: Option<i32> = None;
     for d in b[4..len].chunks_exact(11) {
         let (session, ctrl, point) = (d[0], d[1] & 0x0f, d[3]); let adr = d[1] >> 4; if adr != 1 { continue; }
@@ -114,7 +125,7 @@ impl Drive for MacDrive {
     }
     fn read(&mut self, lba: i32, count: u32, opts: ReadOpts) -> Result<Sectors> {
         let area = AREA_USER | if opts.c2 { AREA_C2 } else { 0 } | if opts.subq { AREA_SUBQ } else { 0 };
-        let raw = self.raw_read(lba, count, area).map_err(|e| Error::Read { lba, msg: e.to_string() })?;
+        let raw = self.raw_read(lba, count, area).map_err(|e| read_error(lba, e))?;
         if area == AREA_USER { return Ok(Sectors { audio: raw, c2: None, subq: None }); }
         let block = raw.len() / count as usize; let mut s = Sectors { audio: Vec::with_capacity(count as usize * SECTOR_BYTES), c2: opts.c2.then(Vec::new), subq: opts.subq.then(Vec::new) };
         for blk in raw.chunks_exact(block) {          // per sector: user data, then C2, then subchannel (MMC READ CD order)
@@ -148,6 +159,17 @@ mod tests {
         assert_eq!(DKIOCCDREAD, 0xC020_6460); assert_eq!(DKIOCCDREADTOC, 0xC018_6464); assert_eq!(DKIOCCDSETSPEED, 0x8002_6463);
         assert_eq!(DKIOCCDREADISRC, 0xC010_6461); assert_eq!(DKIOCCDREADMCN, 0xC010_6462);
     }
+    #[test] fn drutil_status_names_the_disk() {
+        let s = " Vendor   Product           Rev \n HL-DT-ST DVDRW  GX50N      RR05\n\n           Type: CD-ROM               Name: /dev/disk4\n       Sessions: 1                  Tracks: 11 \n";
+        assert_eq!(status_device(s).as_deref(), Some("/dev/disk4"));
+        assert_eq!(status_device("  Name: /dev/disk2\n").as_deref(), Some("/dev/disk2"));
+        assert_eq!(status_device("           Type: No Media Inserted\n"), None);
+    }
+    #[test] fn a_vanished_disc_is_not_a_bad_sector() {
+        assert_eq!(read_error(9, std::io::Error::from_raw_os_error(libc::ENXIO)), Error::NoDisc);
+        assert!(matches!(read_error(9, std::io::Error::from_raw_os_error(libc::EIO)), Error::Read { lba: 9, .. }));
+    }
+    #[test] fn a_toc_with_a_nonsense_length_is_refused() { assert!(parse_full_toc(&[0, 0, 1, 1, 0, 0]).is_err()); assert!(parse_full_toc(&[0, 1, 1, 1]).is_err()); }
     #[test] fn full_toc_with_a_data_session() {
         // 2 audio tracks in session 1, a data track in session 2 (Enhanced CD)
         let mut b = vec![0, 0, 1, 2]; let desc = |s: u8, ctrl: u8, point: u8, m: u8, sec: u8, f: u8| vec![s, 0x10 | ctrl, 0, point, 0, 0, 0, 0, m, sec, f];

@@ -4,7 +4,7 @@
 use crate::analyze::{Analyzer, Measures};
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, path::Path};
+use std::{fs::File, io::{Read, Seek, SeekFrom}, path::Path};
 
 /// Bump when the checks change, so cached results are redone.
 pub const VERSION: u32 = 1;
@@ -32,8 +32,20 @@ pub fn check(path: &Path) -> Result<FileCheck, String> {
     if ext == "flac" { flac(path) } else { other(path, &ext) }
 }
 
+/// The file, positioned after any ID3v2 tags: some taggers put them in front of "fLaC", and claxon would call a
+/// perfectly good file unreadable.
+fn past_id3(path: &Path) -> std::io::Result<std::io::BufReader<File>> {
+    let mut f = File::open(path)?; let mut at = 0u64; let mut h = [0u8; 10];
+    while f.read_exact(&mut h).is_ok() && &h[..3] == b"ID3" {
+        let size = h[6..10].iter().fold(0u64, |n, &b| n << 7 | (b & 0x7f) as u64);
+        at += 10 + size + if h[5] & 0x10 != 0 { 10 } else { 0 };    // a footer repeats the header
+        f.seek(SeekFrom::Start(at))?;
+    }
+    f.seek(SeekFrom::Start(at))?; Ok(std::io::BufReader::new(f))
+}
+
 fn flac(path: &Path) -> Result<FileCheck, String> {
-    let mut r = claxon::FlacReader::open(path).map_err(|e| format!("not a readable FLAC file: {e}"))?;
+    let mut r = claxon::FlacReader::new(past_id3(path).map_err(|e| e.to_string())?).map_err(|e| format!("not a readable FLAC file: {e}"))?;
     let si = r.streaminfo(); let (rate, ch, bits) = (si.sample_rate, si.channels as usize, si.bits_per_sample);
     let mut a = Analyzer::new(ch, rate, bits, si.samples);
     let shift = 32 - bits; let bytes = bits.div_ceil(8) as usize;
@@ -90,7 +102,7 @@ fn other(path: &Path, ext: &str) -> Result<FileCheck, String> {
         match dec.decode(&pkt) {
             Ok(buf) => {
                 let spec = *buf.spec(); let need = buf.capacity() as u64;
-                if sb.as_ref().map_or(true, |s| s.capacity() < need as usize) { sb = Some(SampleBuffer::new(need, spec)); }
+                if sb.as_ref().map_or(true, |s| s.capacity() < need as usize * spec.channels.count()) { /* capacity() counts samples, `need` frames */ sb = Some(SampleBuffer::new(need, spec)); }
                 let s = sb.as_mut().unwrap(); s.copy_interleaved_ref(buf);
                 if spec.channels.count() == ch { a.push(s.samples()); }
             }

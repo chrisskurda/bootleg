@@ -4,6 +4,9 @@ All notable changes to this plugin. It is versioned on its own, apart from the a
 
 ## [Unreleased]
 
+### Fixed
+- Files that do not state their length are no longer reported as two minutes long.
+
 ## [0.1.0] - 2026-11-26
 ### Added
 - Chromaprint-compatible fingerprints of the first two minutes of each track (pure Rust; no LGPL library).

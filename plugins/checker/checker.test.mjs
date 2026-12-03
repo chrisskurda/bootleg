@@ -1,4 +1,5 @@
-import { findings, arFinding, albums, annotation, lossyGuess, TAG } from './checker-logic.js';
+import { findings, arFinding, albums, annotation, inFolder, lossyGuess, TAG } from './checker-logic.js';
+import { activate } from './index.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const base = (o = {}) => ({ format: 'flac', codec: 'FLAC', lossless: true, rate: 44100, channels: 2, bits: 16, seconds: 200, expectedSeconds: 200, damage: [], truncated: false, md5: 'ok', decodeError: null, ...o, measures: { frames: 0, peakDb: -0.3, clipRuns: 0, clipSamples: 0, dr: 11, usedBits: 16, spectrum: { cutoffHz: 21500, steep: true, dropDb: 40, bandHz: 172, bands: [] }, ...(o.measures || {}) } });
 const codes = c => findings(c).map(f => f.code).join(',');
@@ -32,4 +33,16 @@ t('a file cut short gets a "missing" defect', a3.defects[0].kind === 'missing' &
 const a4 = annotation(null, undefined, 'not a readable FLAC file');
 t('a file that cannot be read at all', a4.tags[0] === TAG.damaged && /Could not be read/.test(a4.notes[0].text));
 
+t('one folder: either separator, with or without a trailing one, and not a neighbor with a longer name', inFolder('C:\\Music\\A\\1.flac', 'C:\\Music\\A') && inFolder('/m/A/1.flac', '/m/A/') && !inFolder('/m/AB/1.flac', '/m/A'));
+{ // the page: the file's result and its album's must not be written side by side (annotate reads, then replaces)
+  const notes = []; let on, finish;
+  const api = { settings: { get: (k, d) => d, set: () => {} }, ui: { addView: () => () => {} },
+    library: { tracks: [{ src: { kind: 'tauri', path: '/m/A/01.flac' }, album: 'X', track: 1 }], annotate: async (p, a) => { const mine = notes.slice(); await new Promise(r => setTimeout(r, 5)); for (const n of mine) notes.splice(notes.indexOf(n), 1); notes.push(...a.notes.map(n => ({ ...n }))); } },
+    native: { job: (c, args, cb) => { on = cb; return { done: new Promise(r => { finish = r; }), cancel() {} }; } } };
+  const inst = activate(api), run = inst._test.start();
+  on({ type: 'event', data: { kind: 'file', path: '/m/A/01.flac', check: base({ md5: 'mismatch' }) } });
+  on({ type: 'event', data: { kind: 'album', paths: ['/m/A/01.flac'], check: { state: 'checked', tracks: [{ matched: 'v2', confidence: 3, total: 3 }] } } });
+  finish({ read: 1, cached: 0 }); await run; inst.stop();
+  t('a file and its album result leave one note, with both', notes.length === 1 && /changed/.test(notes[0].text) && /AccurateRip: verified/.test(notes[0].text), JSON.stringify(notes));
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall checker tests pass'); process.exit(bad ? 1 : 0);

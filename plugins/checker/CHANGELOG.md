@@ -3,6 +3,9 @@
 All notable changes to this plugin. It is versioned on its own, apart from the app ([docs/UPDATES.md](../../docs/UPDATES.md)). Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Fixed
+- A silent file no longer wipes saved results; FLAC files with an ID3 tag are readable; no duplicate notes; "One folder" works on Windows; progress is saved during long checks.
 ### Changed
 - The grades take their colors from the app’s theme, so they stay readable in a light theme.
 

@@ -41,3 +41,15 @@ fn a_file_gives_a_compressed_print_and_its_length() {
     assert_eq!(n, direct.len(), "120 s worth of sub-fingerprints"); assert_eq!(fp.fingerprint, encode(&direct, &Configuration::preset_test2()));
     assert!(fingerprint_file(&d.join("missing.wav")).is_err());
 }
+
+#[test]
+fn a_file_that_does_not_say_how_long_it_is_still_gets_its_whole_length() {
+    let d = std::env::temp_dir().join(format!("bootleg-acoustid-nolength-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap();
+    let p = d.join("t.flac");      // written to a pipe, so the header can't be filled in with the length
+    let made = std::process::Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=150", "-ac", "2", "-c:a", "flac", "-f", "flac", "pipe:1"]).output().ok().filter(|o| o.status.success());
+    let Some(made) = made else { eprintln!("ffmpeg not installed: skipped"); return };
+    std::fs::write(&p, made.stdout).unwrap();
+    let fp = fingerprint_file(&p).unwrap();
+    assert!((fp.duration - 150.0).abs() <= 2.0, "{}", fp.duration);
+    std::fs::remove_dir_all(&d).ok();
+}

@@ -44,6 +44,9 @@ export function arFinding(album, index) {
   return { code: 'suspect', tag: 'rip:suspect', level: 'warn', text: `AccurateRip: does not match the ${t.total} submission${t.total === 1 ? '' : 's'} for this disc. The rip may have errors, or it is a different pressing (or the drive offset was wrong).` };
 }
 
+/// Whether `path` is inside `folder` (Windows paths use backslashes, and a folder may or may not end in a separator).
+export function inFolder(path, folder) { const n = s => s.replace(/\\/g, '/'); return n(path).startsWith(n(folder).replace(/\/?$/, '/')); }
+
 /// Discs for AccurateRip: lossless tracks grouped by folder + album + disc, in track order, when the numbers run 1…n
 /// without a gap (otherwise the disc's layout can't be known). Returns [[path…]].
 export function albums(tracks) {

@@ -71,3 +71,27 @@ fn list_system_inputs() {
     let d = bootleg_plugin_capture::backend::system::System.devices().unwrap();
     for x in &d { eprintln!("{} default={} rates={:?} ch={} default_rate={}", x.name, x.default, x.rates, x.channels, x.default_rate); }
 }
+
+#[test]
+fn saving_never_replaces_another_recording() {
+    let d = dir("names"); let mut r = Rng(11);
+    let raw = |name: &str, r: &mut Rng| { let p = d.join(name); let mut w = Writer::create(&p, 44_100, 2).unwrap(); w.write(&music(3.0, 44_100, 0.2, r)).unwrap(); w.finish().unwrap(); p.to_string_lossy().to_string() };
+    let (a, b) = (raw("side-a.wav", &mut r), raw("side-b.wav", &mut r));
+    let spec = |n: u32, title: &str, start: f64| TrackSpec { start, end: start + 1.0, number: n, title: title.into(), artist: String::new() };
+    let go = |rec: &str, template: &str, tracks: Vec<TrackSpec>| save(&SaveRequest { recording: rec.into(), dest: d.join("out").to_string_lossy().into(), template: template.into(), tracks, declick: false, ..Default::default() }, &mut |_, _| {}, &|| false).unwrap();
+    let name = |p: &str| std::path::Path::new(p).file_name().unwrap().to_string_lossy().to_string();
+    // two untitled sides, both numbered from 1
+    let first = go(&a, "", vec![spec(1, "", 0.0)]); let kept = std::fs::read(&first[0].path).unwrap();
+    let second = go(&b, "", vec![spec(1, "", 0.0)]);
+    assert_eq!((name(&first[0].path), name(&second[0].path)), ("01 Track 01.flac".into(), "01 Track 01 (2).flac".into()));
+    assert_eq!(std::fs::read(&first[0].path).unwrap(), kept);
+    // the same recording saved again replaces its own tracks
+    assert_eq!(go(&a, "", vec![spec(1, "", 1.0)])[0].path, first[0].path); assert_eq!(go(&b, "", vec![spec(1, "", 0.0)])[0].path, second[0].path);
+    // titles with dots keep their whole names, and two tracks with one name are two files
+    let s = go(&a, "{title}", vec![spec(1, "Pt. 1", 0.0), spec(2, "Pt. 2", 1.0)]);
+    assert_eq!(s.iter().map(|s| name(&s.path)).collect::<Vec<_>>(), ["Pt. 1.flac", "Pt. 2.flac"]);
+    let s = go(&a, "{album}", vec![spec(3, "x", 0.0), spec(3, "y", 1.0)]);
+    assert_ne!(s[0].path, s[1].path);
+    // a recording is never written over
+    assert!(Writer::create(std::path::Path::new(&a), 44_100, 2).is_err());
+}

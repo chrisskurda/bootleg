@@ -23,6 +23,12 @@ export function jellyfin(net, { version = '0.1.0' } = {}) {
     if (!r.ok) throw new Error(`Server answered ${r.status}`);
     return r.status === 204 ? null : r.headers?.get?.('content-type')?.includes('json') === false ? null : r.json().catch(() => null);
   }
+  // A listing that isn't one (a login page in the way, half an answer) must fail the scan: read as "no items", it would
+  // empty the library and drop the offline copies.
+  async function list(ses, path, query) {
+    const j = await call(ses, path, { query }); if (!Array.isArray(j?.Items)) throw new Error('The server’s answer was not a Jellyfin listing'); return j;
+  }
+  async function pool(all, n, fn) { const out = []; for (let i = 0; i < all.length; i += n) out.push(...await Promise.all(all.slice(i, i + n).map(fn))); return out; }
   const media = (ses, path, query = {}) => `${ses.base}${path}?${new URLSearchParams({ ...query, api_key: ses.config.token }).toString()}`;
   const session = config => ({ config, base: base(config.url) });
 
@@ -60,15 +66,15 @@ export function jellyfin(net, { version = '0.1.0' } = {}) {
       let start = 0, songs = 0, videos = 0;
       for (;;) {
         if (signal?.aborted) return;
-        const j = await call(ses, `/Users/${ses.config.userId}/Items`, { query: { Recursive: 'true', IncludeItemTypes: 'Audio,MusicVideo', Fields: 'MediaSources,Genres,Path,Etag,DateCreated,ProductionYear', SortBy: 'SortName', SortOrder: 'Ascending', EnableImageTypes: 'Primary', StartIndex: start, Limit: PAGE } });
-        const items = (j?.Items || []).map(item); songs += items.filter(x => x.kind !== 'video').length; videos += items.filter(x => x.kind === 'video').length; start += (j?.Items || []).length;
+        const j = await list(ses, `/Users/${ses.config.userId}/Items`, { Recursive: 'true', IncludeItemTypes: 'Audio,MusicVideo', Fields: 'MediaSources,Genres,Path,Etag,DateCreated,ProductionYear', SortBy: 'SortName', SortOrder: 'Ascending', EnableImageTypes: 'Primary', StartIndex: start, Limit: PAGE });
+        const items = j.Items.map(item); songs += items.filter(x => x.kind !== 'video').length; videos += items.filter(x => x.kind === 'video').length; start += j.Items.length;
         yield { items, progress: `Reading Jellyfin… ${songs.toLocaleString()} tracks${videos ? `, ${videos.toLocaleString()} videos` : ''}` };
-        if (!j?.Items?.length || start >= (j.TotalRecordCount ?? start)) break;
+        if (!j.Items.length || start >= (j.TotalRecordCount ?? start)) break;
       }
     },
     async playlists(ses) {
-      const list = (await call(ses, `/Users/${ses.config.userId}/Items`, { query: { Recursive: 'true', IncludeItemTypes: 'Playlist' } }))?.Items || [];
-      return Promise.all(list.map(async p => ({ id: p.Id, name: p.Name || 'Playlist', owner: '', items: ((await call(ses, `/Playlists/${p.Id}/Items`, { query: { UserId: ses.config.userId } }))?.Items || []).map(x => x.Id) })));
+      const found = (await list(ses, `/Users/${ses.config.userId}/Items`, { Recursive: 'true', IncludeItemTypes: 'Playlist' })).Items;
+      return pool(found, 6, async p => ({ id: p.Id, name: p.Name || 'Playlist', owner: '', items: (await list(ses, `/Playlists/${p.Id}/Items`, { UserId: ses.config.userId })).Items.map(x => x.Id) }));      // 6 at a time, not one request per playlist at once
     },
     setStarred: (ses, id, on) => call(ses, `/Users/${ses.config.userId}/FavoriteItems/${id}`, { method: on ? 'POST' : 'DELETE' }),
     rescan: ses => call(ses, '/Library/Refresh', { method: 'POST' }),

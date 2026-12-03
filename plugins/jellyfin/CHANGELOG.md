@@ -4,6 +4,9 @@ All notable changes to this plugin. It is versioned on its own, apart from the a
 
 ## [Unreleased]
 
+### Fixed
+- An answer that is not a listing no longer empties the library or its playlists.
+
 ## [0.1.0] - 2026-11-26
 ### Added
 - Connect with a server address, username and password; only the access token is kept (system keychain).

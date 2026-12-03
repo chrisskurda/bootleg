@@ -68,4 +68,21 @@ t('a track counts after half its length, at most 4 minutes; 30 s or shorter neve
   t('status line', /ListenBrainz \(lbuser\)/.test(inst.status()));
   inst.stop(); Date.now = realNow; }
 
+// failures must not cost listens
+{ t('a wrong shared secret (bad signature) asks to sign in again instead of dropping every listen', lfmErrorAction(13) === 'auth');
+  const set = new Map(), listen = { listenedAt: 1, artist: 'A', title: 'T', album: '', albumArtist: '', duration: 100, track: 0, recordingMbid: '', releaseMbid: '', isrc: '' };
+  let status = 403, validate = 503, release, hold = false;
+  const res = (s, o = {}) => ({ ok: s < 400, status: s, headers: new Map(), json: async () => o, text: async () => '' });
+  const api = { player: { item: null }, secrets: { get: async k => (k === 'listenbrainzToken' ? 'T' : null) }, settings: { get: (k, d) => (set.has(k) ? set.get(k) : d), set: (k, v) => set.set(k, v) }, ui: { addView: () => () => {} },
+    net: { fetch: async url => { if (url.endsWith('/1/validate-token')) return res(validate, { code: validate, error: 'busy' }); if (hold) await new Promise(r => { release = r; }); return res(status); } } };
+  const inst = activate(api); await new Promise(r => setTimeout(r, 10));
+  const { queue, flush, services } = inst._test;
+  t('ListenBrainz being busy at startup is not a bad token', services[0].on, services[0].error);
+  queue.add('listenbrainz', listen); await flush(); t('a 403 or 404 from something in the way keeps the listen', queue.count() === 1);
+  queue.ok('listenbrainz'); status = 200; hold = true; const sending = flush(); await new Promise(r => setTimeout(r, 5));
+  inst.stop(); const other = [{ service: 'listenbrainz', listen }, { service: 'listenbrainz', listen: { ...listen, title: 'new' } }]; set.set('queue', other); release(); await sending;
+  t('a send that finishes after the plugin stopped does not overwrite the saved queue', set.get('queue') === other);
+  let now = 5000; const tr = new PlayTracker({ now: () => now * 1000 }), item = { kind: 'track', title: 'S', artist: 'B', duration: 100 };
+  tr.tick(item, 0, false); now += 600; t('a track that sat paused is timed from when it starts playing', tr.tick(item, 0, true).start.listenedAt === 5600); }
+
 console.log(bad ? `\n${bad} FAILED` : '\nall scrobble tests pass'); process.exit(bad ? 1 : 0);

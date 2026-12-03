@@ -9,7 +9,7 @@ const STATUS = { verified: ['✓', 'Accurate', 'ok'], secure: ['✓', 'Secure (n
 export function activate(api) {
   if (!api.native) return { status: () => 'Needs the desktop app with the CD plugin built in.' };
   const S = (k, d) => api.settings.get(k, d), set = (k, v) => api.settings.set(k, v);
-  let drives = [], driveId = S('drive', ''), disc = null, choices = [], meta = null, job = null, result = null, status = 'idle', root = null, backend = '';
+  let drives = [], driveId = S('drive', ''), skipped = new Set(), disc = null, choices = [], meta = null, job = null, result = null, status = 'idle', root = null, backend = '';
   const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (v == null || v === false) continue; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') e.style.cssText = v; else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); } for (const c of kids.flat()) if (c != null && c !== false && c !== '') e.append(c.nodeType ? c : String(c)); return e; };
   const drive = () => drives.find(d => d.id === driveId);
   const offsets = () => S('offsets', {}), driveKey = d => d ? `${d.vendor} ${d.model}`.trim() : '';
@@ -20,22 +20,27 @@ export function activate(api) {
     paint(); if (driveId && drive()?.has_disc) await readDisc(); else { disc = null; paint(); }
   }
   async function readDisc() {
-    status = 'Reading the disc…'; disc = null; choices = []; meta = null; result = null; paint();
-    try { disc = await api.native.invoke('disc', { drive: driveId }); meta = blankMeta(disc); status = 'idle'; paint(); lookup(); }
-    catch (e) { status = String(e); paint(); }
+    status = 'Reading the disc…'; disc = null; choices = []; meta = null; result = null; skipped = new Set(); paint();
+    const asked = driveId;
+    try { const d = await api.native.invoke('disc', { drive: asked }); if (asked !== driveId) return; disc = d; meta = blankMeta(disc); status = 'idle'; paint(); lookup(); }
+    catch (e) { if (asked !== driveId) return; status = String(e); paint(); }
   }
   async function lookup() {
     if (!disc) return; status = 'Looking the disc up on MusicBrainz…'; paint();
+    // another disc may be in front of the user by the time MusicBrainz answers: its answer must not name this one's files
+    const asked = disc;
     try {
-      const r = await api.net.fetch(mbDiscUrl(disc), { headers: { Accept: 'application/json' } });
-      choices = r.ok ? releaseChoices(await r.json(), disc) : [];
-      if (choices.length) await pick(choices.find(c => c.exact) || choices[0]); status = choices.length ? 'idle' : 'Not on MusicBrainz: fill in what you know.';
-    } catch (e) { status = `MusicBrainz lookup failed (${e.message || e}); fill in what you know.`; }
+      const r = await api.net.fetch(mbDiscUrl(asked), { headers: { Accept: 'application/json' } });
+      const found = r.ok ? releaseChoices(await r.json(), asked) : [];
+      if (disc !== asked) return;
+      choices = found;
+      if (choices.length) await pick(choices.find(c => c.exact) || choices[0]); if (disc !== asked) return; status = choices.length ? 'idle' : 'Not on MusicBrainz: fill in what you know.';
+    } catch (e) { if (disc !== asked) return; status = `MusicBrainz lookup failed (${e.message || e}); fill in what you know.`; }
     paint();
   }
   async function pick(c) {
-    meta = metaFromRelease(c, disc); paint();
-    try { const r = await api.net.fetch(`https://coverartarchive.org/release/${c.id}/front-500`); if (r.ok) { const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); meta.coverJpegBase64 = btoa(s); paint(); } } catch { /* no cover */ }
+    const picked = meta = metaFromRelease(c, disc); paint();
+    try { const r = await api.net.fetch(`https://coverartarchive.org/release/${c.id}/front-500`); if (r.ok) { const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); picked.coverJpegBase64 = btoa(s); if (meta === picked) paint(); } } catch { /* no cover */ }
   }
   async function lookupOffset() {
     const d = drive(); if (!d) return; status = 'Looking up the read offset…'; paint();
@@ -51,7 +56,8 @@ export function activate(api) {
   async function rip() {
     let dest = S('dest', '') || api.library.roots?.()[0] || '';
     if (!dest) { dest = await api.dialog.folder({ title: 'Where should rips go?' }); if (!dest) return; set('dest', dest); }
-    const d = drive(), sel = [...root.querySelectorAll('input[data-track]:checked')].map(x => +x.dataset.track);
+    const d = drive(), sel = disc.toc.tracks.filter(t => t.audio && !skipped.has(t.number)).map(t => t.number);
+    if (!sel.length) { api.toast('Tick at least one track to rip.', true); return; } // an empty list means "all of them" to the ripper
     const request = {
       tracks: sel, dest, template: S('template', '{albumartist}/{album}/{track} {title}'), format: S('format', 'flac'), meta,
       secure: { offset: offsets()[driveKey(d)] ?? 0, use_c2: S('useC2', false) && !!disc.capabilities.c2, max_rounds: +S('rounds', 20), cache_defeat: +S('cacheDefeat', 1400) },
@@ -102,7 +108,7 @@ export function activate(api) {
     const picker = choices.length > 1 ? field('Release', el('select', { disabled: busy, onchange: e => pick(choices[+e.target.value]) }, ...choices.map((c, i) => el('option', { value: i, selected: meta?.releaseId === c.id }, [c.artist, c.title, [c.date, c.country, c.label, c.catalog, c.format, c.discs > 1 ? `disc ${c.disc}/${c.discs}` : ''].filter(Boolean).join(' · ')].join(' — ') + (c.exact ? '' : ' (TOC match)'))))) : '';
     const cover = meta?.coverJpegBase64 ? el('img', { class: 'cdcover', src: 'data:image/jpeg;base64,' + meta.coverJpegBase64, alt: '' }) : el('div', { class: 'cdcover ph' }, '◎');
     const rows = audio.map(t => { const tm = meta.tracks.find(x => x.number === t.number) || (meta.tracks[meta.tracks.length] = { number: t.number, title: '', artist: '' });
-      return el('tr', {}, el('td', {}, el('input', { type: 'checkbox', checked: true, 'data-track': t.number, disabled: busy })), el('td', { class: 'mono' }, String(t.number).padStart(2, '0')), el('td', {}, txt(tm, 'title', `Track ${String(t.number).padStart(2, '0')}`)), el('td', {}, txt(tm, 'artist', meta.albumArtist || 'Artist')), el('td', { class: 'mono muted' }, fmtT(secs(t.number)).replace(/\.\d$/, ''))); });
+      return el('tr', {}, el('td', {}, el('input', { type: 'checkbox', checked: !skipped.has(t.number), 'data-track': t.number, disabled: busy, onchange: e => { if (e.target.checked) skipped.delete(t.number); else skipped.add(t.number); } })), el('td', { class: 'mono' }, String(t.number).padStart(2, '0')), el('td', {}, txt(tm, 'title', `Track ${String(t.number).padStart(2, '0')}`)), el('td', {}, txt(tm, 'artist', meta.albumArtist || 'Artist')), el('td', { class: 'mono muted' }, fmtT(secs(t.number)).replace(/\.\d$/, ''))); });
     return el('div', { class: 'cddisc' },
       el('div', { class: 'cdtop' }, cover, el('div', { class: 'cdmeta' },
         el('div', { class: 'muted small' }, `${audio.length} tracks · ${fmtT(total).replace(/\.\d$/, '')}${disc.toc.tracks.length > audio.length ? ' · Enhanced CD (data track skipped)' : ''}${disc.mcn ? ' · barcode ' + disc.mcn : ''} · MusicBrainz ${disc.musicbrainzId}`),

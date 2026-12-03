@@ -14,7 +14,7 @@ impl Reader {
         loop {
             let mut c = [0u8; 8]; f.read_exact(&mut c).map_err(|_| "no audio data in the WAV file".to_string())?;
             let size = u32::from_le_bytes([c[4], c[5], c[6], c[7]]) as u64;
-            if &c[0..4] == b"fmt " { let mut b = vec![0u8; size as usize]; f.read_exact(&mut b).map_err(|e| e.to_string())?;
+            if &c[0..4] == b"fmt " { if !(16..=4096).contains(&size) { return Err("not a WAV file (bad format chunk)".into()); } let mut b = vec![0u8; size as usize]; f.read_exact(&mut b).map_err(|e| e.to_string())?;
                 fmt = u16::from_le_bytes([b[0], b[1]]); ch = u16::from_le_bytes([b[2], b[3]]); rate = u32::from_le_bytes([b[4], b[5], b[6], b[7]]); bits = u16::from_le_bytes([b[14], b[15]]);
                 if fmt == 0xFFFE && b.len() >= 26 { fmt = u16::from_le_bytes([b[24], b[25]]); }
                 if size % 2 == 1 { f.seek(SeekFrom::Current(1)).ok(); } }
@@ -45,8 +45,9 @@ pub fn read(p: &Path) -> Result<Wav, String> { let mut r = Reader::open(p)?; let
 pub struct Writer { w: BufWriter<File>, pub frames: u64, channels: u16 }
 pub const MAX_BYTES: u64 = 4_000_000_000;
 impl Writer {
+    /// Never over an existing file: that would be an earlier recording.
     pub fn create(p: &Path, rate: u32, channels: u16) -> Result<Writer, String> {
-        let mut w = BufWriter::new(File::create(p).map_err(|e| format!("{}: {e}", p.display()))?);
+        let mut w = BufWriter::new(File::create_new(p).map_err(|e| format!("{}: {e}", p.display()))?);
         let mut h = vec![]; h.extend(b"RIFF"); h.extend(0u32.to_le_bytes()); h.extend(b"WAVEfmt "); h.extend(16u32.to_le_bytes()); h.extend(3u16.to_le_bytes()); h.extend(channels.to_le_bytes());
         h.extend(rate.to_le_bytes()); h.extend((rate * channels as u32 * 4).to_le_bytes()); h.extend((channels * 4).to_le_bytes()); h.extend(32u16.to_le_bytes()); h.extend(b"data"); h.extend(0u32.to_le_bytes());
         w.write_all(&h).map_err(|e| e.to_string())?; Ok(Writer { w, frames: 0, channels })
