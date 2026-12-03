@@ -179,6 +179,8 @@ None.
 * **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
 
 ## Handoff
+**Code review, 2026-12-03 (branch `perf-review` on `94156aa`):** fixes are listed in `CHANGELOG.md` and the plugins' changelogs; the report (verification tiers, unverified work, open findings) is in the bootleg-pod repository, `docs/reviews/`. Still to do here: update the vendored `bootleg-sync` and `bootleg-link` once bootleg-pod's review changes are committed. Unverified: the desktop app on Linux and Windows; device, drive, server and share behavior of the fixes.
+
 As of commit `a022fdb` (2026-11-28); read from a worktree of that commit, and nothing was built or run for this layer.
 
 **Layout:** `src/` web app (`app.js`, `lib/`, `lib/sources/`, `lib/outputs/`) · `src-tauri/` desktop shell and `plugin-api/` crate · `plugins/<id>/` (JS, tests, optional `native/` crate) · `extensions/<id>/` · `vendor/` (two subtrees) · `scripts/` (build, serve, self-test, version check, Linux container test) · `tests/` (unit, browser end-to-end, mock servers, perf) · `docs/`.

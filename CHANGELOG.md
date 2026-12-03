@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed (code review, 2026-12-03)
+- **Your files:** "Clear temporary offline files" deletes only files bootleg made; an unreadable offline index is no longer replaced with an empty one; editing a show no longer loses songs, footnote marks, checksums or runtime from its info file, and an info file or `bootleg.json` that can't be read is not overwritten; writing tags refuses ambiguous or outdated server matches and paths that leave the chosen folder, and keeps a symbolic link a link; tag writes, imports and device notes are flushed to disk before they replace a file.
+- **Notes and ratings:** what you type while the song changes is saved on the song it was typed about; a CD defect import and a rating at the same moment no longer overwrite each other; a damaged notes file imports what is sound.
+- **Server libraries:** a dropped connection during a scan no longer removes tracks. An album, render or artist the server can't give for its own reasons is skipped, and then nothing is removed from the library.
+- **Library:** search finds stem sets and videos added or named after the search was typed; a rewritten `.bstem`/`.bsong` is reread correctly; dropping several files or folders on the web app adds all of them; covers with the same size no longer show each other's art (clear the cache to repair ones already mixed up); some M4A files that showed no tags are read; one bad file no longer slows or spoils its batch; symbolic link loops no longer hang a scan.
+- **Desktop:** files over about 1 MB are read whole where bootleg reads them itself (checksum checks in Shows, location removal); the window no longer freezes while talking to devices or reading a large offline store; offline downloads no longer join a changed file onto an old partial one, finish a complete partial, time out on a stalled server and stay stopped.
+- **Devices:** reopening the Devices page no longer breaks a running Wi-Fi sync, Stop works, and a selection too large for one sync says so; a USB cable error no longer blocks later connections.
+- **Playback:** quick skipping no longer leaves stale stems, decodes a track twice, retries in a loop or casts the wrong track; the listening heatmap on Now playing is drawn again; an add-on turned off while starting stays off.
+- **Shows:** an imported show keeps its local date and no longer stops on two recorders or photos with the same name; sharing stops if location data can't be checked, and PNG and WebP photos are left out while location is private; numbers pasted with a setlist are track numbers.
+- **Casting and streaming:** files are sent with their length; repeated cover art no longer piles up in memory; the media proxy drops the oldest stream, not a random one.
+- Smaller: badges in the track list and late covers in cover flow appear without scrolling; the Artists page follows the library switch; playlist search sees edited tags; an `.nfo` with a bad character code is read; undated albums are looked up without a bogus year; developer scripts refuse to delete folders they did not create.
+
+### Performance (code review, 2026-12-03)
+- Adding libraries with many stem sets: 0.6 s to 0.03 s for 25,000 files with 800 sets. Server rating sync with nothing changed (20,000 tracks): 5.2 s to 6 ms. Checksum verification: about 5× faster. Server rating syncs no longer redraw pages once per rating.
+
 ### Added
 - **Device profile format 1 is final**, with two new profiles (the iPhone, and the HPP-L55B handheld). A device finds its profile by the longest model string it matches, then by id: no longer by the order of the files. The profiles and the format's test cases are vendored from bootleg-pod (`vendor/bootleg-devices/`).
 - **Devices: hide storage you never sync, and no disk images or system volumes.** Each storage card has Hide; hidden storage isn't shown or offered for sync, and Devices → Advanced lists it with Show again. Mounted disk images are left out unless Advanced → Show mounted disk images is on (for preparing a card image). The computer's own system and recovery volumes (macOS Recovery and the like, Linux partitions labeled recovery) are never offered. Storage already paired always shows.
