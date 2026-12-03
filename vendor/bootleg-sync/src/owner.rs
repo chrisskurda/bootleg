@@ -54,7 +54,8 @@ pub fn claim_if_sole(dev: &mut Device, me: &str, name: &str) -> Result<bool> {
 pub fn set_owner(dev: &mut Device, owner: Owner, drop: &[String], keep: Option<&str>) -> Result<()> {
     if owner.name.trim().is_empty() { return Err(Error::Refused("the owner needs a name".into())) }
     if let Some(k) = keep { if drop.iter().any(|d| d == k) { return Err(Error::Refused("a device can't drop itself".into())) } }
-    for id in drop {
+    // an empty id would name the whole secrets folder
+    for id in drop.iter().filter(|d| !d.is_empty()) {
         let rec = players::file_of(&dev.volume, id);
         if rec.exists() { std::fs::remove_file(&rec).map_err(|e| io_err(&rec, e))?; }
         let sec = secrets_dir(&dev.volume).join(safe(id));

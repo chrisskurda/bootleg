@@ -57,6 +57,23 @@ pub fn component(name: &str, ascii: bool, max: usize) -> String {
     s
 }
 
+/// Whether a volume-relative path read from a medium (or handed in with a plan) stays on the volume: no `..`, and no
+/// part the host would read as more than one plain name (a Windows drive or backslash).
+pub fn stays_inside(path: &str) -> bool {
+    stays_inside_on(path, cfg!(windows))
+}
+
+fn stays_inside_on(path: &str, windows: bool) -> bool {
+    let mut parts = path.split('/').filter(|c| !c.is_empty()).peekable();
+    // plain string tests: this runs for every manifest line of every open
+    parts.peek().is_some() && parts.all(|c| {
+        c != "." && c != ".."
+            // Windows also reads `\` and a drive letter's `:`, and drops trailing dots and spaces: a part of nothing else
+            // (".. ") could climb. A name that merely ends in one ("Misc.") is an ordinary folder and keeps working.
+            && !(windows && (c.contains(['\\', ':']) || c.trim_end_matches(['.', ' ']).is_empty()))
+    })
+}
+
 /// Make a volume-relative path (`root` + `rel`) safe: every component of `rel` cleaned, then folders
 /// shortened (then the file name) until the whole path fits `max_path`. `root` is used as given.
 pub fn safe_path(root: &str, rel: &str, p: &Profile) -> String {
@@ -68,6 +85,10 @@ pub fn safe_path(root: &str, rel: &str, p: &Profile) -> String {
         .collect();
     if parts.is_empty() {
         parts.push("_".into());
+    }
+    // with the whole volume managed, a selection must not write into bootleg's own folder
+    if root.is_empty() && parts[0].eq_ignore_ascii_case(crate::META_DIR) {
+        parts[0] = "_bootleg".into();
     }
     let join = |parts: &[String]| if root.is_empty() { parts.join("/") } else { format!("{root}/{}", parts.join("/")) };
     let len = |parts: &[String]| join(parts).chars().count();
@@ -139,6 +160,20 @@ mod tests {
         let c = component(&long, false, 40);
         assert_eq!(c.chars().count(), 40);
         assert!(c.ends_with(".flac"));
+    }
+
+    #[test]
+    fn windows_readings_of_a_path_that_climb_are_refused() {
+        for p in ["Music/Misc./a.flac", "Music/bootleg /a.flac", "a./b "] { assert!(stays_inside_on(p, true), "{p:?}") }
+        for p in [".. /a", "Music/. ./a", "a/.../b", "C:/a", "a\\..\\b"] { assert!(!stays_inside_on(p, true), "{p:?}") }
+    }
+
+    #[test]
+    fn paths_that_leave_the_volume_are_told_apart() {
+        for p in ["Music/a.flac", "a", "/Music/a", "Music/..a/b..", "._x"] { assert!(stays_inside(p), "{p}") }
+        for p in ["", "/", "..", "../a", "Music/../../a", "./a"] { assert!(!stays_inside(p), "{p:?}") }
+        let s = safe_path("", ".Bootleg/journal.jsonl", &Profile::default());
+        assert_eq!(s, "_bootleg/journal.jsonl");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! `.bootleg/manifest.jsonl` (device format §3.1): an append-while-syncing log, compacted at the end.
-use crate::names::key;
+use crate::names::{key, stays_inside};
 use crate::{io_err, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -60,8 +60,13 @@ impl Manifest {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(m),
             Err(e) => return Err(io_err(file, e)),
         };
-        for (i, line) in BufReader::new(f).lines().enumerate() {
+        // by bytes: a line damaged into non-UTF-8 is one more line to ignore, not a medium that can't be opened
+        for (i, line) in BufReader::new(f).split(b'\n').enumerate() {
             let line = line.map_err(|e| io_err(file, e))?;
+            let Ok(line) = std::str::from_utf8(&line) else {
+                m.warnings.push(format!("line {}: not understood, ignored", i + 1));
+                continue;
+            };
             let t = line.trim();
             if t.is_empty() {
                 continue;
@@ -78,7 +83,12 @@ impl Manifest {
                 }
             }
             if let Ok(e) = serde_json::from_str::<Entry>(t) {
-                m.insert(e);
+                // the manifest is what allows deleting: an entry pointing off the volume is never honored (SAFE-POD-001)
+                if stays_inside(&e.path) {
+                    m.insert(e);
+                } else {
+                    m.warnings.push(format!("line {}: path leaves the volume, ignored", i + 1));
+                }
             } else if let Ok(d) = serde_json::from_str::<Del>(t) {
                 m.remove(&d.del);
             } else {
@@ -147,7 +157,8 @@ impl Manifest {
             self.out = Some(f);
         }
         let f = self.out.as_mut().unwrap();
-        writeln!(f, "{line}").map_err(|e| io_err(&self.file, e))
+        // one write per line, so a pulled card is less likely to keep half of one
+        f.write_all(format!("{line}\n").as_bytes()).map_err(|e| io_err(&self.file, e))
     }
 
     /// Record a file bootleg wrote (appended at once, so a crash right after keeps it).
