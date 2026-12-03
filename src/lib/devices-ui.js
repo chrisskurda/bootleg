@@ -195,7 +195,7 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
       s.busy = null; s.progress = null; s.plan = null;
       await check(m); if (!s.plan) return;
       if (s.fetchFailed?.length) s.plan.skipped.push(...s.fetchFailed.map(f => ({ track: f.key, title: f.key.split('/').pop(), why: `couldn’t download: ${f.why}` })));
-      if (s.plan.delete && !s.confirm) { s.confirm = true; paint(); return; }
+      if (s.plan.delete && !s.confirm) { s.remote = []; s.pending = null; s.confirm = true; paint(); return; }      // downloads are done: the yes applies this plan (retrying failed ones here asked forever)
     }
     if (s.plan.short_by) { toast(`Doesn’t fit: ${human(s.plan.short_by)} short. Choose less, or use Fill.`, true); return; }
     s.busy = 'Syncing…'; s.progress = { done: 0, total: 1, what: '' }; paint();

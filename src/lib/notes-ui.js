@@ -4,6 +4,7 @@ import { MODES, STATUSES } from './libraries.js';
 import { albumKey } from './album-details.js';
 import { searchPlaylists, summaryOf } from './playlist-search.js';
 import { openShare, feedMarkdown, SHARE_DEFAULTS } from './share.js';
+import { oneAtATime } from './controls.js';
 import { NotesStore, IdbBackend, MemoryBackend, PROVENANCE_KINDS, toM3U, parseM3U, matchEntries } from './notes.js';
 
 // A server track's id is stable across tag edits, so its key leaves the size out (writing tags changes the size). A local
@@ -26,12 +27,13 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
   const drafts = new Map(); let backend = given; if (!backend) try { backend = new IdbBackend(); } catch { backend = new MemoryBackend(); }
   const store = new NotesStore(backend); let cur = null, curKey = null, rangeFrom = null;
   libs.onchange = () => paint(); $('#notesPanel').addEventListener('focusout', () => setTimeout(() => { if (pendingPaint) paint(); }, 0));
-  const refresh = async () => { curKey = trackKey(player.item); cur = curKey ? await store.get(curKey) : null; paint(); paintMarks(); paintBarStars(); };
-  store.addEventListener('change', () => { refresh(); paintLists(); });
+  const refresh = async () => { const k = curKey = trackKey(player.item), r = k ? await store.get(k) : null; if (k !== curKey) return; cur = r; paint(); paintMarks(); paintBarStars(); };
+  const repaintLists = oneAtATime(() => paintLists());
+  store.addEventListener('change', e => { if (e.detail === curKey || e.detail === '*') refresh(); repaintLists(); });
   player.addEventListener('change', () => { if (trackKey(player.item) !== curKey) { rangeFrom = null; refresh(); } else paintMarks(); });
 
   // ---- player bar stars
-  const paintBarStars = () => { const el = $('#npStars'); el.replaceChildren(cur ? stars(h, cur.rating, v => store.setRating(curKey, v)) : ''); };
+  const paintBarStars = () => { const el = $('#npStars'), key = curKey; el.replaceChildren(cur ? stars(h, cur.rating, v => store.setRating(key, v)) : ''); };
 
   // ---- markers on the seek bar
   function paintMarks() {
@@ -51,36 +53,39 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
     // never rebuild the form under someone who is typing in it: wait until the field loses focus
     const ae = document.activeElement; if (!p.hidden && p.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { pendingPaint = true; return; }
     pendingPaint = false; p.hidden = false; const it = player.item, pv = prov(), mode = MODES[libs.modeOf(it)], provKinds = [...new Set([...mode.provenance, pv.kind])];
-    const field = (k, label, ph, type = 'text') => h('label', { class: 'f' }, h('span', {}, label), h('input', { type, value: pv[k] || '', placeholder: ph, onchange: e => store.patchProvenance(curKey, { [k]: e.target.value }) }));
+    // Every control writes to the recording the form was painted for. The player may move on while someone is typing (the
+    // form is then left alone until they finish), and what they typed belongs to the song they typed it about.
+    const key = curKey, rec = cur, here = () => (trackKey(player.item) === key ? player.pos() : null);
+    const field = (k, label, ph, type = 'text') => h('label', { class: 'f' }, h('span', {}, label), h('input', { type, value: pv[k] || '', placeholder: ph, onchange: e => store.patchProvenance(key, { [k]: e.target.value }) }));
     const ta = h('textarea', { id: 'noteText', rows: 2, placeholder: 'A note about this moment, or the whole recording…  (Cmd/Ctrl+Enter to add)' });
     const kindSel = h('select', { id: 'noteKind', title: 'What kind of note' }, ...mode.noteKinds.map(([k, l]) => h('option', { value: k }, l)));
-    const d = drafts.get(curKey) || { text: '', kind: '' };      // an unsent note survives the panel repainting after a rating/status/tag change
-    ta.value = d.text; if (d.kind && mode.noteKinds.some(k => k[0] === d.kind)) kindSel.value = d.kind; ta.oninput = () => drafts.set(curKey, { text: ta.value, kind: kindSel.value }); kindSel.onchange = () => drafts.set(curKey, { text: ta.value, kind: kindSel.value });
-    const add = async (at, to) => { const text = ta.value.trim(); if (!text) { ta.focus(); return; } drafts.delete(curKey); await store.addNote(curKey, { text, at, to, kind: kindSel.value }); ta.value = ''; rangeFrom = null; };
-    ta.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') add(player.pos()); };
+    const d = drafts.get(key) || { text: '', kind: '' };      // an unsent note survives the panel repainting after a rating/status/tag change
+    ta.value = d.text; if (d.kind && mode.noteKinds.some(k => k[0] === d.kind)) kindSel.value = d.kind; ta.oninput = () => drafts.set(key, { text: ta.value, kind: kindSel.value }); kindSel.onchange = () => drafts.set(key, { text: ta.value, kind: kindSel.value });
+    const add = async (at, to) => { const text = ta.value.trim(); if (!text) { ta.focus(); return; } drafts.delete(key); await store.addNote(key, { text, at, to, kind: kindSel.value }); ta.value = ''; rangeFrom = null; };
+    ta.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') add(here()); };
     const list = [...cur.notes].sort((a, b) => (a.at ?? -1) - (b.at ?? -1) || a.created - b.created).map(n => noteRow(n));
     p.replaceChildren(
       h('h4', {}, 'Notes — ', h('span', { class: 'muted' }, it.title), h('span', { class: 'chip' }, mode.label + ' library')),
       h('div', { class: 'np-top' },
-        h('div', {}, h('div', { class: 'lbl' }, 'Rating'), stars(h, cur.rating, v => store.setRating(curKey, v))),
-        mode.status ? h('label', { class: 'f' }, h('span', {}, 'Status'), h('select', { onchange: e => store.setStatus(curKey, e.target.value) }, h('option', { value: '' }, '—'), ...STATUSES.map(x => h('option', { value: x, selected: x === cur.status }, x)))) : '',
-        h('label', { class: 'f grow' }, h('span', {}, 'Tags (comma separated)'), h('input', { value: cur.tags.join(', '), placeholder: 'live, favorite, to-clean…', onchange: e => store.setTags(curKey, e.target.value.split(',')) }))),
+        h('div', {}, h('div', { class: 'lbl' }, 'Rating'), stars(h, cur.rating, v => store.setRating(key, v))),
+        mode.status ? h('label', { class: 'f' }, h('span', {}, 'Status'), h('select', { onchange: e => store.setStatus(key, e.target.value) }, h('option', { value: '' }, '—'), ...STATUSES.map(x => h('option', { value: x, selected: x === cur.status }, x)))) : '',
+        h('label', { class: 'f grow' }, h('span', {}, 'Tags (comma separated)'), h('input', { value: cur.tags.join(', '), placeholder: 'live, favorite, to-clean…', onchange: e => store.setTags(key, e.target.value.split(',')) }))),
       h('details', { class: 'prov', open: !!cur.provenance }, h('summary', {}, (mode.status ? 'How this was recorded / where it came from' : 'Where this recording came from')),
         h('div', { class: 'provgrid' },
-          h('label', { class: 'f' }, h('span', {}, 'Kind'), h('select', { onchange: e => store.patchProvenance(curKey, { kind: e.target.value }) }, ...provKinds.map(k => h('option', { value: k, selected: k === pv.kind }, KIND_LABEL[k] || k)))),
+          h('label', { class: 'f' }, h('span', {}, 'Kind'), h('select', { onchange: e => store.patchProvenance(key, { kind: e.target.value }) }, ...provKinds.map(k => h('option', { value: k, selected: k === pv.kind }, KIND_LABEL[k] || k)))),
           field('date', 'Date', '', 'date'), field('device', 'Device / gear', 'Technics SL-1200 → Audient iD14'), field('venue', 'Venue / place', 'Where it was recorded or bought'), field('source', 'Source', 'Disc, seller, mix-CD title, URL…'), field('note', 'Notes on the transfer', 'cleaned stylus, azimuth fixed…'))),
-      nfoBlock(it),
+      nfoBlock(it, key, rec),
       h('div', { class: 'composer' }, ta,
         h('div', { class: 'cbtns' }, kindSel,
-          h('button', { class: 'btn primary', onclick: () => add(player.pos()) }, `Add at ${fmt(player.pos())}`),
-          h('button', { class: 'btn', title: 'Mark a section: click once to start, again to end', onclick: () => { if (rangeFrom == null) { rangeFrom = player.pos(); toast(`Range starts at ${fmt(rangeFrom)} — click again to end it`); e2(); } else { const a = Math.min(rangeFrom, player.pos()), b = Math.max(rangeFrom, player.pos()); add(a, b); } } }, rangeFrom == null ? 'Mark a range' : `Range from ${fmt(rangeFrom)} — end here`),
+          h('button', { class: 'btn primary', onclick: () => add(here()) }, `Add at ${fmt(player.pos())}`),
+          h('button', { class: 'btn', title: 'Mark a section: click once to start, again to end', onclick: () => { if (here() == null) return; if (rangeFrom == null) { rangeFrom = player.pos(); toast(`Range starts at ${fmt(rangeFrom)} — click again to end it`); e2(); } else { const a = Math.min(rangeFrom, player.pos()), b = Math.max(rangeFrom, player.pos()); add(a, b); } } }, rangeFrom == null ? 'Mark a range' : `Range from ${fmt(rangeFrom)} — end here`),
           h('button', { class: 'btn', onclick: () => add(null, null) }, 'Add to whole recording'))),
       h('div', { class: 'notelist' }, list.length ? list : h('div', { class: 'muted small' }, 'No notes yet. Notes with a time appear as markers on the seek bar.')));
     function e2() { paint(); }
   }
   // ---- .nfo: show what the folder's NFO files say, import it as notes, or write an album.nfo from what we know
   const dirOf = p => p.slice(0, Math.max(0, p.lastIndexOf('/')));
-  function nfoBlock(it) {
+  function nfoBlock(it, key, rec) {
     const n = it.nfo, parts = [];
     if (n) {
       const a = n.album, r = n.artist;
@@ -89,17 +94,17 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
       for (const t of n.texts) parts.push(h('div', {}, h('div', { class: 'lbl' }, t.path.split('/').pop()), h('div', { class: 'nfotext mono' }, t.text)));
     }
     const sibs = () => lib.tracks.filter(t => dirOf(t.src.path) === dirOf(it.src.path)).sort((x, y) => (x.disc - y.disc) || (x.track - y.track) || x.title.localeCompare(y.title));
-    const importIt = async () => { let c = 0; for (const x of [n.album?.text, n.artist?.text, ...n.texts.map(t => t.text)].filter(Boolean)) { await store.addNote(curKey, { text: x, kind: 'nfo' }); c++; } if (n.album?.rating && !cur.rating) await store.setRating(curKey, nfoRatingToStars(n.album.rating)); toast(`Imported ${c} note(s) from .nfo`); };
-    const exportIt = () => { const whole = cur.notes.filter(x => x.at == null).map(x => x.text).join('\n\n'); saveText('album.nfo', buildAlbumNfo({ album: it.album || dirOf(it.src.path).split('/').pop(), artist: it.albumArtist || it.artist, year: it.year, genres: (it.genre || '').split(/\s*,\s*/).filter(Boolean), rating: cur.rating, review: whole || n?.album?.text, tracks: sibs().map(t => ({ position: t.track || undefined, title: t.title, duration: t.duration ? fmt(t.duration) : '' })) }), 'text/xml', it.kind === 'track' && it.src.kind === 'tauri' ? dirOf(it.src.path) + '/album.nfo' : null); };
+    const importIt = async () => { let c = 0; for (const x of [n.album?.text, n.artist?.text, ...n.texts.map(t => t.text)].filter(Boolean)) { await store.addNote(key, { text: x, kind: 'nfo' }); c++; } if (n.album?.rating && !rec.rating) await store.setRating(key, nfoRatingToStars(n.album.rating)); toast(`Imported ${c} note(s) from .nfo`); };
+    const exportIt = () => { const whole = rec.notes.filter(x => x.at == null).map(x => x.text).join('\n\n'); saveText('album.nfo', buildAlbumNfo({ album: it.album || dirOf(it.src.path).split('/').pop(), artist: it.albumArtist || it.artist, year: it.year, genres: (it.genre || '').split(/\s*,\s*/).filter(Boolean), rating: rec.rating, review: whole || n?.album?.text, tracks: sibs().map(t => ({ position: t.track || undefined, title: t.title, duration: t.duration ? fmt(t.duration) : '' })) }), 'text/xml', it.kind === 'track' && it.src.kind === 'tauri' ? dirOf(it.src.path) + '/album.nfo' : null); };
     return h('div', { class: 'nfo' }, ...parts, h('div', { class: 'cbtns' }, n && parts.length ? h('button', { class: 'btn', onclick: importIt }, 'Import .nfo text as notes') : '', it.kind === 'track' ? h('button', { class: 'btn', title: 'Writes a Kodi-style album.nfo with this album, its rating and your whole-recording notes', onclick: exportIt }, 'Save album.nfo…') : ''));
   }
   function noteRow(n) {
-    const row = h('div', { class: 'note' });
+    const row = h('div', { class: 'note' }), key = curKey, it = player.item, rating = cur?.rating;
     const view = () => row.replaceChildren(
       n.at != null ? h('button', { class: 'chip time', title: 'Jump here', onclick: () => player.seek(n.at) }, fmt(n.at) + (n.to != null ? '–' + fmt(n.to) : '')) : h('span', { class: 'chip' }, 'whole'),
       n.kind && n.kind !== 'note' ? h('span', { class: 'chip kind' }, n.kind) : '', h('span', { class: 'ntext' }, n.text),
-      h('span', { class: 'nacts' }, h('button', { class: 'mini', title: 'Post this note (Bluesky, Mastodon, …)', onclick: () => share(player.item, n, cur?.rating) }, 'share'), h('button', { class: 'mini', onclick: edit }, 'edit'), h('button', { class: 'mini', onclick: () => store.removeNote(curKey, n.id) }, '✕')));
-    const edit = () => { const i = h('textarea', { rows: 2 }, n.text); i.value = n.text; row.replaceChildren(i, h('button', { class: 'mini', onclick: () => store.editNote(curKey, n.id, { text: i.value.trim() || n.text }) }, 'save'), h('button', { class: 'mini', onclick: view }, 'cancel')); i.focus(); };
+      h('span', { class: 'nacts' }, h('button', { class: 'mini', title: 'Post this note (Bluesky, Mastodon, …)', onclick: () => share(it, n, rating) }, 'share'), h('button', { class: 'mini', onclick: edit }, 'edit'), h('button', { class: 'mini', onclick: () => store.removeNote(key, n.id) }, '✕')));
+    const edit = () => { const i = h('textarea', { rows: 2 }, n.text); i.value = n.text; row.replaceChildren(i, h('button', { class: 'mini', onclick: () => store.editNote(key, n.id, { text: i.value.trim() || n.text }) }, 'save'), h('button', { class: 'mini', onclick: view }, 'cancel')); i.focus(); };
     view(); return row;
   }
   $('#markHere').onclick = () => { if (!cur) { toast('Play something first'); return; } show('now'); setTimeout(() => $('#noteText')?.focus(), 50); };

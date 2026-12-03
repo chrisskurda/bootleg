@@ -15,6 +15,7 @@
 //                                                         //   (src/lib/secrets.js) and hands them back in `session(config)`
 //     session(config)        → session                  // rebuild a session from stored config WITHOUT any network call (offline start)
 //     async *scan(session, { signal })  → yields { items: Item[], progress: 'text' }   // pages of tracks; the app shows progress
+//                                                    `partial: true` on a page: some items couldn't be read (nothing gets removed)
 //     streamUrl(session, item)   → URL string           // what <audio> plays
 //     coverUrl(session, item, px)→ URL string | ''      // optional
 //     fetch(session, url, init)  → Response             // optional: authenticated fetch for the blob fallback (see net.js)

@@ -17,8 +17,21 @@ export function webSource(file, path) {
   return { kind: 'web', name: file.name, path: norm(path || file.webkitRelativePath || file.name), size: file.size, mtime: file.lastModified || 0, blob: file, reader: () => blobReader(file), url: () => (url ||= URL.createObjectURL(file)), text: () => file.text() };
 }
 
-function rangeReader(url, size) {
-  return { size, read: async (o, l) => { const end = Math.min(size, o + l) - 1; if (end < o) return new Uint8Array(0); const r = await fetch(url, { headers: { Range: `bytes=${o}-${end}` } }); return new Uint8Array(await r.arrayBuffer()); } };
+export function rangeReader(url, size) {
+  const piece = async (from, end) => {
+    const r = await fetch(url, { headers: { Range: `bytes=${from}-${end}` } });
+    if (!r.ok) throw new Error(`could not read the file (HTTP ${r.status})`);      // an error page is not the file's bytes
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    return r.status === 200 ? bytes.subarray(from, end + 1) : bytes.subarray(0, end - from + 1);      // 200: the range was ignored
+  };
+  return { size, read: async (offset, length) => {
+    const end = Math.min(size, offset + length) - 1; if (end < offset) return new Uint8Array(0);
+    const first = await piece(offset, end); if (first.length > end - offset) return first;
+    // the desktop's file protocol answers at most 1000 KiB of a range at a time: ask again for the rest
+    const out = new Uint8Array(end - offset + 1); out.set(first); let have = first.length;
+    while (have < out.length) { const more = await piece(offset + have, end); if (!more.length) break; out.set(more, have); have += more.length; }
+    return have < out.length ? out.subarray(0, have) : out;
+  } };
 }
 export function tauriSource(absPath, size, mtime = 0) {
   const p = norm(absPath); let url = null; const U = () => (url ||= window.__TAURI__.core.convertFileSrc(absPath));      // lazy: libraries have tens of thousands of these
@@ -49,6 +62,18 @@ export async function sourcesFromPathsTauri(paths) {
 }
 // Web: File objects from <input type=file> (webkitdirectory gives relative paths) or a drop.
 export const sourcesFromFiles = files => [...files].filter(f => wanted(f.name)).map(f => webSource(f));
+
+// Web: what was dropped on the page, folders walked. The drop's item list can only be read while the event is being
+// handled, so every entry is taken from it before the first wait.
+export async function sourcesFromDrop(dt) {
+  const out = [], walk = async (entry, base) => {
+    if (entry.isFile) await new Promise(res => entry.file(f => { out.push(webSource(f, (base + f.name))); res(); }, res));
+    else if (entry.isDirectory) { const rd = entry.createReader(); for (;;) { const batch = await new Promise((res, rej) => rd.readEntries(res, rej)); if (!batch.length) break; for (const c of batch) await walk(c, base + entry.name + '/'); } }
+  };
+  const entries = Array.from(dt.items || [], it => it.webkitGetAsEntry?.()).filter(Boolean);
+  for (const e of entries) await walk(e, '');
+  return out.filter(s => wanted(s.name));
+}
 
 // Native tag reading (desktop): requests are gathered for a few milliseconds and read in one batch by Rust (threaded).
 // Resolves to the same fields as the page-side reader, or null (then the caller falls back to the page-side reader).

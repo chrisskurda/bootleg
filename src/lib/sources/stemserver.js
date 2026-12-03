@@ -20,8 +20,10 @@ export async function folderId(name) {
 }
 
 async function call(ses, path, init) {
-  let r; try { r = await netFetch(`${ses.base}/${path}`, init); } catch (e) { throw new Error(`Could not reach the stem server (${e.message || e}). Is it running, and is this computer on its network?`); }
-  if (!r.ok) { let msg = ''; try { msg = (await r.json()).error; } catch { /* not JSON */ } throw new Error(msg || `Server answered ${r.status}`); }
+  // `transient`: nothing was learned about what was asked for, so a scan must not take it to mean "this song is gone"
+  const transient = e => Object.assign(e, { transient: true });
+  let r; try { r = await netFetch(`${ses.base}/${path}`, init); } catch (e) { throw transient(new Error(`Could not reach the stem server (${e.message || e}). Is it running, and is this computer on its network?`)); }
+  if (!r.ok) { let msg = ''; try { msg = (await r.json()).error; } catch { /* not JSON */ } const e = Object.assign(new Error(msg || `Server answered ${r.status}`), { gone: r.status === 404 }); throw [408, 429, 502, 503, 504].includes(r.status) ? transient(e) : e; }
   return r.json();
 }
 const session = config => ({ config, base: base(config.url), api: config.api || 2 });
@@ -61,15 +63,16 @@ export const stemserver = {
     const renders = await call(ses, 'api/v1/renders'); let done = 0;                 // v1: one request per render, 8 at a time
     for (let i = 0; i < renders.length; i += 8) {
       if (signal?.aborted) return;
+      let partial = false;      // a render the server can't describe for its own reasons: keep what the library has
       const got = await Promise.all(renders.slice(i, i + 8).map(async r => {
         try {
           const d = await call(ses, `api/v1/renders/${encodeURIComponent(r.dir)}`), id = d.manifest?.id || await folderId(r.dir);
           if (!d.files?.some(f => f.path.startsWith('stems/'))) return [];
           const man = { ...d.manifest, id, title: d.manifest?.title || d.manifest?.name || r.dir };
           return fileItems({ id, name: r.dir, kind: 'folder', modified: r.modified, title: man.title }, [{ path: 'manifest.json', size: 0 }, ...d.files.filter(f => f.path !== 'manifest.json')], man, p => `renders/${encodeURIComponent(r.dir)}/${enc(p)}`);
-        } catch { return []; }
+        } catch (e) { if (e.transient) throw e; partial ||= !e.gone; return []; }
       }));
-      done += got.length; yield { items: got.flat(), progress: `Reading MusicGen server… ${done.toLocaleString()} of ${renders.length.toLocaleString()} renders` };
+      done += got.length; yield { items: got.flat(), partial, progress: `Reading MusicGen server… ${done.toLocaleString()} of ${renders.length.toLocaleString()} renders` };
     }
   },
   streamUrl: (ses, it) => `${ses.base}/${it.href}`,

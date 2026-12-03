@@ -3,7 +3,8 @@
 //   anything else (scene/plain-text NFO)                    → kept as free text
 // Tags inside the audio files always win; an NFO only fills what is missing and supplies descriptive text.
 const ENT = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
-const dec = s => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, c) => c).replace(/&(amp|lt|gt|quot|apos);|&#(\d+);|&#x([0-9a-f]+);/gi, (m, n, d, x) => ENT[m.toLowerCase()] ?? String.fromCodePoint(d ? +d : parseInt(x, 16))).trim();
+const codePoint = (n, asWritten) => (n <= 0x10ffff ? String.fromCodePoint(n) : asWritten);      // a number past Unicode's end would throw, losing the whole file
+const dec = s => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, c) => c).replace(/&(amp|lt|gt|quot|apos);|&#(\d+);|&#x([0-9a-f]+);/gi, (m, n, d, x) => ENT[m.toLowerCase()] ?? codePoint(d ? +d : parseInt(x, 16), m)).trim();
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const all = (xml, tag) => [...xml.matchAll(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'gi'))].map(m => dec(m[1]));
 const one = (xml, tag) => all(xml, tag)[0];

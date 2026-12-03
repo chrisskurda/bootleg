@@ -12,7 +12,8 @@
 const shown = v => (v == null || v === 0 ? '' : String(v));
 const join = (...p) => p.filter(Boolean).join('/').replace(/\/{2,}/g, '/');
 const ext = p => (p.split('.').pop() || '').toLowerCase();
-const relOf = (path, drop) => path.split('/').filter(Boolean).slice(drop).join('/');
+// '' for a path that climbs ("..", either slash): a server's report must not lead a write out of the chosen folder
+const relOf = (path, drop) => (path.split(/[\\/]/).includes('..') ? '' : path.split('/').filter(Boolean).slice(drop).join('/'));
 
 export class TagFiles extends EventTarget {
   // fs: { stat(path) → { size } (throws if missing), readDir(path) → [{ name, isDirectory }], scan(root) → [{ path, size }],
@@ -39,7 +40,7 @@ export class TagFiles extends EventTarget {
     let prefixes = ['']; try { prefixes = ['', ...(await this.fs.readDir(f.root)).filter(e => e.isDirectory && !e.name.startsWith('.')).map(e => e.name)]; } catch { /* keep '' */ }
     let best = { n: 0 };
     for (const prefix of prefixes) for (let drop = 0; drop <= 3; drop++) {
-      let n = 0; for (const it of items) if (await this._sizeOk(join(f.root, prefix, relOf(it.path, drop)), it.size)) n++;
+      let n = 0; for (const it of items) { const rel = relOf(it.path, drop); if (rel && await this._sizeOk(join(f.root, prefix, rel), it.size)) n++; }
       if (n > best.n) best = { n, prefix, drop }; if (n === items.length) break;
     }
     Object.assign(res, { matched: best.n, prefix: best.prefix || '', drop: best.drop || 0 });
@@ -59,9 +60,12 @@ export class TagFiles extends EventTarget {
     if (s?.kind !== 'remote') return { error: 'only files on this computer or in a server’s shared folder can be written' };
     const { conn, item } = s.remote, f = this.folders()[conn]; if (!f?.root) return { error: 'choose the folder this server’s music is shared from (Settings → Tag edits → files)' };
     if (!(await this.reachable(f.root))) return { error: `${f.root} is not reachable (is the share mounted?)`, offline: true };
-    if (item.path) { const p = join(f.root, f.prefix, relOf(item.path, f.drop || 0)); if (await this._sizeOk(p, item.size)) return { path: p, how: 'server path' }; }
+    const rel = item.path ? relOf(item.path, f.drop || 0) : ''; if (rel) { const p = join(f.root, f.prefix, rel); if (await this._sizeOk(p, item.size)) return { path: p, how: 'server path' }; }
     if (!item.size) return { error: 'the server reports neither a usable path nor a size for this track' };
-    const m = (await this._sizeIndex(conn, f.root)).get(item.size + '.' + (item.suffix || ext(s.name))) || [];
+    const kind = item.suffix || ext(s.name), m = (await this._sizeIndex(conn, f.root)).get(item.size + '.' + kind) || [];
+    // one file for two of the server's tracks of this size is a guess too (the other one's file may be the one missing)
+    if (m.length === 1 && this._items(conn).some(o => o.id !== item.id && o.size === item.size && (o.suffix || kind) === kind)) return { error: 'the server has another track of exactly this size — cannot tell whose file this is' };
+    if (m.length === 1 && !(await this._sizeOk(m[0], item.size))) return { error: 'the file of this size changed since the folder was read' };
     return m.length === 1 ? { path: m[0], how: 'matched by size' } : { error: m.length ? `${m.length} files have exactly this size — cannot tell which one` : 'no file in the folder matches this track' };
   }
 
@@ -78,10 +82,13 @@ export class TagFiles extends EventTarget {
   // Writes the given pending entries. Returns [{ entry, ok, path?, how?, error?, offline? }].
   async apply(entries, { onProgress = () => {} } = {}) {
     if (this.running) throw new Error('already writing'); this.running = true; const results = [], rescan = new Set(); let i = 0;
+    this._sizes.clear();      // the share is read again for each run: sizes remembered from before may belong to other files now
     try {
       for (const e of entries) {
         onProgress(++i, entries.length, e); const { t } = e; if (e.written && t.src?.kind === 'remote') { results.push({ entry: e, ok: true, skipped: 'already written; waiting for the server to rescan' }); continue; }
+        if (!t.edited) { results.push({ entry: e, ok: false, error: 'this edit was undone after the list was made' }); continue; }
         const r = await this.resolve(t); if (r.error) { results.push({ entry: e, ok: false, ...r }); continue; }
+        if (!t.edited) { results.push({ entry: e, ok: false, error: 'this edit was undone after the list was made' }); continue; }
         const edited = [...t.edited], fields = Object.fromEntries(edited.map(k => [k, t[k] ?? '']));      // captured now: moving the notes re-derives the track
         try {
           const w = await this.fs.write(r.path, fields);

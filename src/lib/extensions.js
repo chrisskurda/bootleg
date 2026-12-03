@@ -41,13 +41,18 @@ export class Extensions extends EventTarget {
     if (on && !this.availability(id).can) return;
     const m = this.store.get('extensions', {}); m[id] = !!on; this.store.set('extensions', m); on ? await this.start(id) : await this.stop(id); this.dispatchEvent(new Event('change'));
   }
-  async start(id) {
+  // One start or stop at a time per id: a stop that came while activate() was still running found nothing to stop, and the
+  // add-on stayed on after being turned off; two starts activated it twice.
+  _queue(id, fn) { const q = (this._q ||= new Map()), run = (q.get(id) || Promise.resolve()).then(fn); q.set(id, run.catch(() => {})); return run; }
+  start(id) { return this._queue(id, () => this._start(id)); }
+  stop(id) { return this._queue(id, () => this._stop(id)); }
+  async _start(id) {
     if (this.running.has(id)) return; const meta = this.meta(id); if (!meta) return; this.errors.delete(id);
     try { const mod = await import(meta.entry), inst = await (mod.activate || mod.default)(this.api(id, meta)); this.running.set(id, inst || {}); }
     catch (e) { this.errors.set(id, `Could not start: ${e && e.message || e}`); }
     this.dispatchEvent(new Event('change'));
   }
-  async stop(id) { const inst = this.running.get(id); this.running.delete(id); try { await inst?.stop?.(); } catch { /* it is going away anyway */ } this.dispatchEvent(new Event('change')); }
+  async _stop(id) { const inst = this.running.get(id); this.running.delete(id); try { await inst?.stop?.(); } catch { /* it is going away anyway */ } this.dispatchEvent(new Event('change')); }
 }
 
 /// `api.native` for a plugin with a Rust part (spec §6): its own commands only, plus jobs over a Tauri Channel.

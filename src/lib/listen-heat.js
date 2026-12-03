@@ -20,7 +20,10 @@ export class IdbKV {
 export class ListenHeat extends EventTarget {
   constructor(kv) { super(); this.kv = kv; this.key = null; this.bins = null; this._dirty = false; this._last = null; }
   async load(key) {
-    await this.flush(); this.key = key; this._last = null; const v = key ? await this.kv.get('heat', key) : null;
+    // the key changes (and the old bins go) before anything is awaited: quick skips must not leave an earlier track's
+    // load to finish last, or write one track's listening under another's key
+    const saved = this.flush(); this.key = key; this.bins = null; this._last = null; await saved;
+    if (this.key !== key) return this.bins; const v = key ? await this.kv.get('heat', key) : null;
     if (this.key !== key) return this.bins; this.bins = v?.length === BINS ? Float32Array.from(v) : new Float32Array(BINS); this.dispatchEvent(new Event('change')); return this.bins;
   }
   // Called often while playing. Only continuous listening counts: a jump (seek) starts a new stretch.

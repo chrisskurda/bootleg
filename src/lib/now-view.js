@@ -24,6 +24,13 @@ export function upNext(player, n = 5) {
   return out.map(i => ({ i, t: player.queue[i] }));
 }
 
+// One pixel per bin: transparent where nothing was heard, warmer and more solid the more it was.
+export function drawHeat(canvas, levels) {
+  canvas.width = BINS; canvas.height = 1; const g = canvas.getContext('2d'), img = g.createImageData(BINS, 1);
+  levels.forEach((v, i) => { const e = Math.sqrt(v); img.data.set([255, 95 + Math.round(120 * e), 210 - Math.round(60 * e), v ? Math.round(60 + 195 * e) : 0], i * 4); });      // √: one listen already shows
+  g.putImageData(img, 0, 0);
+}
+
 export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, composer = () => null, connTitle = () => '', search = () => {}, openQueue = () => {}, spectroMode = () => 'all', heat, spectros, isShown = () => true }) {
   const hero = $('#nowHero'), info = $('#nowInfo'), tl = $('#timeline'), plot = $('#tlPlot'), spec = $('#tlSpec'), heatC = $('#tlHeat'), calls = $('#tlCallouts'), ranges = $('#tlRanges'), head = $('#tlHead'), hover = $('#tlHover'), tstat = $('#tlStatus'), scale = $('#tlScale'), next = $('#upNext');
   let item = null, key = null, rec = null, tok = 0;
@@ -76,8 +83,7 @@ export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, compose
     }
   }
   function paintHeat() {
-    const lv = heat.levels(player.dur() || item?.duration || 0); heatC.width = BINS; heatC.height = 1; const g = heatC.getContext('2d'), img = g.createImageData(BINS, 1);
-    lv.forEach((v, i) => { const e = Math.sqrt(v); img.data.set([255, 95 + Math.round(120 * e), 210 - Math.round(60 * e), v ? Math.round(60 + 195 * e) : 0], i * 4); });      // √: one listen already shows g.putImageData(img, 0, 0);
+    const lv = heat.levels(player.dur() || item?.duration || 0); drawHeat(heatC, lv);
     const best = lv.indexOf(Math.max(...lv)), d = player.dur() || 0; heatC.title = lv.some(v => v > 0) && d ? `Listening heatmap — hottest part around ${fmt((best + 0.5) / BINS * d)}` : 'Listening heatmap — fills in as you listen';
   }
   function paintScale() { const d = player.dur() || item?.duration || 0; scale.replaceChildren(...[0, 0.25, 0.5, 0.75, 1].map(f => h('span', {}, d ? fmt(f * d) : ''))); }
@@ -119,6 +125,6 @@ export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, compose
   }
   let lastDur = 0, lastVid = null;
   player.addEventListener('change', () => { if (player.item !== item || player.dur() !== lastDur || player.video !== lastVid) { lastDur = player.dur(); lastVid = player.video; refresh(); } else { paintNext(); const k = info.querySelector('.kicker'); if (k) k.firstChild.textContent = player.playing ? 'Now playing' : 'Paused'; } });
-  notes.addEventListener('change', () => refresh());
+  notes.addEventListener('change', e => { if (e.detail === key || e.detail === '*') refresh(); });      // a server sync writes thousands of other records
   return { refresh };
 }

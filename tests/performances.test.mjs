@@ -214,4 +214,39 @@ t('checksums and photos are attached to their fileset', L.filesets.get('/L/ph200
 L.removeMissing('/L', new Set(Object.keys(files).filter(x => !x.includes('Wilco')).concat(L.tracks.filter(x => !x.src.path.includes('Wilco')).map(x => x.src.path))), 'music'); await new Promise(r => setTimeout(r, 200));
 t('a fileset that is gone from disk goes away', !L.filesets.has('/L/Wilco - 2026-11-27 - The Pageant') && L.shows.length === 1);
 
+// ---- rewriting an info file must not lose what was in it
+{
+  const bare = { artist: 'A', date: '2026-01-02', venue: 'V', city: 'C', source: 'sbd', setlist: ['Song A', 'Why Don\'t You?', '25 or 6 to 4', 'Mics: Off'].map(title => ({ title, setLabel: '', disc: 0 })), checksums: { ffp: {}, md5: { 'd1t01.flac': 'a'.repeat(32) } }, notes: 'a note', runtime: '41:00' };
+  const back = P.parseInfo(P.writeInfo(bare));
+  t('a setlist without set headers survives writing and reading', back.setlist.map(x => x.title).join('|') === 'Song A|Why Don\'t You?|25 or 6 to 4|Mics: Off' && back.source === 'sbd', JSON.stringify([back.setlist.map(x => x.title), back.source]));
+  t('md5 lines and a runtime survive a rewrite', back.checksums.md5['d1t01.flac'] === 'a'.repeat(32) && back.runtime === '41:00', JSON.stringify([back.checksums, back.runtime]));
+  const sums = { ...bare, checksums: { ffp: { 'd1t01.flac': 'b'.repeat(32) }, md5: bare.checksums.md5 } }; const twice = P.parseInfo(P.writeInfo(P.parseInfo(P.writeInfo(sums))));
+  t('checksum headings do not pile up in the notes', twice.notes === 'a note', JSON.stringify(twice.notes));
+  const old = [{ title: 'One', code: 'd1t01', disc: 1, track: 1, note: '*' }, { title: 'Why Not?', code: 'd1t02', disc: 1, track: 2, note: '' }];
+  const same = P.parseSetText(P.setlistText(old), old);
+  t('editing without changes keeps every song, its code and its footnote mark', same.map(x => x.title + x.note + x.code).join('|') === 'One*d1t01|Why Not?d1t02', JSON.stringify(same));
+  const typed = P.parseSetText('Set 1:\nWhy Don\'t You?\n99 Luftballons\n* with a guest\nEncore:\nBye.');
+  t('every typed line is a song, whatever it looks like', typed.map(x => x.title).join('|') === 'Why Don\'t You?|99 Luftballons|Bye.' && typed.every(x => !x.track), JSON.stringify(typed.map(x => [x.title, x.track])));
+  const pasted = ['01 - Scarlet Begonias >\n02 - Fire on the Mountain', '01 Scarlet Begonias >\n02 Fire on the Mountain', '01- Scarlet Begonias >\n02- Fire on the Mountain', '1 Scarlet Begonias >\n2 Fire on the Mountain', 'Set 1:\n1. Scarlet Begonias >\n2. Fire on the Mountain'].map(x => P.parseSetText(x));
+  t('numbers pasted as track numbers are not part of the title', pasted.every(l => l.map(x => `${x.track} ${x.title}`).join('|') === '1 Scarlet Begonias|2 Fire on the Mountain'), JSON.stringify(pasted.map(l => l.map(x => [x.track, x.title]))));
+  t('a lone number at the start of a title stays', P.parseSetText('25 or 6 to 4\nSaturday in the Park')[0].title === '25 or 6 to 4');
+  const ms = new Date(2026, 10, 27, 23, 40).getTime(); const st = P.localStamp(ms, '2026-11-27');
+  t('a start keeps the local date and its offset', st.startsWith('2026-11-27T23:40:00') && Date.parse(st) === ms && P.localStamp(ms, '2026-11-26') === '2026-11-26', st);
+  const u = P.uniqueNames(); t('names are given once', [u('x.aud.wav'), u('x.aud.wav'), u('p/IMG.jpg', true), u('p/IMG.jpg', true)].join() === 'x.aud.wav,x.aud.wav.2,p/IMG.jpg,p/IMG-2.jpg');
+}
+// ---- damaged media files: no hang, no blanking beyond the location, and "couldn't read" is not "nothing there"
+{
+  const M = await import('../src/lib/perf-media.js'), s = x => Buffer.from(x, 'latin1');
+  const box = (type, body, claim) => { const h = Buffer.alloc(8); h.writeUInt32BE(claim ?? body.length + 8); h.write(type, 4, 'latin1'); return Buffer.concat([h, body]); };
+  const reader = b => ({ size: b.length, read: async (o, l) => new Uint8Array(b.subarray(o, o + l)) });
+  const keys = box('keys', Buffer.from([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0]));
+  const mp4 = Buffer.concat([box('ftyp', s('qt  \0\0\0\0')), box('moov', keys)]);
+  const t0 = Date.now(); await M.readMedia('a.mov', reader(mp4)); t('a damaged keys box does not loop', Date.now() - t0 < 2000);
+  const xyz = Buffer.concat([box('ftyp', s('qt  \0\0\0\0')), box('moov', box('udta', box('©xyz', s('\0\x12\0\0+40.7-074.0/'), 0x7fffffff))), box('mdat', Buffer.alloc(64, 7))]);
+  const r = await M.locationRanges('a.mov', reader(xyz)); t('a location box that claims too much is cut at the file', r.length === 1 && r[0][0] + r[0][1] <= xyz.length, JSON.stringify(r));
+  const tiff = Buffer.alloc(64); tiff.write('II*\0', 'latin1'); tiff.writeUInt32LE(8, 4); tiff.writeUInt16LE(1, 8); tiff.writeUInt16LE(0x8825, 10); tiff.writeUInt16LE(4, 12); tiff.writeUInt32LE(1, 14); tiff.writeUInt32LE(26, 18); tiff.writeUInt16LE(1, 26); tiff.writeUInt16LE(2, 28); tiff.writeUInt16LE(5, 30); tiff.writeUInt32LE(0x0fffffff, 32); tiff.writeUInt32LE(44, 36);
+  const app1 = Buffer.concat([s('Exif\0\0'), tiff]), jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, app1.length + 2]), app1, Buffer.alloc(100, 9)]);
+  const g = await M.locationRanges('a.jpg', reader(jpg)); t('a GPS value that claims too much never reaches the picture', g.length === 2 && g.every(([o, n]) => o + n <= 6 + app1.length), JSON.stringify(g));
+  let threw = false; await M.locationRanges('a.jpg', { size: 100, read: async () => { throw new Error('gone'); } }).catch(() => { threw = true; }); t('a file that cannot be read is an error, not "no location"', threw);
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall passed'); process.exit(bad ? 1 : 0);

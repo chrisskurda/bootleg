@@ -116,13 +116,15 @@ function buildComponent(name, options) {
 }
 
 // Reads a release/ folder, checks every file against its recorded hash, and copies the files into the out folder.
-function collect(releaseDir, outDir, origin) {
+function collect(releaseDir, outDir, origin, hasFailed = false) {
   const manifestPath = path.join(releaseDir, MANIFEST_NAME);
   if (!fs.existsSync(manifestPath)) return { origin, releaseDir, problem: `no ${MANIFEST_NAME} in ${releaseDir}` };
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   if (manifest.schema !== MANIFEST_SCHEMA) return { origin, releaseDir, problem: `manifest schema ${manifest.schema} is not ${MANIFEST_SCHEMA}` };
   const entry = { origin, releaseDir, manifest, problem: manifest.result === 'complete' ? '' : `the build did not complete (result: ${manifest.result})` };
   if (entry.problem) return entry;
+  // a build that stopped before it cleared its release/ folder leaves an earlier run's "complete" manifest there
+  if (hasFailed) return { origin, releaseDir, problem: 'the build failed; what is in its release/ folder is from an earlier run and was not collected' };
   for (const artifact of manifest.artifacts) {
     const source = path.join(releaseDir, path.basename(artifact.file));
     if (!fs.existsSync(source)) return { ...entry, problem: `${artifact.file} is listed but missing` };
@@ -181,7 +183,7 @@ prepareOutDir(options.out);
 const vendored = await checkVendoredVisualizer(options.vizualizer);
 const builds = options.only.map(name => buildComponent(name, options));
 const collected = [
-  ...builds.filter(b => b.state !== 'not-found').map(b => collect(path.join(b.dir, 'release'), options.out, 'built here')),
+  ...builds.filter(b => b.state !== 'not-found').map(b => collect(path.join(b.dir, 'release'), options.out, 'built here', b.state === 'failed')),
   ...options.imports.map(dir => collect(dir, options.out, 'imported')),
 ];
 

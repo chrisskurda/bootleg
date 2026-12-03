@@ -20,7 +20,7 @@ export class Player extends EventTarget {
   constructor(feed) {
     super(); this.feed = feed; feed._init(); const ctx = this.ctx = feed.ctx;
     this.audio = new Audio(); this.audio.crossOrigin = 'anonymous'; this.audio.preload = 'auto'; this.deck = new StemDeck(feed);
-    this.mode = 'element'; this._tok = 0; this._ptok = 0; this._wantPlay = false; this.lastError = ''; this.stemsState = 'none'; this.stemPolicy = 'visualizer'; this.hooks = {}; this.queue = []; this.index = -1; this.order = []; this.shuffle = false; this.repeat = 'off'; this.loading = null;
+    this.mode = 'element'; this._failed = new WeakSet(); this._lt = 0; this._sn = 0; this._tok = 0; this._ptok = 0; this._wantPlay = false; this.lastError = ''; this.stemsState = 'none'; this.stemPolicy = 'visualizer'; this.hooks = {}; this.queue = []; this.index = -1; this.order = []; this.shuffle = false; this.repeat = 'off'; this.loading = null;
     this.transition = transitionOf('gapless'); this.plan = null; this.dj = false; this.x = 0; this.auto = null; this._fadingUntil = 0;
     // the graph: every source → its own fade gain → out (analysed) → volume → [limiter] → bus (extension inserts) → speakers
     this.out = ctx.createGain(); this.vol = ctx.createGain(); this.out.connect(this.vol);
@@ -82,14 +82,15 @@ export class Player extends EventTarget {
     let p = this.order.indexOf(this.index) + 1; if (p >= this.order.length) { if (this.repeat !== 'all') return null; p = 0; } return this.order[p] ?? null;
   }
   // Settings → Playing: { mode: 'off' | 'gapless' | 'crossfade', seconds, match }
-  setTransition(t) { this.transition = { ...transitionOf('gapless'), ...t }; this._invalidate(); this._failed = null; this._applyOut(); this._emit(); }
+  setTransition(t) { this.transition = { ...transitionOf('gapless'), ...t }; this._invalidate(); this._failed = new WeakSet(); this._applyOut(); this._emit(); }
 
   // ---- transport
-  async _playCurrent() { const item = this.item; if (!item) return; this.ended = false; await this._load(item); if (this.item === item) this.play(); }
+  async _playCurrent() { const item = this.item; if (!item) return; this.ended = false; if ((await this._load(item)) !== false && this.item === item) this.play(); }
   // A stem set plays from its mix straight away (one file, instant start). Its stems are decoded only when wanted — the stem
   // mixer, a stem-aware visualizer, or the "always" setting — and then take over seamlessly at the current position.
+  // → false when there is nothing to start: a newer load took over, or this one failed
   async _load(item) {
-    this._invalidate(); this.deck.pause(); this.audioEl.pause(); this.videoEl.pause(); this.A.pause(); this.B.pause(); this.loading = null; this._stemsFor = null; this._failed = null;
+    const lt = ++this._lt; this._invalidate(); this.deck.pause(); this.audioEl.pause(); this.videoEl.pause(); this.A.pause(); this.B.pause(); this.loading = null; this._stemsFor = null; this._failed = new WeakSet();
     const vid = this.videoOf(item); this.video = vid; this._useEl(vid ? this.videoEl : this.audioEl);
     const ready = !vid && this.transition.mode !== 'off' && [this.A, this.B].find(d => d.item === item && d.buf);   // already decoded (the next track, or one played just now)
     if (vid) {
@@ -98,10 +99,17 @@ export class Player extends EventTarget {
       this.deck.dispose(); this.main = ready; this.mode = 'buf'; ready.offset = 0; ready.setRate(1); this._solo(); this.stemsState = item.kind === 'render' ? 'unloaded' : 'none';
     } else if (item.kind === 'render' && !item.mix) {                                 // no mix file: the stems are all there is
       this.mode = 'deck'; this._solo(); this.stemsState = 'loading'; this.audio.removeAttribute('src'); this.audio.load(); this._elItem = null; this.loading = { n: 0, total: item.stems.length }; this._emit();
-      await this.hooks.loadClips?.(item); const ok = await this.deck.load(item, (n, total) => { this.loading = { n, total }; this._emit(); }); this.loading = null; if (!ok) return; this.stemsState = 'ready';
+      let ok;
+      try {
+        await this.hooks.loadClips?.(item); if (lt !== this._lt) return false;
+        ok = await this.deck.load(item, (n, total) => { if (lt !== this._lt) return; this.loading = { n, total }; this._emit(); });
+      } catch (e) { if (lt === this._lt) { this.loading = null; this.stemsState = 'none'; this._fail(`Could not load “${item.title}”: ${e && e.message || e}`); this._emit(); } return false; }
+      if (lt !== this._lt) { if (ok && this.mode !== 'deck') this.deck.dispose(); return false; }      // another track was picked meanwhile: the stems are not its
+      this.loading = null; if (!ok) return false; this.stemsState = 'ready';
     } else {
       this.mode = 'element'; this.deck.dispose(); this._solo(); this.stemsState = item.kind === 'render' ? 'unloaded' : 'none'; this._elItem = item; await this._setSrc(item.kind === 'render' ? item.mix : item.src);
     }
+    if (lt !== this._lt) return false;
     this._applyOut(); this._media(item); this._emit();
     if (item.kind === 'render' && this.stemPolicy === 'auto') this.ensureStems();
   }
@@ -125,20 +133,26 @@ export class Player extends EventTarget {
     const item = this.item; if (this.video || this.dj || !item || item.kind !== 'render' || this.stemsState !== 'unloaded' || (this.mode !== 'element' && this.mode !== 'buf')) return;
     const wait = this._fadingUntil - performance.now(); if (wait > 0) { clearTimeout(this._esT); this._esT = setTimeout(() => this.ensureStems(), wait + 50); return; }   // the last track is still fading out of the stem deck
     this.stemsState = 'loading'; this._stemsFor = item; this.loading = { n: 0, total: item.stems.length }; this._emit();
+    const sn = ++this._sn, mine = () => sn === this._sn && this._stemsFor === item;
     try {
-      await this.hooks.loadClips?.(item); const ok = await this.deck.load(item, (n, total) => { this.loading = { n, total }; this._emit(); });
-      if (!ok || this.item !== item || this._stemsFor !== item || this.dj) { this.loading = null; if (this.stemsState === 'loading') this.stemsState = 'unloaded'; return; }
-      const pos = this.pos(), was = this.playing; this._invalidate();
+      await this.hooks.loadClips?.(item); if (!mine()) return;
+      const ok = await this.deck.load(item, (n, total) => { if (!mine()) return; this.loading = { n, total }; this._emit(); });
+      if (!ok || !mine() || this.item !== item || this.dj) {
+        if (ok && this.mode !== 'deck') this.deck.dispose();      // decoded for a track that is gone: give back the memory and its analyser taps
+        if (mine()) { this.loading = null; if (this.stemsState === 'loading') this.stemsState = 'unloaded'; }
+        return;
+      }
+      const pos = this.pos(), was = this.playing; this._invalidate(); if (this.item !== item) { this.deck.dispose(); return; }      // the next track had just started
       if (this.mode === 'buf') this.main.pause(); else this.audio.pause();
       this.deck.offset = pos; this.mode = 'deck'; this._solo(); this.stemsState = 'ready'; this.loading = null; if (was) this.deck.play(pos);
-    } catch (e) { this.loading = null; this.stemsState = 'unloaded'; this.stemsError = String(e && e.message || e); }
+    } catch (e) { if (!mine()) return; this.loading = null; this.stemsState = 'unloaded'; this.stemsError = String(e && e.message || e); }
     this._emit();
   }
   // Give the memory back: go back to playing the mix (or the decoded track) from where the stems were.
   async unloadStems() {
     if (this.mode !== 'deck' || this.dj) return; const item = this.item, pos = this.deck.pos(), was = this.deck.playing;
     let D = [this.A, this.B].find(d => d.item === item && d.buf);
-    if (!D && this._elItem !== item && decodable(item)) { D = this.A === this.main ? this.B : this.A; try { await D.load(item); } catch { D = null; } if (this.item !== item || this.mode !== 'deck') return; }
+    if (!D && this._elItem !== item && decodable(item)) { D = this.A === this.main ? this.B : this.A; try { await D.load(item); } catch { D = null; } if (this.item !== item || this.mode !== 'deck') return; if (D && (D.item !== item || !D.buf)) return; }      // the deck was taken for something else meanwhile
     if (D) { this._invalidate(); this.deck.dispose(); this.main = D; this.mode = 'buf'; D.offset = pos; D.setRate(1); this._solo(); if (was) D.play(undefined, pos); }
     else if (item.mix && this._elItem === item) { this._invalidate(); this.deck.dispose(); this.mode = 'element'; this.audio.currentTime = pos; this._solo(); if (was) this.audio.play().catch(() => {}); }
     else return;
@@ -174,15 +188,19 @@ export class Player extends EventTarget {
   // HTTP plugin can) and play it from a blob: URL. This never blocks playback from starting: the element is tried first, at once.
   async _setSrc(src) {
     const a = this.audio, tok = ++this._tok, cur = this.item; if (this._blob) { URL.revokeObjectURL(this._blob); this._blob = null; }
-    clearTimeout(this._dog);
+    clearTimeout(this._dog); if (this._onErr) { this._onErr[0].removeEventListener('error', this._onErr[1]); this._onErr = null; }      // one listener at a time, not one per track played
     if (src.urlAsync) { try { const u = await src.urlAsync(); if (tok === this._tok) a.src = u; } catch (e) { this._fail(`Could not play “${cur?.title || src.name}”: ${e.message || e}`); } return; }      // a part of a .bstem/.bsong package
     a.src = src.url(); if (src.kind !== 'tauri' && src.kind !== 'remote') return;
+    let fetching = false;      // the error and the stall timer can both ask
     const fallback = async why => {
-      if (tok !== this._tok || this._blob || this.item !== cur) return;
-      try { const r = await (src.fetch ? src.fetch() : fetch(src.url())); if (!r.ok) throw new Error('HTTP ' + r.status); this._blob = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: mimeOf(r, src.name) })); if (tok === this._tok) { a.src = this._blob; if (this._wantPlay && this.mode === 'element') a.play().catch(() => {}); } }
-      catch (e) { this._fail(`Could not play “${cur?.title || src.name}”: ${why}${e && e.message ? ' (' + e.message + ')' : ''}`); }
+      if (fetching || tok !== this._tok || this._blob || this.item !== cur) return; fetching = true;
+      try {
+        const r = await (src.fetch ? src.fetch() : fetch(src.url())); if (!r.ok) throw new Error('HTTP ' + r.status); const body = await r.arrayBuffer();
+        if (tok !== this._tok) return;      // another track by now: a URL made here would leak, and would switch off that track's own fallback
+        this._blob = URL.createObjectURL(new Blob([body], { type: mimeOf(r, src.name) })); a.src = this._blob; if (this._wantPlay && this.mode === 'element') a.play().catch(() => {});
+      } catch (e) { if (tok === this._tok) this._fail(`Could not play “${cur?.title || src.name}”: ${why}${e && e.message ? ' (' + e.message + ')' : ''}`); }
     };
-    a.addEventListener('error', () => fallback(a.error ? `the player rejected it (code ${a.error.code})` : 'load error'), { once: true });
+    this._onErr = [a, () => fallback(a.error ? `the player rejected it (code ${a.error.code})` : 'load error')]; a.addEventListener('error', this._onErr[1], { once: true });
     this._dog = setTimeout(() => { if (tok === this._tok && this._wantPlay && this.mode === 'element' && a.readyState < 2 && !this._blob) fallback('it did not start loading'); }, 7000);     // silent stall (no error event)
   }
   _fail(msg) { this.lastError = msg; this.dispatchEvent(new CustomEvent('playerror', { detail: msg })); }
@@ -225,7 +243,7 @@ export class Player extends EventTarget {
     if (this.transition.mode === 'off' || !this._wantPlay || !this.playing || this.plan || this.localOut === false || !this.item || this.video) return;   // no gapless/crossfade out of a video
     if (this.mode === 'element' && this.audio.currentTime > PROMOTE_AFTER) this._promote();
     const o = this._cur(); if (!o) return;
-    const ni = this.peekNext(); if (ni == null) return; const next = this.queue[ni]; if (next === this._failed || !decodable(next) || this.videoOf(next)) return;   // …or into one
+    const ni = this.peekNext(); if (ni == null) return; const next = this.queue[ni]; if (this._failed.has(next) || !decodable(next) || this.videoOf(next)) return;   // …or into one
     if ((o.dur - o.pos) / o.rate < this.transition.seconds + PREPARE) this._schedule(ni);
   }
   // the source now playing, as the transition sees it
@@ -239,13 +257,13 @@ export class Player extends EventTarget {
   }
   // Move the current track from the streaming element onto a deck, in place (a 30 ms overlap of the same audio).
   async _promote() {
-    const item = this.item; if (this.mode !== 'element' || this._promoting || !item || item === this._failed || this.dj) return;
+    const item = this.item; if (this.mode !== 'element' || this._promoting || !item || this._failed.has(item) || this.dj) return;
     if (!decodable(item, isFinite(this.audio.duration) ? this.audio.duration : 0)) return;
     const ni = this.peekNext(), nextItem = ni != null ? this.queue[ni] : null;
     const D = [this.A, this.B].find(d => d.item === item) || [this.A, this.B].find(d => !nextItem || d.item !== nextItem) || this.A;
     this._promoting = item;
-    try { await D.load(item); } catch { this._failed = item; return; } finally { this._promoting = null; }
-    if (this.item !== item || this.mode !== 'element' || this.dj || !D.buf) return;
+    try { await D.load(item); } catch { this._failed.add(item); return; } finally { this._promoting = null; }
+    if (this.item !== item || this.mode !== 'element' || this.dj || D.item !== item || !D.buf) return;
     this._toDeck(D);
   }
   _toDeck(D) {
@@ -263,6 +281,7 @@ export class Player extends EventTarget {
       const I = O ? (O === this.A ? this.B : this.A) : ([this.A, this.B].find(d => d.item === next) || [this.A, this.B].find(d => d.item !== cur) || this.B);
       const share = [this.A, this.B].find(d => d !== I && d.item === next && d.buf);
       if (share) { I.unload(); I.item = next; I.buf = share.buf; } else await I.load(next);
+      if (I.item !== next || !I.buf) return;      // the deck was given something else while this decoded
       if (tok !== this._ptok || this.plan || !this.playing || this.item !== cur || this.peekNext() !== ni || this.dj || I === this.main) return;
       const o = this._cur(); if (!o) return;
       const c = this.ctx, now = c.currentTime, xf = this.transition.mode === 'crossfade' ? this.transition.seconds : 0;
@@ -275,7 +294,7 @@ export class Player extends EventTarget {
       if (len > 0.05) { fadeGain(I.fade.gain, T, len, 'in'); fadeGain(o.fade, T, len, 'out'); }
       else { I.fade.gain.setValueAtTime(1, T); o.fade.setValueAtTime(0, T + 0.003); }
       I.play(T, 0); this.plan = { I, T, len, idx: ni };
-    } catch (e) { this._failed = next; console.warn('bootleg: no gapless / crossfade into', next?.title, e); } finally { this._sched = false; }
+    } catch (e) { this._failed.add(next); console.warn('bootleg: no gapless / crossfade into', next?.title, e); } finally { this._sched = false; }
   }
   // the next track has started: it is the current one now
   _commit() {
@@ -320,7 +339,7 @@ export class Player extends EventTarget {
         const pos = this.pos(), was = this.playing, D = [this.A, this.B].find(d => d.item === item) || this.A;
         if (!decodable(item, this.dur())) { this._fail(`“${item.title}” is too long for a DJ deck (over 20 minutes); it keeps playing as it is`); return; }
         try { await D.load(item); } catch (e) { this._fail(`Could not load “${item.title}” onto a deck: ${e.message || e}`); return; }
-        if (this.item !== item || this.dj) return;
+        if (this.item !== item || this.dj || D.item !== item || !D.buf) return;
         if (this.mode === 'element') this._toDeck(D);
         else { this.deck.pause(); this.main = D; this.mode = 'buf'; D.offset = pos; this._solo(); if (was) D.play(undefined, pos); this.deck.dispose(); this.stemsState = 'unloaded'; }
       }

@@ -20,7 +20,11 @@ const ALBUMS = [
 const NOTES = ['A', 'C', 'D', 'E', 'G'], FREQ = { A: 110, C: 130.81, D: 146.83, E: 164.81, G: 196 };
 const sh = (cmd, args) => new Promise(ok => { const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] }); let e = ''; p.stderr.on('data', d => e += d); p.on('close', c => ok({ c, e })); });
 const jobs = [];
-fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
+// Only a folder this script made (it holds the marker), the default one, or an empty one is ever cleared: the argument
+// could as easily name a real music library.
+const MARKER = '.bootleg-demo-library';
+if (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(path.join(out, MARKER)) && out !== path.join(root, 'cache/demo-library')) { console.error(`${out} is not empty and was not made by this script; name a new folder`); process.exit(2); }
+fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, MARKER), '');
 ALBUMS.forEach(([artist, album, year, genre, titles, [c0, c1, c2], bpm], ai) => {
   const dir = path.join(out, artist, album); fs.mkdirSync(dir, { recursive: true }); const cover = path.join(dir, 'cover.jpg');
   // cover art: a three-colour moving gradient, a vignette and film grain — different for every album

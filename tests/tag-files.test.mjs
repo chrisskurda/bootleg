@@ -49,4 +49,16 @@ tr[5].edited = null; tr[5].orig = null;      // the real library does this when 
 t('a written server edit is not written again before the server rescans', (await tf.apply(await tf.pending())).every(r => r.skipped) && writes.length === 2);
 tr[0].orig = { album: 'Album', year: '1999' }; await tf.prune(); t('once the server reports the new tags, the bootleg edit is dropped', !(await store.get(keyOf(tr[0]))).edits);
 t('the last run is remembered for the Settings page', tf.lastRun()?.ok >= 0);
+// a server's path must not climb out of the chosen folder; sizes remembered from an earlier run are not trusted
+{
+  files.set('/Volumes/Data/music/../secret.flac', 6000); const climb = remote('s7', '../secret.flac', 6000, 'Climb'); files.set('/Volumes/Data/music/Loose/other.flac', 6000); files.set('/Volumes/Data/music/Loose/other2.flac', 6000); tr.push(climb);
+  const r = await tf.resolve(climb); t('a server path with ".." is not followed', !r.path && /3 files/.test(r.error), JSON.stringify(r));
+  files.set('/Volumes/Data/music/Loose/one.flac', 7000); const a = remote('s8', '', 7000, 'A'), b = remote('s9', '', 7000, 'B'); a.src.remote.item.suffix = b.src.remote.item.suffix = 'flac'; tr.push(a, b);
+  tf._sizes.clear(); const amb = await tf.resolve(a); t('one file for two server tracks of that size: refuses to guess', !amb.path && /another track/.test(amb.error), JSON.stringify(amb));
+  tr.pop(); tr.pop(); tr.push(a); await tf.resolve(a);      // the folder's sizes are remembered now
+  files.set('/Volumes/Data/music/Loose/one.flac', 7001); files.set('/Volumes/Data/music/Loose/two.flac', 7000);      // the files moved on since
+  const before = writes.length; await ed(a, { title: 'A2' }); const [res1] = await tf.apply([{ t: a, key: keyOf(a), changes: [] }]);
+  t('a write run reads the share afresh: sizes from before are not used', res1.ok && writes[before][0] === '/Volumes/Data/music/Loose/two.flac', JSON.stringify([res1.error, writes[before]]));
+  a.edited = null; const [res2] = await tf.apply([{ t: a, key: keyOf(a), changes: [] }]); t('an edit undone since the list was made is reported, and the run goes on', !res2.ok && /undone/.test(res2.error), res2.error);
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall tag-files tests pass'); process.exit(bad ? 1 : 0);

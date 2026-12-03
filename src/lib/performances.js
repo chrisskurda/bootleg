@@ -82,6 +82,9 @@ const HEADER_RE = /^\s*(?:[-=*~#]+\s*)?(disc|cd|set|encore|e|soundcheck|sound ch
 const ITEM_RE = /^\s*(?:(d\d{1,2})?(s\d)?(t\d{1,3})|(\d{1,2})[-.](\d{1,3})|(\d{1,3}))\s*(?:[.):\]-]\s*|\s+)(.+?)\s*$/i;
 export const toSecs = t => { if (!t) return 0; const p = String(t).split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
 export const fmtTime = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return h ? `${h}:${pad2(m)}:${pad2(x)}` : `${m}:${pad2(x)}`; };
+const INLINE_HEADER_RE = /^\s*(set|disc|cd|encore|e)\s*([ivx]+|\d+)?\s*:\s*(.+)$/i;
+const FOOTNOTE_RE = /^[*%#^@$+~]+\s/;
+const SUMS_HEADER_RE = /^(ffp|md5)(\s*checksums?)?\s*:$/i;
 const romanNum = r => { const v = { i: 1, v: 5, x: 10 }; let n = 0; const s = r.toLowerCase(); for (let i = 0; i < s.length; i++) { const a = v[s[i]], b = v[s[i + 1]] || 0; n += a < b ? -a : a; } return n; };
 
 function setItem(code, title, disc, set, setLabel) {
@@ -121,6 +124,7 @@ export function parseInfo(text) {
   for (; i < lines.length; i++) {
     const rawLine = lines[i], l = rawLine.trim();
     if (!l) { if (field && field !== 'notes') field = null; continue; }
+    if (SUMS_HEADER_RE.test(l)) { field = null; continue; }      // a checksum list's heading, not part of the notes above it
     // checksums pasted into the info file
     let m = /^(.+\.(?:flac|shn|wav|m4a)):([0-9a-f]{32})$/i.exec(l); if (m) { out.checksums.ffp[m[1].trim()] = m[2].toLowerCase(); continue; }
     m = /^([0-9a-f]{32})\s+\*?(.+\.(?:flac|shn|wav|m4a|txt|ffp))$/i.exec(l); if (m) { out.checksums.md5[m[2].trim()] = m[1].toLowerCase(); continue; }
@@ -132,7 +136,7 @@ export function parseInfo(text) {
       field = f; addField(f, clean(m[2])); inSetlist = false; continue;
     }
     // a set / disc / encore header
-    const hm = HEADER_RE.exec(l) || /^\s*(set|disc|cd|encore|e)\s*([ivx]+|\d+)?\s*:\s*(.+)$/i.exec(l);
+    const hm = HEADER_RE.exec(l) || INLINE_HEADER_RE.exec(l);
     if (hm) {
       const k = hm[1].toLowerCase(), n = hm[2] ? (/^\d+$/.test(hm[2]) ? +hm[2] : romanNum(hm[2])) : 0;
       if (k === 'disc' || k === 'cd') { disc = n || disc + 1; } else if (k === 'set') { set = n || set + 1; setLabel = `Set ${set}`; } else if (k === 'encore' || k === 'e') { setLabel = n > 1 ? `Encore ${n}` : 'Encore'; set = set + (set ? 0.5 : 1); } else setLabel = hm[1].replace(/^\w/, c => c.toUpperCase());
@@ -154,7 +158,7 @@ export function parseInfo(text) {
     // a field's continuation line (source and lineage often span lines)
     if (field) { addField(field, l); continue; }
     // footnotes ("* with a tease of …") are notes
-    if (/^[*%#^@$+~]+\s/.test(l)) { noteLines.push(l); continue; }
+    if (FOOTNOTE_RE.test(l)) { noteLines.push(l); continue; }
     // plain song lines right under a set header
     if (inSetlist && !/[.!?]$/.test(l) && l.length < 80) { out.setlist.push(setItem('', l, disc, Math.floor(set), setLabel)); continue; }
     noteLines.push(l);
@@ -164,22 +168,54 @@ export function parseInfo(text) {
   out.setlist.forEach((s, n) => { s.pos = n + 1; });
   return out;
 }
+// The setlist as typed in the editor: "Set 1:" headers and one song per line. Every other line is a song, even one that in
+// an info file would read as prose ("Why Don't You?") or as a numbered line ("25 or 6 to 4"). `old`: the setlist being
+// edited; what the text doesn't show (codes, disc, footnote marks, MusicBrainz works) is carried over from it.
+export function parseSetText(text, old = []) {
+  const body = /^\s*(set|disc|cd|encore|e)\b/im.test(text) || /^\s*(d\d+)?t\d+|^\s*\d+[.)]/im.test(text) ? text : 'Set 1:\n' + text;
+  const numbered = /^((d\d{1,2})?(s\d)?t\d{1,3}|\d{1,3}\s*[.):\]]|\d{1,3}\s*-\s+|0\d{1,2}[\s-]|\d{1,2}[-.]\d{1,3}\s)/i, MARK = 299;      // MARK: a number we add to a bare line and take off again
+  const raw = body.split(/\r?\n/).map(x => x.trim()), plain = l => !l || HEADER_RE.test(l) || INLINE_HEADER_RE.test(l) || FOOTNOTE_RE.test(l);
+  const songs = raw.filter(l => !plain(l)), counted = songs.length > 1 && songs.every((l, i) => new RegExp(`^${i + 1}\\s`).test(l));      // "1 Intro", "2 …": a count, not titles
+  const lines = raw.map(l => plain(l) || counted || numbered.test(l) ? l : `${MARK}. ${l}`);
+  const list = parseInfo('X\n2000-01-01\n\n' + lines.join('\n')).setlist;
+  for (const e of list) if (e.track === MARK && !e.code) delete e.track;
+  if (list.length === old.length) list.forEach((e, i) => { const o = old[i]; e.code = o.code; e.disc = o.disc; e.track = o.track; if (o.title === e.title) { e.note ||= o.note || ''; if (o.work) e.work = o.work; } });
+  else list.forEach(e => { const o = old.find(x => x.title === e.title && x.work); if (o) e.work = o.work; });
+  return list;
+}
+const songCode = s => s.code || (s.track ? `d${s.disc || 1}t${pad2(s.track)}` : '');
+const songLine = s => `${s.title || '?'}${s.note || ''}${s.segue ? ' >' : ''}${s.time ? ` [${fmtTime(s.time)}]` : ''}`;
+// would this line, without a number, be read back as a song (given that a set or disc header stands above it)?
+function readsAsSong(l) {
+  if (/[.!?]$/.test(l) || l.length >= 80 || ITEM_RE.test(l) || HEADER_RE.test(l) || INLINE_HEADER_RE.test(l) || FOOTNOTE_RE.test(l)) return false;
+  const m = /^([A-Za-z][A-Za-z ./]{0,28}?)\s*[:=]/.exec(l); return !(m && fieldOf(m[1]));
+}
+// Setlist entries as they will be written: if any bare line would be lost on reading it back (no header above it, or a title
+// that looks like something else), the entries without a code are numbered in order within their disc.
+function writable(list) {
+  const multi = new Set(list.map(s => s.disc || 1)).size > 1; let headed = multi;
+  const lost = list.some(s => { headed ||= !!s.setLabel && HEADER_RE.test(`${s.setLabel}:`); return !songCode(s) && !(headed && readsAsSong(songLine(s).trim())); });
+  if (!lost) return list;
+  const at = new Map();
+  return list.map(s => { const d = s.disc || 1, n = s.track || (at.get(d) || 0) + 1; at.set(d, n); return songCode(s) ? s : { ...s, track: n }; });
+}
 // Writes an info file in the usual order. Keeps what bootleg didn't understand (`extra`) at the end.
 export function writeInfo(p) {
   const L = [], put = (label, v) => { if (!clean(v)) return; const [first, ...more] = String(v).split('\n'); L.push(`${label}: ${first.trim()}`); for (const x of more) if (x.trim()) L.push(`  ${x.trim()}`); };
   for (const v of [p.artist, p.date, p.venue, p.city]) if (clean(v)) L.push(clean(v));
   L.push(''); put('Source', p.source); put('Lineage', p.lineage); put('Taper', p.taper); put('Transfer', p.transfer); put('Generation', p.generation); if (L[L.length - 1] !== '') L.push('');
-  const discs = new Set((p.setlist || []).map(s => s.disc || 1)).size; let d = null, lab = null, total = 0;
-  for (const s of p.setlist || []) {
+  const list = writable(p.setlist || []), discs = new Set(list.map(s => s.disc || 1)).size; let d = null, lab = null, total = 0;
+  for (const s of list) {
     if (discs > 1 && (s.disc || 1) !== d) { if (d !== null) L.push(''); d = s.disc || 1; L.push(`Disc ${d}`); lab = null; }
     if ((s.setLabel || '') !== (lab || '') && s.setLabel) { L.push(`${s.setLabel}:`); } lab = s.setLabel || '';
-    const code = s.code || (s.track ? `d${s.disc || 1}t${pad2(s.track)}` : '');
-    L.push(`${code ? code + ' - ' : ''}${s.title || '?'}${s.note || ''}${s.segue ? ' >' : ''}${s.time ? ` [${fmtTime(s.time)}]` : ''}`); total += s.time || 0;
+    const code = songCode(s);
+    L.push(`${code ? code + ' - ' : ''}${songLine(s)}`); total += s.time || 0;
   }
-  if (total) L.push('', `Total time: ${fmtTime(total)}`);
+  if (total) L.push('', `Total time: ${fmtTime(total)}`); else if (clean(p.runtime)) { L.push(''); put('Runtime', p.runtime); }
   if (clean(p.notes)) L.push('', 'Notes:', ...String(p.notes).split('\n').map(x => x.trimEnd()));
   if (p.extra?.length) L.push('', ...p.extra);
   const ffp = Object.entries(p.checksums?.ffp || {}); if (ffp.length) L.push('', 'ffp:', ...ffp.map(([n, h]) => `${n}:${h}`));
+  const md5s = Object.entries(p.checksums?.md5 || {}); if (md5s.length) L.push('', 'md5:', ...md5s.map(([n, h]) => `${h} *${n}`));
   return L.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 // Setlist entries from a setlist and the fileset's tracks: by etree code, else by disc/track number, else in order.
@@ -354,6 +390,24 @@ export function packMedia(side, media) {
     for (let n = 2; used.has(`${dir}/${name}`); n++) name = name.replace(/(\.[^.]+)?$/, `-${n}$1`);
     used.add(`${dir}/${name}`); return { ...m, to: `${dir}/${name}` };
   });
+}
+
+// A function giving each name once: a repeat gets "-2", "-3" … (before the extension with `file`; as an etree ".2" tag for folders)
+export function uniqueNames() {
+  const used = new Set();
+  return (name, file = false) => {
+    let out = name;
+    for (let n = 2; used.has(out.toLowerCase()); n++) out = file ? name.replace(/(\.[^./]+)?$/, `-${n}$1`) : `${name}.${n}`;
+    used.add(out.toLowerCase()); return out;
+  };
+}
+// A recording's start as the sidecar keeps it: local time with its offset, so the date in it is the date on the wall (in UTC
+// an evening show in the Americas is already "tomorrow"). A start that falls on another day than the show's date (an encore
+// after midnight, a wrong recorder clock) gives the show's date alone.
+export function localStamp(ms, date) {
+  if (!ms) return date;
+  const d = new Date(ms), off = -d.getTimezoneOffset(), a = Math.abs(off); if (localDate(ms) !== date) return date;
+  return `${date}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}${off < 0 ? '-' : '+'}${pad2(Math.floor(a / 60))}:${pad2(a % 60)}`;
 }
 
 // ------------------------------------------------------------------ loose captures → proposed shows

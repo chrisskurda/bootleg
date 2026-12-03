@@ -11,4 +11,5 @@ t('garbage never throws', parseNfo('<album><title>x').kind === 'text' && parseNf
 const b = parseNfo(buildAlbumNfo({ album: 'A & B', artist: 'Me', year: 2025, genres: ['Jazz'], rating: 4.5, review: 'x < y', tracks: [{ title: 'One', duration: '1:00' }] }));
 t('build → parse round trip (escaping, rating, tracks)', b.album === 'A & B' && b.rating === 9 && b.text === 'x < y' && b.tracks[0].title === 'One' && b.year === 2025);
 t('artist nfo builds', parseNfo(buildArtistNfo({ name: 'Me', biography: 'bio' })).text === 'bio');
+t('a character number past Unicode is kept as written, not thrown', parseNfo('<album><title>A &#99999999; B &#x41;</title></album>').album === 'A &#99999999; B A');
 console.log(bad ? `\n${bad} FAILED` : '\nall nfo tests pass'); process.exit(bad ? 1 : 0);

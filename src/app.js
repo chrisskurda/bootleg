@@ -4,7 +4,7 @@ import { Library } from '/lib/library.js';
 import { Player, TRANSITIONS, transitionOf } from '/lib/player.js';
 import { initDJ } from '/lib/dj-panel.js';
 import { VizHost } from '/lib/viz.js';
-import { h, plural } from '/lib/controls.js';
+import { h, plural, oneAtATime } from '/lib/controls.js';
 import { MemoryBackend } from '/lib/notes.js';
 import { VirtualList } from '/lib/vlist.js';
 import { albumPane } from '/lib/album-pane.js';
@@ -12,7 +12,7 @@ import { initThemes } from '/lib/themes-ui.js';
 import { albumKey } from '/lib/album-details.js';
 import { initNotes, trackKey, stars, migrateRemoteKeys } from '/lib/notes-ui.js';
 import { getSource, listSources, registerSource, unregisterSource } from '/lib/sources/index.js';
-import { scanConnection, fromIndexEntry, toIndexEntry, rootKey } from '/lib/sources/remote.js';
+import { scanConnection, fromIndexEntry, indexAfterScan, rootKey } from '/lib/sources/remote.js';
 import { RemoteAnnotations } from '/lib/sources/annotations.js';
 import { openTagEditor } from '/lib/tag-editor.js';
 import { TagFiles } from '/lib/tag-files.js';
@@ -25,7 +25,7 @@ import { readTags } from '/lib/tags.js';
 import { makeTagPool } from '/lib/tags-pool.js';
 import { Libraries, MODES } from '/lib/libraries.js';
 import { LibCache, NullCache } from '/lib/cache.js';
-import { makeNativeTagReader, AUDIO_RE, wanted, sourcesFromFiles, webSource, tauriSource, scanFolderTauri, sourcesFromPathsTauri } from '/lib/source.js';
+import { makeNativeTagReader, AUDIO_RE, sourcesFromFiles, sourcesFromDrop, tauriSource, scanFolderTauri, sourcesFromPathsTauri } from '/lib/source.js';
 import { initNowView } from '/lib/now-view.js';
 import { VizDock } from '/lib/viz-dock.js';
 import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
@@ -87,9 +87,9 @@ const cover = (url, cls = 'cover') => url ? h('img', { class: cls, src: url, alt
 // Recordings with defects (damaged rips and the like, plugin spec 2.0 §6): a ⚠ in the lists, searchable as has:defects.
 const damaged = new Map();       // track key → defects
 async function loadDamaged(key) {
-  if (typeof key === 'string' && key !== '*') { const r = await notes.store.get(key); r.defects?.length ? damaged.set(key, r.defects) : damaged.delete(key); }
+  if (typeof key === 'string' && key !== '*') { const r = await notes.store.get(key), had = damaged.has(key); if (r.defects?.length) damaged.set(key, r.defects); else damaged.delete(key); if (had === damaged.has(key)) return; }
   else { damaged.clear(); for (const { key: k, value } of await notes.store.b.all()) if (k.startsWith('t:') && value.defects?.length) damaged.set(value.key, value.defects); }
-  trackVL.schedule();
+  repaintTrackRows();
 }
 const defectChip = t => { const d = damaged.get(trackKey(t)); return d ? h('span', { class: 'chip defchip', title: `Damaged: ${d.length} stretch${d.length === 1 ? '' : 'es'} did not read cleanly (${[...new Set(d.map(x => x.kind))].join(', ')}). See Now playing.` }, '⚠') : ''; };
 function trackRow(t, i) {
@@ -99,6 +99,8 @@ function trackRow(t, i) {
     h('span', { class: 'tm' }, t.duration ? fmt(t.duration) : ''), h('span', { class: 'acts' }, t.kind === 'track' ? h('button', { class: 'mini', title: 'Edit tags (in bootleg)', onclick: () => editTags([t]) }, 'edit') : '', h('button', { class: 'mini', onclick: () => { player.enqueue([t], true); toast('Plays next'); } }, 'next'), h('button', { class: 'mini', onclick: () => { player.enqueue([t]); toast('Added to queue'); } }, '+ queue'), devices?.sendButton(() => [t]) || ''));
 }
 const trackVL = new VirtualList({ scroller: $('#view-tracks'), container: $('#trackList'), rowH: 38, render: (t, i) => trackRow(t, i) });
+// for what a row shows besides the track itself (the ⚠ and 🎬 chips): schedule() alone redraws only after scrolling
+function repaintTrackRows() { if (trackVL.items.length) trackVL.paint(true); }
 function renderTracks() {
   const q = $('#search').value, hasDef = /(^|\s)has:defects(\s|$)/.test(q), base = hasDef ? lib.sortedTracks().filter(t => damaged.has(trackKey(t))) : lib.sortedTracks();
   const next = lib.search(base, hasDef ? q.replace(/(^|\s)has:defects(\s|$)/, ' ').trim() : q); if (next !== shown) { shown = next; trackVL.setItems(shown); } else trackVL.schedule();
@@ -171,7 +173,8 @@ function renderAlbums() {
   const { stage, cap, scrub } = flow._parts, W = 8, want = new Set();
   for (let i = Math.max(0, flowIdx - W); i <= Math.min(list.length - 1, flowIdx + W); i++) {
     const a = list[i], off = i - flowIdx, sgn = Math.sign(off); want.add(a.key); let el = stage._els.get(a.key);
-    if (!el) { el = h('div', { class: 'fitem', title: a.album }, cover(a.coverUrl, 'fcover'), h('div', { class: 'frefl' })); stage._els.set(a.key, el); stage.append(el); if (a.coverUrl) el.querySelector('.frefl').style.backgroundImage = `url("${a.coverUrl}")`; el.style.transition = 'none'; }
+    if (el && el._cover !== a.coverUrl) { el.remove(); el = null; }      // the cover arrived (or changed) after this one was made
+    if (!el) { el = h('div', { class: 'fitem', title: a.album }, cover(a.coverUrl, 'fcover'), h('div', { class: 'frefl' })); el._cover = a.coverUrl; stage._els.set(a.key, el); stage.append(el); if (a.coverUrl) el.querySelector('.frefl').style.backgroundImage = `url("${a.coverUrl}")`; el.style.transition = 'none'; }
     // a side cover comes to the centre; the centre one shows its tracks below (or plays, per Settings → Playing)
     el._i = i; el._a = a; Object.assign(el, albumGesture(a, () => { if (el._i !== flowIdx) { flowIdx = el._i; renderAlbums(); } else $('#albumDetail').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); })); el.classList.toggle('center', off === 0);
     el.style.transform = off === 0 ? 'translate3d(-50%, 0, 60px)' : `translate3d(calc(-50% + ${sgn * 150 + off * 64}px), 0, ${-Math.abs(off) * 40}px) rotateY(${-sgn * 58}deg)`; el.style.zIndex = String(100 - Math.abs(off)); el.style.opacity = String(Math.max(0.15, 1 - Math.abs(off) * 0.11));
@@ -306,7 +309,8 @@ async function syncConnection(conn, L) {
   const p = getSource(conn.plugin); if (!p) throw new Error(`The “${conn.plugin}” source plugin is not installed`);
   const key = rootKey(p, conn.id); scan.on = true; scan.text = 'Connecting…'; paintProgress();
   try {
-    const ses = p.session(fullConfig(secrets, conn)), srcs = await scanConnection(p, ses, conn.id, { onProgress: t => { scan.text = t; } }); const before = lib.tracks.length; lib.add(srcs, L.id); const removed = lib.removeMissing(key, new Set(srcs.map(x => x.path)), L.id); await cache.putIndex(key, srcs.map(toIndexEntry));
+    const ses = p.session(fullConfig(secrets, conn)), srcs = await scanConnection(p, ses, conn.id, { onProgress: t => { scan.text = t; } }); const before = lib.tracks.length; lib.add(srcs, L.id); const removed = srcs.partial ? 0 : lib.removeMissing(key, new Set(srcs.map(x => x.path)), L.id); await cache.putIndex(key, await indexAfterScan(cache, key, srcs));
+    if (srcs.partial) toast(`${conn.title}: the server could not give some items; nothing was removed from the library`, true);
     // ratings, stars and playlists the server keeps (a failure here never fails the scan itself)
     scan.text = 'Syncing ratings and playlists…'; const tracks = srcs.map(x => { const t = lib._byPath.get(x.path); return t?.kind === 'track' ? { key: trackKey(t), item: x.remote.item } : t?.kind === 'render' && x.remote.item.song ? { key: trackKey(t), item: x.remote.item.song } : null; }).filter(Boolean);      // a server's stem sets: their song carries the grade
     try { await remoteAnn.pull(p, conn.id, ses, tracks); } catch (e) { toast(`${conn.title}: could not sync ratings/playlists (${e.message || e})`, true); }
@@ -325,7 +329,7 @@ const refreshHere = async () => { netHere = TAURI ? await TAURI.core.invoke('net
 const canReach = id => { const c = libs.connection(id); return !c || shouldCheck(c, netHere); };
 function syncAll(quiet = false) {
   if (!TAURI && !libs.allConnections().length) return Promise.resolve();
-  if (syncing) return syncAgain ||= syncing.then(() => { syncAgain = null; return syncAll(quiet); });
+  if (syncing) return syncAgain ||= syncing.catch(() => {}).then(() => { syncAgain = null; return syncAll(quiet); });      // a failed run must not leave its rejection standing in for every later one
   return syncing = syncOnce(quiet).finally(() => { syncing = null; });
 }
 async function syncOnce(quiet) {
@@ -348,17 +352,9 @@ async function syncOnce(quiet) {
 }
 
 // drag & drop: files and folders in the browser; paths from Tauri on the desktop
-async function filesFromDrop(dt) {
-  const out = [], walk = async (entry, base) => {
-    if (entry.isFile) await new Promise(res => entry.file(f => { out.push(webSource(f, (base + f.name))); res(); }, res));
-    else if (entry.isDirectory) { const rd = entry.createReader(); for (;;) { const batch = await new Promise((res, rej) => rd.readEntries(res, rej)); if (!batch.length) break; for (const c of batch) await walk(c, base + entry.name + '/'); } }
-  };
-  for (const it of dt.items || []) { const e = it.webkitGetAsEntry?.(); if (e) await walk(e, ''); }
-  return out.filter(s => wanted(s.name));
-}
 addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
-addEventListener('drop', async e => { e.preventDefault(); document.body.classList.remove('drop'); if (!TAURI) addSources(await filesFromDrop(e.dataTransfer), 'Dropped'); });
+addEventListener('drop', async e => { e.preventDefault(); document.body.classList.remove('drop'); if (!TAURI) addSources(await sourcesFromDrop(e.dataTransfer), 'Dropped'); });
 if (TAURI?.event) TAURI.event.listen('tauri://drag-drop', async ev => {
   document.body.classList.remove('drop'); const sources = []; for (const p of ev.payload.paths || []) { try { const st = await TAURI.fs.stat(p); for (const x of st.isDirectory ? await scanFolder(p) : await sourcesFromPathsTauri([p])) sources.push(x); } catch (err) { toast(String(err), true); } } addSources(sources, 'Dropped');
 });
@@ -757,7 +753,7 @@ const videoLinks = new VideoLinks(videoKV);
 showsUI = initShows({ h, $, lib, play: (l, i) => acts.now(l, i), toast, TAURI, netFetch, openExternal, saveText, version: () => build?.version || pluginRuntime.appVersion || '0',
   addFolder: async dir => { if (!libs.allRoots().some(r => (dir + '/').startsWith(r.root.replace(/\/?$/, '/')))) { libs.addRoot(libs.target().id, dir); await TAURI.core.invoke('allow_path', { path: dir }); } await syncAll(true); } });
 videosUI = initVideos({ h, $, lib, player, keyOf: trackKey, links: videoLinks, fmt, toast, playList: (l, i) => acts.now(l, i), sourceName: r => libs.allConnections().find(c => c.conn.id === r.conn)?.conn.title || '' });
-videoLinks.ready.then(() => renderAll());
+videoLinks.ready.then(() => { repaintTrackRows(); renderAll(); });
 // …and on visualizer screens (screen.js): the video playing, or the one linked to the track, sent with each frame
 { let memo = { k: '', v: null };
   viz.videoInfo = () => {
@@ -765,7 +761,7 @@ videoLinks.ready.then(() => renderAll());
     const k = `${it.id}|${lib.ver}|${player.video?.id}`; if (memo.k !== k) memo = { k, v: player.video || videosUI.of(it)[0]?.video || null };
     const v = memo.v; if (!v) return null; let url; try { url = v.src.url(); } catch { return null; }
     return { url, key: v.src.path, t: player.pos(), playing: player.playing, own: player.video === v };
-  }; } videoLinks.addEventListener('change', () => renderAll());
+  }; } videoLinks.addEventListener('change', () => { repaintTrackRows(); renderAll(); });
 // a server's ratings, stars and playlists ↔ bootleg (Subsonic/Navidrome); pushes go out as you rate
 // tag edits → the library (on start, on every change, and after a notes import)
 notes.store.allEdits().then(m => lib.setEdits(m)).catch(() => {});
@@ -953,7 +949,8 @@ async function selfTest(dir) {
   await TAURI.core.invoke('selftest_done', { result: JSON.stringify(out) });
 }
 
-notes.store.addEventListener('change', () => { if (view === 'albums' && settings.albumView === 'split') paintSplitPane(); });
+const repaintSplitPane = oneAtATime(() => (view === 'albums' && settings.albumView === 'split' ? paintSplitPane() : null));
+notes.store.addEventListener('change', () => repaintSplitPane());
 
 // ------------------------------------------------------------------ start
 (async function init() {

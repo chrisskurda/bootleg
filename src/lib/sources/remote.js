@@ -33,7 +33,15 @@ function fileSource(plugin, session, connId, item) {
 export const toIndexEntry = s => ({ path: s.path, size: s.size, mtime: s.mtime, remote: s.remote });
 export const fromIndexEntry = (e, getPlugin, getSession) => { const p = getPlugin(e.remote.plugin), ses = p && getSession(e.remote); return p && ses ? remoteSource(p, ses, e.remote.conn, e.remote.item) : null; };
 
-// Scan a whole connection → sources, reporting progress.
+// The index to keep after a scan. A partial one keeps the earlier entries it didn't see, so they are still there after
+// a restart.
+export async function indexAfterScan(cache, root, sources) {
+  const entries = sources.map(toIndexEntry); if (!sources.partial) return entries;
+  const seen = new Set(entries.map(e => e.path)), old = (await cache.indexes()).find(x => x.root === root);
+  return entries.concat((old?.entries || []).filter(e => !seen.has(e.path)));
+}
+// Scan a whole connection → sources, reporting progress. `partial`: some items couldn't be read, so what the list lacks
+// is not known to be gone.
 export async function scanConnection(plugin, session, connId, { onProgress = () => {}, signal } = {}) {
-  const out = []; for await (const page of plugin.scan(session, { signal })) { for (const it of page.items) out.push(remoteSource(plugin, session, connId, it)); onProgress(page.progress || `${out.length} tracks`); } return out;
+  const out = []; for await (const page of plugin.scan(session, { signal })) { if (page.partial) out.partial = true; for (const it of page.items) out.push(remoteSource(plugin, session, connId, it)); onProgress(page.progress || `${out.length} tracks`); } return out;
 }

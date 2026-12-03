@@ -6,7 +6,8 @@
 
 const fold = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 const words = q => fold(q).split(/\s+/).filter(Boolean);
-const hay = t => (t._plHay ||= fold([t.title, t.artist, t.albumArtist, t.album, t.genre].join(' ')));
+// folding is the slow part, so it is kept with the text it was made from: tags arrive and get edited after a first search
+const hay = t => { const raw = [t.title, t.artist, t.albumArtist, t.album, t.genre].join(' '); if (t._plRaw !== raw) { t._plRaw = raw; t._plHay = fold(raw); } return t._plHay; };
 
 export const SOURCES = { all: 'All playlists', mine: 'Mine', server: 'From servers' };
 export const SORTS = { name: 'Name', size: 'Most tracks', recent: 'Recently changed' };

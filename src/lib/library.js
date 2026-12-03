@@ -4,6 +4,7 @@ import { readTags } from './tags.js';
 import { AUDIO_RE, NFO_RE, PKG_RE, SIDE_RE, IMG_RE } from './source.js';
 import { parseSetName, parseTrackName, parseInfo, parseChecksums, checksumKind, readSidecar, matchSetlist, groupShows, describe, isBareTrackName, findDate, SIDECAR } from './performances.js';
 import { openPackage } from './stempkg.js';
+import { coverKey } from './cover-key.js';
 import { NullCache } from './cache.js';
 import { parseNfo } from './nfo.js';
 import { VIDEO_RE, fromFileName, splitTitle } from './videos.js';
@@ -51,7 +52,7 @@ export class Library extends EventTarget {
 
   async _coverFrom(c) {
     if (!c || !c.data.length) return { key: null, url: null };
-    const key = c.data.length + ':' + Array.from(c.data.subarray(0, 24)).join(','); if (this._covers.has(key)) return { key, url: this._covers.get(key) };
+    const key = coverKey(c.data); if (this._covers.has(key)) return { key, url: this._covers.get(key) };
     if (!this._coverP.has(key)) this._coverP.set(key, (async () => { const blob = await thumb(new Blob([c.data], { type: c.mime })), url = URL.createObjectURL(blob); this._covers.set(key, url); this.cache.putCover(key, blob).catch(() => {}); return url; })());
     return { key, url: await this._coverP.get(key) };
   }
@@ -64,14 +65,15 @@ export class Library extends EventTarget {
   get visibleRenders() { return this.scope === 'all' ? this.renders : this._memoed('vr', () => this.renders.filter(r => r.libs.has(this.scope))); }
   add(sources, libId = 'music') {
     const fresh = [];
-    for (const s of sources) { const old = this._byPath.get(s.path); if (!old) { if (!this._seen.has(s.path)) fresh.push(s); } else { if (old.libs) old.libs.add(libId); if (!same(old.src, s)) this._update(old, s); } }
-    fresh.forEach(s => this._seen.add(s.path));
-    const { renderDirs, renderFiles } = this._findRenders(fresh, libId);
+    for (const s of sources) { const old = this._byPath.get(s.path); if (!old) { if (!this._seen.has(s.path)) { this._seen.add(s.path); fresh.push(s); } } else { if (old.libs) old.libs.add(libId); if (!same(old.src, s)) this._update(old, s); } }      // marked at once: the same file twice in one call is one item
+    const { renderDirs, renderFiles } = this._findRenders(fresh, libId), setDirs = new Set(renderDirs);
+    // walks up the file's own folders: asking every set about every file froze big libraries with many sets
+    const inSet = p => { for (let i = p.lastIndexOf('/'); setDirs.size && i >= 0; i = p.lastIndexOf('/')) { p = p.slice(0, i); if (setDirs.has(p)) return true; } return false; };
     for (const s of fresh) {
       if (NFO_RE.test(s.name)) { const n = { kind: 'nfo', src: s, dir: dirOf(s.path), parsed: null }; this._byPath.set(s.path, n); this._enqueue(() => this._loadNfo(n)); continue; }
       if (!s.meta && (SIDE_RE.test(s.name) || IMG_RE.test(s.name))) { this._addSide(s); continue; }      // performances' side files (and covers)
       if (s.meta?.video || (!s.meta && VIDEO_RE.test(s.name))) { const v = { id: 'v' + (++this._n), kind: 'video', src: s, libs: new Set([libId]) }; this._applyVideo(v, s); this.videos.push(v); this._byPath.set(s.path, v); continue; }
-      if (!(s.meta || AUDIO_RE.test(s.name)) || renderFiles.has(s.path) || renderDirs.some(d => s.path.startsWith(d + '/'))) continue;     // plain tracks: audio that is not part of a stem set
+      if (!(s.meta || AUDIO_RE.test(s.name)) || renderFiles.has(s.path) || inSet(s.path)) continue;     // plain tracks: audio that is not part of a stem set
       const t = { id: 't' + (++this._n), kind: 'track', src: s, title: titleFromFile(s), artist: '', album: '', year: '', track: 0, disc: 0, genre: '', bpm: undefined, key: '', duration: undefined, coverUrl: null, tagged: false, nfo: null, libs: new Set([libId]) };
       this.tracks.push(t); this._byPath.set(s.path, t);
       const rec = this.fileCache.get(s.path);
@@ -160,11 +162,11 @@ export class Library extends EventTarget {
         const p = r.pkg = await openPackage(r.pkgSrc); r.mix = p.mix ? p.sourceFor(p.mix) : null; r.stems = p.stems.map(x => ({ name: p.names[x] || stem(x.split('/').pop()), src: p.sourceFor(x) }));
         r.clipsSrc = p.clips ? p.sourceFor(p.clips) : null; r.coverSrc = p.cover ? p.sourceFor(p.cover) : null; r.manifestSrc = { text: async () => JSON.stringify(p.manifest) }; r.songId = p.manifest.id || null;
         if (r.coverSrc) r.coverUrl = await r.coverSrc.urlAsync();
-      } catch (e) { r.broken = String(e.message || e); }
+      } catch (e) { r.broken = String(e.message || e); r.mix = null; r.stems = []; r.manifestSrc = r.clipsSrc = r.coverSrc = null; }      // never the parts of an earlier version of the file
       this._changed();
     }
     const rec = this.fileCache.get(r.src.path);
-    if (rec && rec.kind === 'render' && same(rec, r.src)) { Object.assign(r, rec.data.meta); r.manifest = rec.data.manifest || {}; r.coverUrl = rec.data.coverKey ? this._covers.get(rec.data.coverKey) || null : r.coverUrl || (r.coverSrc ? r.coverSrc.url() : null); this.stats.cached++; return; }
+    if (rec && rec.kind === 'render' && same(rec, r.src)) { Object.assign(r, rec.data.meta); r.manifest = rec.data.manifest || {}; r.coverUrl = rec.data.coverKey ? this._covers.get(rec.data.coverKey) || null : r.coverUrl || (r.coverSrc ? r.coverSrc.url() : null); r._hay = null; this.stats.cached++; return; }
     try { r.manifest = r.manifestSrc ? JSON.parse(await r.manifestSrc.text()) : {}; } catch { r.manifest = {}; }
     const m = r.manifest; r.bpm = m.bpm; r.key = m.key_label || m.key || ''; r.duration = m.seconds; r.sections = (m.sections || []).map(x => ({ name: x.name, start: x.start_s ?? x.start, end: x.end_s ?? x.end })); if (m.title || m.name) r.title = m.title || m.name;
     let coverKey = null;
@@ -172,6 +174,7 @@ export class Library extends EventTarget {
       if (g.title) r.title = g.title; if (g.artist) r.artist = g.artist; if (g.album) r.album = g.album; if (g.year) r.year = g.year; if (g.genre) r.genre = g.genre; if (g.duration && !r.duration) r.duration = g.duration; } catch { /* a mix without readable tags is fine */ } }
     if (!r.coverUrl && r.coverSrc) r.coverUrl = r.coverSrc.urlAsync ? await r.coverSrc.urlAsync() : r.coverSrc.url();          // a song's own picture (packages and stem server songs carry cover.*)
     if (m.artist && !r.artist) r.artist = m.artist; if (m.album && !r.album) r.album = m.album;
+    r._hay = null;      // a search made while this was loading kept the folder's name only
     this._remember({ path: r.src.path, size: r.src.size, mtime: r.src.mtime || 0, kind: 'render', data: { meta: { title: r.title, artist: r.artist, album: r.album, year: r.year, genre: r.genre, bpm: r.bpm, key: r.key, duration: r.duration, sections: r.sections, ...(r.coverSrc && !coverKey && !r.pkgSrc ? { coverUrl: r.coverUrl } : {}) }, manifest: r.manifest, coverKey } });
   }
   async loadClips(r) { if (r.clips || !r.clipsSrc) return r.clips; try { r.clips = JSON.parse(await r.clipsSrc.text()); } catch { r.clips = null; } return r.clips; }
@@ -211,7 +214,7 @@ export class Library extends EventTarget {
   _addSide(s) {
     const dir = dirOf(s.path), e = { kind: 'side', src: s, dir }, m = this.side.get(dir) || this.side.set(dir, { txt: [], sums: [], json: null, images: [] }).get(dir);
     if (s.name === SIDECAR) m.json = e; else if (IMG_RE.test(s.name)) m.images.push(e); else if (checksumKind(s.name)) m.sums.push(e); else m.txt.push(e);
-    this._byPath.set(s.path, e);
+    this._byPath.set(s.path, e); const fs = this.filesets.get(dir); if (fs) fs.loaded = false;      // (a file that turned up after the folder was read)
   }
   _dropSide(e) { const m = this.side.get(e.dir); if (!m) return; if (m.json === e) m.json = null; for (const k of ['txt', 'sums', 'images']) m[k] = m[k].filter(x => x !== e); const fs = this.filesets.get(e.dir); if (fs) fs.loaded = false; }
   _perfSoon() { if (this._perfT) return; this._perfT = setTimeout(() => { this._perfT = 0; this._findFilesets(); }, 60); }
@@ -267,7 +270,12 @@ export class Library extends EventTarget {
 
   // ---- keeping up with the disk
   _update(old, s) {
-    old.src = s; if (old.kind === 'video') { this._applyVideo(old, s); return; } if (old.kind === 'track' && s.meta) this._applyRemote(old, s); else if (old.kind === 'track') { old.tagged = false; this._enqueue(() => this._loadTags(old), old); } else if (old.kind === 'nfo') this._enqueue(() => this._loadNfo(old)); else if (old.kind === 'side') { const fs = this.filesets.get(old.dir) || this.filesets.get(dirOf(old.dir)); if (fs) { fs.loaded = false; this._perfSoon(); } } else if (old.kind === 'render') { old.src = s; this._enqueue(() => this._loadRender(old)); }
+    old.src = s; if (old.kind === 'video') { this._applyVideo(old, s); return; } if (old.kind === 'track' && s.meta) this._applyRemote(old, s); else if (old.kind === 'track') { old.tagged = false; this._enqueue(() => this._loadTags(old), old); } else if (old.kind === 'nfo') this._enqueue(() => this._loadNfo(old)); else if (old.kind === 'side') { const fs = this.filesets.get(old.dir) || this.filesets.get(dirOf(old.dir)); if (fs) { fs.loaded = false; this._perfSoon(); } } else if (old.kind === 'render') {
+      old.clips = null;
+      // a rewritten package: its directory is read again (the parts have moved inside the file)
+      if (old.pkgSrc) Object.assign(old, { pkgSrc: s, pkg: null, broken: undefined, coverUrl: null, title: s.name.replace(PKG_RE, ''), artist: '', album: '', year: '', genre: '' });
+      this._enqueue(() => this._loadRender(old));
+    }
   }
   // Drop everything under `root` that a fresh scan no longer finds (deleted/moved files). Returns how many entries went away.
   removeMissing(root, present, libId = 'music') {
@@ -298,10 +306,10 @@ export class Library extends EventTarget {
     return idx.map(i => items[i]);
   }
   _sortPlain(items) { return items.slice().sort((a, b) => { const x = sortKey(a), y = sortKey(b); for (let i = 0; i < x.length; i++) { const c = typeof x[i] === 'number' ? x[i] - y[i] : collator.compare(x[i], y[i]); if (c) return c; } return 0; }); }
-  search(list, q) { q = q.trim().toLowerCase(); if (!q) return list; if (this._sq && this._sq.list === list && this._sq.q === q) return this._sq.out; const w = q.split(/\s+/), out = list.filter(t => { const h = t._hay ||= [t.title, t.artist, t.album, t.genre, t.kind === 'render' ? t.dir : t.src?.name, t.dir, t.kind === 'render' ? 'stems' : ''].join(' ').toLowerCase(); return w.every(x => h.includes(x)); }); this._sq = { list, q, out }; return out; }
+  search(list, q) { q = q.trim().toLowerCase(); if (!q) return list; if (this._sq && this._sq.list === list && this._sq.ver === this.ver && this._sq.q === q) return this._sq.out; const w = q.split(/\s+/), out = list.filter(t => { const h = t._hay ||= [t.title, t.artist, t.album, t.genre, t.kind === 'render' ? t.dir : t.src?.name, t.dir, t.kind === 'render' ? 'stems' : ''].join(' ').toLowerCase(); return w.every(x => h.includes(x)); }); this._sq = { list, ver: this.ver, q, out }; return out; }      // ver: some lists (stem sets, videos) grow in place
   albums() { return this._memoed('albums', () => this._albums()); }
   _albums() { const m = new Map(); for (const t of this.sortedTracks()) { const k = (t.albumArtist || t.artist || '') + '\u0000' + (t.album || ''); if (!t.album) continue; if (!m.has(k)) m.set(k, { key: k, album: t.album, artist: t.albumArtist || t.artist, coverUrl: t.coverUrl, tracks: [] }); const a = m.get(k); a.tracks.push(t); a.coverUrl ||= t.coverUrl; } return [...m.values()]; }
   // Remove a library's claim on everything; entities no library claims any more go away (their cache entries stay: another library or a re-add may want them).
-  dropLibrary(libId) { const dead = new Set(); for (const [p, e] of this._byPath) if (e.libs) { e.libs.delete(libId); if (!e.libs.size) { dead.add(e); this._byPath.delete(p); this._seen.delete(p); } } this.tracks = this.tracks.filter(t => !dead.has(t)); this.renders = this.renders.filter(r => !dead.has(r)); this.videos = this.videos.filter(v => !dead.has(v)); this._changed(); return dead.size; }
+  dropLibrary(libId) { const dead = new Set(); for (const [p, e] of this._byPath) if (e.libs) { e.libs.delete(libId); if (!e.libs.size) { dead.add(e); this._byPath.delete(p); this._seen.delete(p); } } this.tracks = this.tracks.filter(t => !dead.has(t)); this.renders = this.renders.filter(r => !dead.has(r)); this.videos = this.videos.filter(v => !dead.has(v)); if (dead.size) this._perfSoon(); this._changed(); return dead.size; }      // its shows go with it
   clear() { this.tracks = []; this.renders = []; this.videos = []; this._seen.clear(); this._byPath.clear(); this.nfos.clear(); this.side.clear(); this.filesets.clear(); this._changed(); }
 }

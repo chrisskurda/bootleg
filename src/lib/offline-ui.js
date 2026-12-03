@@ -12,7 +12,7 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
   if (!invoke) return null;
   let cfg = { ...OFFLINE_DEFAULTS, ...store.get('offline', {}) };
   const held = new Map(store.get('offlineHeld', []));          // entry id → the card it was fetched for ("keep" card fetches)
-  let info = null, copies = new Map(), busy = '', progress = null, last = null, box = null, timer = 0, openP = null;
+  let info = null, copies = new Map(), busy = '', again = false, progress = null, last = null, box = null, timer = 0, openP = null;
   const save = () => store.set('offline', cfg), saveHeld = () => store.set('offlineHeld', [...held]);
   const listeners = new Set();
 
@@ -42,8 +42,9 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
 
   /** Bring the store in line with the rules: remove what nothing asks for, then download what's missing. */
   async function sync({ quiet = false } = {}) {
-    if (busy) return; await open(); if (!info) return;
-    if (!cfg.on) { busy = ''; return; }
+    if (busy) { again = true; return; }      // a rule changed mid-download: apply it when this run ends
+    await open(); if (!info || !cfg.on) return;
+    if (busy) { again = true; return; }      // another call got here first while the store was opening
     busy = 'Working out what to keep…'; paint();
     try {
       const p = await plan(); last = { over: p.over.length, overBytes: p.over.reduce((n, w) => n + (w.job.size || 0), 0), at: Date.now() };
@@ -60,6 +61,7 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
       load(await invoke('offline_info'));
     } catch (e) { toast('Offline: ' + (e.message || e), true); }
     busy = ''; progress = null; paint();
+    if (again) { again = false; soon(); }
   }
   const soon = () => { clearTimeout(timer); timer = setTimeout(() => sync({ quiet: true }), 1500); };
 
@@ -140,7 +142,7 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
     const rating = cfg.rules.find(r => r.type === 'rating');
     box.replaceChildren(
       h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Kept on this computer'), h('small', {}, info ? `${human(used)} of ${gb(limit)} · ${plural(n, 'file')}${heldBytes ? ` · ${human(heldBytes)} for devices` : ''}${info.free != null ? ` · ${human(info.free)} free on that disk` : ''}` : 'Opening…')),
-        h('span', { class: 'sbtns' }, busy ? h('button', { class: 'btn', onclick: () => invoke('offline_cancel') }, 'Stop') : h('button', { class: 'btn', disabled: !cfg.on, onclick: () => sync() }, 'Sync now'))),
+        h('span', { class: 'sbtns' }, busy ? h('button', { class: 'btn', onclick: () => { again = false; invoke('offline_cancel'); } }, 'Stop') : h('button', { class: 'btn', disabled: !cfg.on, onclick: () => sync() }, 'Sync now'))),
       info ? h('div', { class: 'dv-space', title: `${human(used)} of ${gb(limit)}` }, h('i', { class: 'ours', style: `width:${Math.min(100, used / Math.max(1, limit) * 100)}%` })) : '',
       busy ? h('div', { class: 'off-prog' }, h('div', { class: 'pbar' }, h('i', { style: 'width:0%' })), h('span', { class: 'small muted' }, busy)) : '',
       last?.over ? h('div', { class: 'small err' }, `${plural(last.over, 'file')} (about ${human(last.overBytes)}) didn’t fit in ${gb(limit)}: the rules lowest in the list lose first. Raise the limit or choose less.`) : '',

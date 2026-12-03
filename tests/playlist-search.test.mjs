@@ -22,4 +22,7 @@ t('no match, nothing', searchPlaylists(pls, 'zzz', resolve).length === 0);
 const s = summaryOf(resolve(pls[2]));
 t('summary: most frequent artists first, count, length', s.artists === 'Low, Duster' && s.count === 3 && s.duration === 300, JSON.stringify(s));
 t('summary shortens long artist lists', summaryOf(Object.values(T), 2).artists === 'Low, Duster, +2 more', summaryOf(Object.values(T), 2).artists);
+// a track whose tags arrived (or were edited) after an earlier search is found by the new ones
+{ const track = { title: '01 untitled' }, lists = [{ id: 'a', name: 'A', items: ['k'] }], find = q => searchPlaylists(lists, q, () => [track]).length;
+  const before = find('slowdive'); track.artist = 'Slowdive'; const ok = before === 0 && find('slowdive') === 1; console.log(`${ok ? 'PASS' : 'FAIL'}  a search sees tags that changed since the last one`); if (!ok) bad++; }
 console.log(bad ? `\n${bad} playlist search test(s) FAILED` : '\nall playlist search tests passed'); process.exit(bad ? 1 : 0);

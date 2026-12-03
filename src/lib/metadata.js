@@ -21,8 +21,8 @@ export const getProvider = id => providers.get(id) || null;
 
 /// The query for an album in the library.
 export function albumQuery(a) {
-  const ts = a.tracks || [];
-  return { kind: 'album', artist: a.artist || '', album: a.album || '', year: Math.min(...ts.map(t => +t.year).filter(Boolean)) || 0, discs: new Set(ts.map(t => t.disc || 1)).size,
+  const ts = a.tracks || [], years = ts.map(t => +t.year).filter(Boolean);
+  return { kind: 'album', artist: a.artist || '', album: a.album || '', year: years.length ? Math.min(...years) : 0, discs: new Set(ts.map(t => t.disc || 1)).size,
     tracks: ts.map((t, i) => ({ number: t.track || i + 1, disc: t.disc || 1, title: t.title || '', artist: t.artist || '', duration: t.duration || 0, path: t.src?.kind === 'tauri' ? t.src.path : '' })) };
 }
 

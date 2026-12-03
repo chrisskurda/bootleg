@@ -67,4 +67,13 @@ for (const name of ['Ours.bsong', 'Ours.dawproject']) {
   const o = await openPackage({ name, path: '/m/' + name, reader: () => reader(v3) });
   t(`a version-3 song plays as before (${name})`, o.manifest.id === 'ours' && o.mix === 'mix.flac' && o.stems.join() === 'stems/kick.flac' && o.project && !o.daw);
 }
+// damaged packages, and a part asked for twice at once
+{
+  const bad1 = Buffer.from(makeZip([{ name: 'a', data: 'x' }])); bad1.writeUInt32LE(0x7ffffff0, bad1.length - 22 + 12); let asked = 0, why = '';
+  await readDirectory({ size: bad1.length, read: async (o, l) => { asked = Math.max(asked, l); return new Uint8Array(bad1.subarray(o, o + l)); } }).catch(e => { why = e.message; });
+  t('a directory size larger than the file is refused before it is asked for', /bad zip directory/.test(why) && asked < 70000, `${why} ${asked}`);
+  t('a character number that names nothing stays as written', parseXml('<a k="&#99999999;"/>').children[0].attrs.k === '&#99999999;');
+  const part = pkg.sourceFor('mix.flac'), [u1, u2] = await Promise.all([part.urlAsync(), part.urlAsync()]); t('a part asked for twice at once gets one URL', u1 === u2 && part.url() === u1);
+  pkg.release(); t('after release a part makes a new URL', part.url() === '' && (await part.urlAsync()) !== u1); pkg.release();
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall stem package tests pass'); process.exit(bad ? 1 : 0);

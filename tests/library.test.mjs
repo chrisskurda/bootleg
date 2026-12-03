@@ -53,4 +53,28 @@ l.setEdit('file:/E/z.flac#1000', { title: 'x' }); t('an edit for a track that is
   lp.add(Array.from({ length: 30 }, (_, i) => src(`/Q/a/${String(i).padStart(2, '0')}.flac`)), 'music'); const want = [lp.tracks[25], lp.tracks[27]], moved = lp.prioritize([null, ...want, lp.tracks[0]]);
   await new Promise(r => { const w = () => (lp.tracks.every(x => x.tagged) ? r() : setTimeout(w, 5)); w(); });
   t('prioritize(): what is on screen is read before the rest of the queue', moved === 2 && order[0] === '00.flac' && order[1] === '25.flac' && order[2] === '27.flac' && order[3] === '01.flac' && order.length === 30, order.slice(0, 5).join(' ')); }
+// a search made earlier does not hide what arrived since: stem sets and videos are lists that grow in place
+{ const lg = mk(['/T/one/mix.flac', '/T/one/manifest.json', '/T/one/stems/kick.flac', '/T/one/stems/bass.flac']);
+  await new Promise(r => setTimeout(r, 20)); const before = lg.search(lg.visibleRenders, 'manifest').length;
+  lg.add(['/T/two/mix.flac', '/T/two/manifest.json', '/T/two/stems/kick.flac', '/T/two/stems/bass.flac'].map(src)); await new Promise(r => setTimeout(r, 20));
+  t('a search repeated after more was added finds it', before === 1 && lg.search(lg.visibleRenders, 'manifest').length === 2, `${before} → ${lg.search(lg.visibleRenders, 'manifest').length}`); }
+// a stem set searched for while its manifest was still being read is found by its name afterwards
+{ const ls = new Library(); let go; const gate = new Promise(r => { go = r; }), paths = ['/T/slow/manifest.json', '/T/slow/stems/kick.flac', '/T/slow/stems/bass.flac'];
+  ls.add(paths.map(p => ({ ...src(p), text: async () => { await gate; return '{"name":"Late Name"}'; } }))); const early = ls.search(ls.visibleRenders, 'late name').length; go(); await new Promise(r => setTimeout(r, 20));
+  t('a stem set is found by the title its manifest gave it', early === 0 && ls.search(ls.visibleRenders, 'late name').length === 1); }
+// the same file twice in one call (a dropped folder and a file inside it) is one track
+{ const ld = new Library(); ld.add([src('/D/a.flac'), src('/D/a.flac')]); t('the same file given twice is one track', ld.tracks.length === 1, String(ld.tracks.length)); }
+// forgetting a library takes its shows with it
+{ const lf = new Library(); lf.add([src('/L/ph2000-04-20.aud.flac16/ph2000-04-20d1t01.flac')], 'tapes'); await new Promise(r => setTimeout(r, 150)); const had = lf.shows.length; lf.dropLibrary('tapes'); await new Promise(r => setTimeout(r, 150));
+  t('a forgotten library leaves no show behind', had === 1 && lf.shows.length === 0, `${had} → ${lf.shows.length}`); }
+// a package rewritten on disk (a song saved again) is opened again: its parts have moved inside the file
+{ const { bstemFrom } = await import('./zipw.mjs'); const lp2 = new Library();
+  const pack = (title, n) => { const buf = bstemFrom({ 'mix.flac': Buffer.alloc(n, n % 251), 'stems/kick.flac': Buffer.alloc(100, 1), 'stems/bass.flac': Buffer.alloc(100, 2) }, { format: 'bootleg-stem', version: 2, id: 'x', title }); return { kind: 'tauri', name: 'Song.bstem', path: '/m/Song.bstem', size: buf.length, mtime: n, reader: () => ({ size: buf.length, read: async (o, l) => new Uint8Array(buf.subarray(o, o + l)) }) }; };
+  lp2.add([pack('First Take', 400)]); await new Promise(r => setTimeout(r, 80)); const r = lp2.renders[0], first = r.title;
+  lp2.add([pack('Second Take', 900)]); await new Promise(r => setTimeout(r, 80));
+  const mix = r.mix ? new Uint8Array(await (await r.mix.fetch()).arrayBuffer()) : [];
+  t('a changed package is read again, not through its old directory', lp2.renders.length === 1 && first === 'First Take' && r.title === 'Second Take' && mix.length === 900 && mix[0] === 900 % 251, `${first} → ${r.title}, mix ${mix.length}`); }
+// stem sets under a stems/ folder claim their own files however deep, and nothing beside them
+{ const ln = mk(['/N/set/manifest.json', '/N/set/stems/kick.flac', '/N/set/stems/bass.flac', '/N/set/stems/alt/take2.flac', '/N/set extra.flac', '/N/settings/a.flac']);
+  t('only files below a stem set are its parts', ln.renders.length === 1 && ln.tracks.map(x => x.src.path).sort().join() === '/N/set extra.flac,/N/settings/a.flac', ln.tracks.map(x => x.src.path).join()); }
 setTimeout(() => { console.log(bad ? `\n${bad} FAILED` : '\nall library tests pass'); process.exit(bad ? 1 : 0); }, 50);

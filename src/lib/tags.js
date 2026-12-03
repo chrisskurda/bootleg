@@ -13,7 +13,7 @@ const ascii = (u, a, b) => String.fromCharCode(...u.subarray(a, b));
 const be32 = (u, o) => ((u[o] * 0x1000000) + (u[o + 1] << 16) + (u[o + 2] << 8) + u[o + 3]) >>> 0;
 const le32 = (u, o) => (u[o] | (u[o + 1] << 8) | (u[o + 2] << 16) | (u[o + 3] << 24)) >>> 0;
 const synchsafe = (u, o) => (u[o] << 21) | (u[o + 1] << 14) | (u[o + 2] << 7) | u[o + 3];
-const unsync = u => { const o = []; for (let i = 0; i < u.length; i++) { o.push(u[i]); if (u[i] === 0xff && u[i + 1] === 0) i++; } return Uint8Array.from(o); };
+const unsync = u => { const o = new Uint8Array(u.length); let n = 0; for (let i = 0; i < u.length; i++) { o[n++] = u[i]; if (u[i] === 0xff && u[i + 1] === 0) i++; } return o.subarray(0, n); };      // typed from the start: a tag can hold megabytes of art
 const parseNum = s => { const m = /^\s*(\d+)\s*(?:\/\s*(\d+))?/.exec(String(s ?? '')); return m ? [+m[1], m[2] ? +m[2] : undefined] : [undefined, undefined]; };
 const clean = s => String(s ?? '').replace(/\0+$/g, '').trim();
 const first = (...v) => v.find(x => x !== undefined && x !== null && x !== '' && !(typeof x === 'number' && isNaN(x)));
@@ -90,8 +90,8 @@ function* atoms(u, start, end) {
 const find = (u, a, b, type) => { for (const x of atoms(u, a, b)) if (x.type === type) return x; return null; };
 async function readMp4(r) {
   const h = await r.read(0, 12); if (ascii(h, 4, 8) !== 'ftyp') return null;
-  let off = 0, moov = null; while (off + 8 <= r.size) { const hd = await r.read(off, 16); let size = be32(hd, 0); const type = ascii(hd, 4, 8); if (size === 1) size = be32(hd, 8) * 2 ** 32 + be32(hd, 12); else if (size === 0) size = r.size - off; if (type === 'moov') { moov = { off, size }; break; } if (size < 8) break; off += size; }
-  if (!moov) return {}; const u = await r.read(moov.off + 8, Math.min(moov.size - 8, 48 << 20)), end = u.length;
+  let off = 0, moov = null; while (off + 8 <= r.size) { const hd = await r.read(off, 16); let size = be32(hd, 0); const type = ascii(hd, 4, 8); if (size === 1) size = be32(hd, 8) * 2 ** 32 + be32(hd, 12); else if (size === 0) size = r.size - off; if (type === 'moov') { moov = { off, size, header: be32(hd, 0) === 1 ? 16 : 8 }; break; } if (size < 8) break; off += size; }
+  if (!moov) return {}; const u = await r.read(moov.off + moov.header, Math.min(moov.size - moov.header, 48 << 20)), end = u.length;
   let duration; const mv = find(u, 0, end, 'mvhd'); if (mv) { const v = u[mv.start], ts = be32(u, mv.start + (v === 1 ? 20 : 12)), d = v === 1 ? be32(u, mv.start + 24) * 2 ** 32 + be32(u, mv.start + 28) : be32(u, mv.start + 16); if (ts) duration = d / ts; }
   const t = {}; let cover = null; const ud = find(u, 0, end, 'udta'), mt = ud && find(u, ud.start, ud.end, 'meta'), il = mt && find(u, mt.start + 4, mt.end, 'ilst');
   if (il) for (const it of atoms(u, il.start, il.end)) {

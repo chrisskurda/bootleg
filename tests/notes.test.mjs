@@ -24,4 +24,13 @@ const pl = await a.savePlaylist({ name: 'Road', items: ['local:1', 'local:2'] })
   await r.setEdits('file:/m/a.flac#120', { title: 'T', year: 1999 }); await r.setEdits('file:/m/a.flac#120', { year: null });
   t('tag edits: set, drop one field', JSON.stringify((await r.get('file:/m/a.flac#120')).edits) === '{"title":"T"}' && (await r.allEdits()).size === 1);
 }
+
+// a store that hands out copies (as IndexedDB does): two writers must not undo each other
+{ const copy = v => (v === undefined ? v : structuredClone(v)); class Copies extends MemoryBackend { async get(k) { const v = copy(await super.get(k)); await new Promise(r => setTimeout(r, 2)); return v; } async put(k, v) { return super.put(k, copy(v)); } }
+  const s = new NotesStore(new Copies());
+  await Promise.all([s.setRating('k', 4), s.setDefects('k', 'cd', [{ start: 1, end: 2 }])]);
+  const r = await s.get('k'); t('a defect import and a rating at the same moment both stay', r.rating === 4 && r.defects.length === 1, JSON.stringify([r.rating, r.defects.length]));
+  const doc = { format: 'bootleg-notes', version: 1, tracks: [{ key: 'k', updated: 0 }, { rating: 5 }, { key: 'n', notes: [{ id: '1' }, { id: '2', text: 'kept' }], tags: 'oops' }], playlists: [{ id: 'p', items: [] }, { name: 'no id', items: [] }, { id: 'q', name: 'Good', items: ['k'] }] };
+  let res = null, err = ''; try { res = await s.import(doc); } catch (e) { err = e.message; }
+  const n = await s.get('n'); t('a damaged notes file imports what is sound and nothing that would break a page', res?.merged === 1 && res.added === 1 && res.playlists === 1 && n.notes.length === 1 && Array.isArray(n.tags) && (await s.playlists()).map(p => p.name).join() === 'Good' && (await s.find({ text: 'kept' })).length === 1, err || JSON.stringify(res)); }
 console.log(bad ? `\n${bad} FAILED` : '\nall notes tests pass'); process.exit(bad ? 1 : 0);

@@ -3,7 +3,8 @@
 // place and links, checksum checks. Edit writes the info .txt and bootleg.json back into the folder; Share prepares
 // what the Live Music Archive / Taper's Section, MusicBrainz and setlist.fm want; Import turns a recorder's card or a
 // phone's files into new filesets. Formats and rules are in performances.js; file metadata in perf-media.js.
-import { writeInfo, parseInfo, emptySidecar, sidecarText, shareable, setlistText, toMbSetlist, fromMbSetlist, lmaFields, lmaCheck, tapersSectionFields, exportPlan, ffpText, flacAudioMd5, compareSums, fmtTime, abbrFor, etreeSetName, etreeTrackName, etreeBase, groupCaptures, sourceLine, lineageLine, describe, KINDS, SOURCE_TAGS, SIDECAR, parseTrackName, isShared, setShared, recordingShared, packMedia } from './performances.js';
+import { rangeReader } from './source.js';
+import { writeInfo, parseInfo, emptySidecar, sidecarText, shareable, setlistText, toMbSetlist, fromMbSetlist, lmaFields, lmaCheck, tapersSectionFields, exportPlan, ffpText, flacAudioMd5, compareSums, fmtTime, abbrFor, etreeSetName, etreeTrackName, etreeBase, groupCaptures, sourceLine, lineageLine, describe, KINDS, SOURCE_TAGS, SIDECAR, parseTrackName, isShared, setShared, recordingShared, packMedia, parseSetText, localStamp, uniqueNames } from './performances.js';
 import { readMedia, kindOf, locationRanges } from './perf-media.js';
 import { md5 } from './sources/md5.js';
 
@@ -108,8 +109,13 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
 
   // ---- saving back into the folder
   const infoPath = fs => `${fs.dir}/${fs.infoSrc?.name || (fs.set?.style === 'etree' ? `${etreeBase(fs.set.abbr, fs.set.date)}.txt` : 'info.txt')}`;
-  async function saveSide(fs, side) { await write(`${fs.dir}/${SIDECAR}`, sidecarText(side)); fs.side = side; refresh(fs); }
-  async function saveInfo(fs, info) { const text = writeInfo(info); await write(infoPath(fs), text); fs.info = parseInfo(text); refresh(fs); }
+  // A file that is there but couldn't be read (a typo made by hand, a share that dropped) is never replaced with a new one:
+  // everything in it would be lost.
+  const guard = (fs, have, src, name) => { if (!src || have) return; fs.loaded = false; lib._perfSoon();      // read it again: the failure may have passed
+    throw new Error(`${name} in this folder couldn’t be read, so bootleg won’t overwrite it. Fix or move the file, then try again.`);
+  };
+  async function saveSide(fs, side) { guard(fs, fs.side, fs.jsonSrc, SIDECAR); await write(`${fs.dir}/${SIDECAR}`, sidecarText(side)); fs.side = side; refresh(fs); }
+  async function saveInfo(fs, info) { guard(fs, fs.info, fs.infoSrc, fs.infoSrc?.name); const text = writeInfo(info); await write(infoPath(fs), text); fs.info = parseInfo(text); refresh(fs); }
   function refresh(fs) { lib._matchFileset(fs); lib._memo = {}; lib._nfoSoon(); lib._changed(); }
 
   // ---- checksums: ffp/st5 = the FLAC's audio MD5 (STREAMINFO); md5 = the whole file (read here, files up to 400 MB)
@@ -136,14 +142,6 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
   const field = (label, el, hint = '') => h('label', { class: 'fld' }, h('span', {}, label), el, hint ? h('span', { class: 'muted small' }, hint) : '');
   const inp = (v, attrs = {}) => h('input', { value: v ?? '', ...attrs }), area = (v, rows = 3) => { const t = h('textarea', { rows }); t.value = v ?? ''; return t; };
   const sel = (opts, v) => { const s = h('select', {}, ...opts.map(([k, l]) => h('option', { value: k }, l))); s.value = v ?? ''; return s; };
-  // the setlist as text: "Set 1:" headers, one song per line, "Title >" for a segue, "[5:12]" for a timing
-  function parseSetText(text, old = []) {
-    const body = /^\s*(set|disc|cd|encore|e)\b/im.test(text) || /^\s*(d\d+)?t\d+|^\s*\d+[.)]/im.test(text) ? text : 'Set 1:\n' + text;
-    const list = parseInfo('X\n2000-01-01\n\n' + body).setlist;
-    if (list.length === old.length) list.forEach((e, i) => { const o = old[i]; e.code = o.code; e.disc = o.disc; e.track = o.track; if (o.work && o.title === e.title) e.work = o.work; });
-    else list.forEach(e => { const o = old.find(x => x.title === e.title && x.work); if (o) e.work = o.work; });
-    return list;
-  }
   function editDialog(show, fs) {
     const i = fs.info || {}, s = fs.side || emptySidecar(), d = describe(fs);
     const F = { artist: inp(d.artist), date: inp(d.date, { placeholder: 'YYYY-MM-DD' }), venue: inp(d.venue), city: inp(d.city), kind: sel(KINDS.map(k => [k, k]), s.kind), tag: sel(SOURCE_TAGS.map(k => [k, k]), d.source || ''),
@@ -162,10 +160,10 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
       try {
         const v = k => F[k].value.trim(), setlist = parseSetText(F.setlist.value, fs.setlist || []);
         await saveInfo(fs, { ...i, artist: v('artist'), date: v('date'), venue: v('venue'), city: v('city'), source: v('source'), lineage: v('lineage'), taper: v('taper'), transfer: v('transfer'), notes: F.notes.value.trim(), setlist, checksums: i.checksums || { ffp: {}, md5: {} }, extra: i.extra || [] });
-        const lat = parseFloat(v('lat')), lon = parseFloat(v('lon')), side = { ...s, kind: F.kind.value, start: s.start || v('date'),
+        const lat = parseFloat(v('lat')), lon = parseFloat(v('lon')), side = { ...s, kind: F.kind.value, start: s.start && v('date') === d.date ? s.start : v('date'),      // a corrected date wins over the old start
           performers: s.performers?.[0]?.name === v('artist') ? s.performers : [{ name: v('artist') }], setlist: setlist.some(e => e.work) ? setlist : [],
           place: { ...s.place, name: v('venue'), city: v('city'), ...(Number.isFinite(lat) && Number.isFinite(lon) ? { geo: { lat, lon } } : { geo: undefined }) }, share: { ...s.share, location: F.shareLoc.checked },
-          event: { musicbrainz: v('mb'), setlistfm: v('sfm'), archive: v('ia'), etree: v('etree') }, source: { ...s.source, tag: F.tag.value }, rights: { policy: F.rights.value, checked: F.rights.value ? new Date().toISOString().slice(0, 10) : '' } };
+          event: { ...s.event, musicbrainz: v('mb'), setlistfm: v('sfm'), archive: v('ia'), etree: v('etree') }, source: { ...s.source, tag: F.tag.value }, rights: { ...s.rights, policy: F.rights.value, checked: F.rights.value ? new Date().toISOString().slice(0, 10) : '' } };
         if (!side.place.geo) delete side.place.geo;
         await saveSide(fs, side); toast('Saved the info file and bootleg.json'); close();
       } catch (e) { toast(String(e.message || e), true); }
@@ -256,7 +254,7 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
       const items = [];
       for (const x of plan.items) items.push({ from: x.from.path, to: `${root}/${x.to}`, zero: /\.m4a$/i.test(x.to) ? await blank(x.to, x.from) : [] });
       for (const m of packed) {
-        if (!loc && /\.(heic|heif|mkv|webm)$/i.test(m.file)) { skipped.push(m.file); continue; }
+        if (!loc && /\.(heic|heif|mkv|webm|png|webp)$/i.test(m.file)) { skipped.push(m.file); continue; }
         items.push({ from: m.src.path, to: `${root}/${m.to}`, zero: await blank(m.file, m.src) });
       }
       const ch = new TAURI.core.Channel(); ch.onmessage = p => { if (p.total) toast(`Copying ${p.done} of ${p.total}…`); };
@@ -267,7 +265,7 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
       await write(`${root}/${plan.info}`, writeInfo(info)); if (sums.length) await write(`${root}/${plan.ffp}`, ffpText(sums));
       const side = shareable(fs.side || emptySidecar()), moved = new Map(packed.filter(m => !skipped.includes(m.file)).map(m => [m.file, m.to]));
       side.media = side.media.filter(m => moved.has(m.file)).map(m => ({ ...m, file: moved.get(m.file) })); await write(`${root}/${SIDECAR}`, sidecarText(side));
-      toast(`Ready: ${plan.folder} (${items.length} files${sums.length ? ', ffp' : ''})${skipped.length ? ` · left out (location can't be removed from ${skipped.length} HEIC/MKV/WebM file(s): share the location or convert them)` : ''}`, !!skipped.length);
+      toast(`Ready: ${plan.folder} (${items.length} files${sums.length ? ', ffp' : ''})${skipped.length ? ` · left out (location can't be removed from ${skipped.length} HEIC/PNG/WebP/MKV/WebM file(s): share the location or convert them)` : ''}`, !!skipped.length);
     } catch (e) { toast(String(e.message || e), true); }
   }
 
@@ -276,7 +274,7 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
     if (!TAURI) { toast('Importing into folders needs the desktop app', true); return; }
     const picked = await TAURI.dialog.open({ multiple: true, title: 'Recordings, video and photos from the show (or cancel to pick a folder)', filters: [{ name: 'Recordings, video, photos', extensions: ['wav', 'bwf', 'flac', 'mp3', 'm4a', 'aac', 'ogg', 'mp4', 'm4v', 'mov', 'jpg', 'jpeg', 'png', 'heic'] }] });
     let srcs;
-    if (picked?.length) { srcs = []; for (const p of picked) { await TAURI.core.invoke('allow_path', { path: p }); const st = await TAURI.fs.stat(p); srcs.push({ path: p.replace(/\\/g, '/'), name: p.split(/[\\/]/).pop(), size: st.size, reader: () => readerFor(p, st.size), url: () => TAURI.core.convertFileSrc(p) }); } }
+    if (picked?.length) { srcs = []; for (const p of picked) { await TAURI.core.invoke('allow_path', { path: p }); const st = await TAURI.fs.stat(p); srcs.push({ path: p.replace(/\\/g, '/'), name: p.split(/[\\/]/).pop(), size: st.size, mtime: st.mtime ? +new Date(st.mtime) : 0, reader: () => readerFor(p, st.size), url: () => TAURI.core.convertFileSrc(p) }); } }
     else { const dir = await TAURI.dialog.open({ directory: true, title: 'A folder of recordings, video and photos (a recorder’s card, a phone export)' }); if (!dir) return; await TAURI.core.invoke('allow_path', { path: dir }); const ents = await TAURI.core.invoke('scan_dir', { path: dir, onProgress: new TAURI.core.Channel() }); srcs = ents.map(e => ({ path: e.path.replace(/\\/g, '/'), name: e.path.split(/[\\/]/).pop(), size: e.size, mtime: e.mtime, reader: () => readerFor(e.path, e.size) })).filter(s => kindOf(s.name)); }
     if (!srcs.length) return;
     const status = h('div', { class: 'muted small', role: 'status' }), out = h('div', {});
@@ -287,7 +285,7 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
     status.textContent = `${items.length} files → ${groups.length} show${groups.length === 1 ? '' : 's'} by time and place. Check each, then create its folders.`;
     out.replaceChildren(...groups.map(g => importGroup(g, close)));
   }
-  function readerFor(path, size) { const url = TAURI.core.convertFileSrc(path); return { size, read: async (o, l) => { const end = Math.min(size, o + l) - 1; if (end < o) return new Uint8Array(0); const r = await fetch(url, { headers: { Range: `bytes=${o}-${end}` } }); return new Uint8Array(await r.arrayBuffer()); } }; }
+  const readerFor = (path, size) => rangeReader(TAURI.core.convertFileSrc(path), size);
   function importGroup(g, close) {
     const geo = g.geo, when = g.start != null ? new Date(g.start).toLocaleString() : 'no time found';
     const F = { artist: inp(''), date: inp(g.date, { placeholder: 'YYYY-MM-DD' }), venue: inp(''), city: inp(''), kind: sel(KINDS.map(k => [k, k]), 'live'), abbr: inp('', { placeholder: 'from the artist' }), story: area('', 2), shareMedia: h('input', { type: 'checkbox' }) };
@@ -307,19 +305,22 @@ export function initShows({ h, $, lib, play, toast, TAURI, netFetch, openExterna
   async function createShow(g, F, tags, destDir) {
     const v = k => F[k].value.trim(), artist = v('artist'), date = v('date'); if (!artist || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Artist and date (YYYY-MM-DD) first'); if (!destDir) throw new Error('Choose where the folders go');
     const abbr = (v('abbr') || abbrFor(artist)).toLowerCase().replace(/[^a-z0-9]/g, ''), photos = g.items.filter(x => x.kind === 'photo'), audio = g.sources.filter(s => s.kind === 'audio'), video = g.sources.filter(s => s.kind === 'video');
-    const id = emptySidecar().id, made = [];
+    const id = emptySidecar().id, made = [], folderName = uniqueNames();
     for (const [si, s] of g.sources.entries()) {
       if (s.kind === 'video' && audio.length) continue;      // video goes beside the first audio source
-      const ext = (s.files[0].name.split('.').pop() || 'wav').toLowerCase(), fmt = { wav: 'wav', bwf: 'wav', flac: 'flac', mp3: 'mp3', m4a: 'm4a' }[ext] || ext, tag = tags[si].value;
-      const folder = `${destDir}/${etreeSetName(abbr, date, [tag, fmt])}`, items = s.files.map((f, i) => ({ from: f.path, to: `${folder}/${s.kind === 'video' ? f.name : etreeTrackName(abbr, date, 1, i + 1, '.' + ext)}` }));
-      const extras = made.length ? [] : [...photos.map(p => ({ from: p.path, to: `${folder}/photos/${p.name}` })), ...video.flatMap(vs => vs.files.map(f => ({ from: f.path, to: `${folder}/video/${f.name}` })))];
+      const extOf = n => (n.split('.').pop() || 'wav').toLowerCase(), ext = extOf(s.files[0].name), fmt = { wav: 'wav', bwf: 'wav', flac: 'flac', mp3: 'mp3', m4a: 'm4a' }[ext] || ext, tag = tags[si].value;
+      // two recorders of the same type (or two phones' IMG_0001) must not land on one name: the copy would stop half way
+      const folder = `${destDir}/${folderName(etreeSetName(abbr, date, [tag, fmt]))}`, within = uniqueNames();
+      const items = s.files.map((f, i) => ({ from: f.path, to: `${folder}/${s.kind === 'video' ? within(f.name, true) : etreeTrackName(abbr, date, 1, i + 1, '.' + extOf(f.name))}` }));
+      const beside = made.length ? [] : [...photos.map(f => ({ f, file: `photos/${within('photos/' + f.name, true).slice(7)}`, kind: 'photo' })), ...video.flatMap(vs => vs.files.map(f => ({ f, file: `video/${within('video/' + f.name, true).slice(6)}`, kind: 'video' })))];
+      const extras = beside.map(x => ({ from: x.f.path, to: `${folder}/${x.file}` }));
       await TAURI.core.invoke('perf_copy', { items: [...items, ...extras], onProgress: new TAURI.core.Channel() });
       const m0 = s.files[0].meta || {}, src = sourceLine({ device: s.device, rate: m0.rate, bits: m0.bits, format: m0.format });
       const setlist = s.kind === 'audio' ? s.files.map((f, i) => ({ code: `d1t${String(i + 1).padStart(2, '0')}`, disc: 1, track: i + 1, title: f.meta?.ixml?.take ? `Take ${f.meta.ixml.take}` : '?', time: f.meta?.duration || 0, segue: false, note: '' })) : [];
       await write(`${folder}/${etreeBase(abbr, date)}.txt`, writeInfo({ artist, date, venue: v('venue'), city: v('city'), source: src, lineage: lineageLine([{ tool: `bootleg ${version()}`, detail: 'import (copy, etree names)' }], s.kind === 'audio' ? `${fmt.toUpperCase()} from the recorder` : ''), setlist, notes: s.files.map(f => f.meta?.ixml?.note).filter(Boolean).join('\n') }));
-      const side = emptySidecar({ id: made.length ? `${id}-${si}` : id, kind: F.kind.value, start: s.files[0].start ? new Date(s.files[0].start).toISOString() : date, end: g.end ? new Date(g.end).toISOString() : '',
+      const side = emptySidecar({ id: made.length ? `${id}-${si}` : id, kind: F.kind.value, start: localStamp(s.files[0].start, date), end: g.end ? new Date(g.end).toISOString() : '',
         performers: [{ name: artist }], place: { name: v('venue'), city: v('city'), ...(g.geo ? { geo: g.geo } : {}) }, source: { tag, devices: [s.device].filter(Boolean) }, lineage: [{ step: 'import', tool: `bootleg ${version()}`, detail: 'copied, etree names' }],
-        narrative: v('story') ? [{ at: new Date().toISOString(), text: v('story') }] : [], media: made.length ? [] : [...photos.map(p => ({ file: `photos/${p.name}`, kind: 'photo', share: F.shareMedia.checked, taken: p.start ? new Date(p.start).toISOString() : '', ...(p.geo ? { geo: p.geo } : {}), device: p.device })), ...video.flatMap(vs => vs.files.map(f => ({ file: `video/${f.name}`, kind: 'video', share: F.shareMedia.checked, taken: f.start ? new Date(f.start).toISOString() : '', device: f.device })))],
+        narrative: v('story') ? [{ at: new Date().toISOString(), text: v('story') }] : [], media: beside.map(({ f, file, kind }) => ({ file, kind, share: F.shareMedia.checked, taken: f.start ? new Date(f.start).toISOString() : '', ...(kind === 'photo' && f.geo ? { geo: f.geo } : {}), device: f.device })),
         recordings: s.files.map((f, i) => ({ file: items[i].to.split('/').pop(), start: f.start ? new Date(f.start).toISOString() : '', duration: f.meta?.duration || 0, device: f.device })) });
       await write(`${folder}/${SIDECAR}`, sidecarText(side)); made.push(folder);
     }

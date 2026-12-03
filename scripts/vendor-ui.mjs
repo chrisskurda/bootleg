@@ -14,7 +14,9 @@ const commit = git('rev-parse', 'HEAD').toString().trim(), date = git('show', '-
 if (git('status', '--porcelain', '--', SOURCE_PATH).toString().trim()) { console.error(`${SOURCE_PATH} has uncommitted changes in ${from}: commit them first, so the copy matches a commit.`); process.exit(1); }
 const names = git('ls-tree', '-r', '--name-only', 'HEAD', '--', SOURCE_PATH).toString().split('\n').filter(Boolean).map(n => n.slice(SOURCE_PATH.length + 1)).sort();
 if (!names.length) { console.error(`no ${SOURCE_PATH} at ${commit} in ${from}`); process.exit(1); }
-fs.rmSync(dest, { recursive: true, force: true });      // only ever this script's own output directory
+// only ever this script's own output directory: one folder directly under vendor/ that is new or carries its SOURCE.json
+if (!/^[\w][\w.-]*$/.test(DEST) || (fs.existsSync(dest) && !fs.existsSync(path.join(dest, 'SOURCE.json')))) { console.error(`vendor/${DEST} was not made by this script; it is left alone`); process.exit(2); }
+fs.rmSync(dest, { recursive: true, force: true });
 const files = {};
 for (const name of names) {
   const bytes = git('show', `HEAD:${SOURCE_PATH}/${name}`), out = path.join(dest, name);

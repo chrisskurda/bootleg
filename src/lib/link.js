@@ -19,6 +19,7 @@ export class LinkSocket {
     this.id = id; this.readyState = 0; this.handle = null; this.onopen = this.onmessage = this.onclose = this.onerror = null;
     const ch = new (T().core.Channel)();
     ch.onmessage = ev => {
+      if (this.readyState === 3) return;      // closed by the page: a late "open" must not bring the session back
       if (ev.kind === 'open') { this.readyState = 1; this.onopen?.(); }
       else if (ev.kind === 'message') this.onmessage?.({ data: ev.data });
       else if (ev.kind === 'close') this._closed(ev.reason);

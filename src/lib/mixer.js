@@ -64,12 +64,14 @@ const bytesOf = async src => { const r = await (src.fetch ? src.fetch() : fetch(
 export async function decodeItem(ctx, item) {
   if (item.kind !== 'render') return ctx.decodeAudioData(await bytesOf(item.src));
   if (item.mix) return ctx.decodeAudioData(await bytesOf(item.mix));
-  const gains = (item.manifest && item.manifest.stems_gain_db) || {}, bufs = [];
-  for (const s of item.stems) bufs.push({ g: 10 ** ((gains[s.name] ?? 0) / 20), b: await ctx.decodeAudioData(await bytesOf(s.src)) });
-  const rate = bufs[0].b.sampleRate, len = Math.max(...bufs.map(x => Math.ceil(x.b.duration * rate))), out = ctx.createBuffer(2, len, rate);
-  for (let c = 0; c < 2; c++) {
-    const o = out.getChannelData(c);
-    for (const { g, b } of bufs) { if (b.sampleRate !== rate) continue; const d = b.getChannelData(Math.min(c, b.numberOfChannels - 1)); for (let i = 0; i < d.length; i++) o[i] += d[i] * g; }
+  // Summed as they are decoded, so only the sum and one stem are held (a set's stems all at once can pass a gigabyte).
+  const gains = (item.manifest && item.manifest.stems_gain_db) || {}; let out = null, rate = 0;
+  for (const s of item.stems) {
+    const g = 10 ** ((gains[s.name] ?? 0) / 20), b = await ctx.decodeAudioData(await bytesOf(s.src));
+    rate ||= b.sampleRate; const len = Math.ceil(b.duration * rate);
+    if (!out || len > out.length) { const longer = ctx.createBuffer(2, len, rate); if (out) for (let c = 0; c < 2; c++) longer.getChannelData(c).set(out.getChannelData(c)); out = longer; }
+    if (b.sampleRate !== rate) continue;
+    for (let c = 0; c < 2; c++) { const o = out.getChannelData(c), d = b.getChannelData(Math.min(c, b.numberOfChannels - 1)); for (let i = 0; i < d.length; i++) o[i] += d[i] * g; }
   }
   return out;
 }
@@ -90,8 +92,12 @@ export class BufDeck {
   // seconds of real time until it runs out
   left() { return this.buf ? Math.max(0, (this.dur() - this.pos()) / this.rate) : 0; }
   // load (decode) a track; the same item again is free. A newer load wins over an older one still decoding.
-  async load(item) {
-    if (this.item === item && this.buf) return true;
+  load(item) {
+    if (this.item === item && this.buf) return Promise.resolve(true);
+    if (this.item === item && this.loading === item) return this._pending;      // already decoding: a second decode would double the memory
+    return (this._pending = this._load(item));
+  }
+  async _load(item) {
     const id = ++this._id; this.pause(); this.stopSrc(); this.loading = item; this.item = item; this.buf = null; this.peaks = null; this.offset = 0; this.rate = 1;
     try { const buf = await decodeItem(this.ctx, item); if (id !== this._id) return false; this.buf = buf; this.peaks = null; return true; }
     catch (e) { if (id === this._id) { this.item = null; } throw e; }

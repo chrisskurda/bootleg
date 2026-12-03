@@ -62,7 +62,7 @@ async function boxes(r, start, end, depth, visit) {
     let size = u32be(h, 0), hdr = 8; const type = td.decode(h.subarray(4, 8));
     if (size === 1) { size = u64be(h, 8); hdr = 16; } else if (size === 0) size = end - off;
     if (size < hdr) return;
-    await visit(type, off + hdr, off + size, depth);
+    await visit(type, off + hdr, Math.min(off + size, end), depth);      // a box that claims more than its parent holds is cut off there
     off += size;
   }
 }
@@ -75,14 +75,14 @@ export async function readMp4(r) {
     if (type === 'meta' && depth < 6) { const v = await r.read(s, 8); const skip = td.decode(v.subarray(4, 8)) === 'hdlr' ? 0 : 4; return boxes(r, s + skip, e, depth + 1, visit); }      // QuickTime meta has no version/flags; ISO meta does
     if (type === 'mvhd') { const b = await r.read(s, 32); const v1 = b[0] === 1; const ct = v1 ? u64be(b, 4) : u32be(b, 4), scale = u32be(b, v1 ? 20 : 12), dur = v1 ? u64be(b, 24) : u32be(b, 16); if (ct) out.start = MAC_EPOCH + ct * 1000; if (scale) out.duration = dur / scale; }
     else if (type === 'hdlr') { const b = await r.read(s, 12); if (td.decode(b.subarray(8, 12)) === 'vide') out.hasVideo = true; }
-    else if (type === '©xyz') { const b = await r.read(s, Math.min(e - s, 64)); out.geo ||= iso6709(td.decode(b.subarray(4))); out.geoRanges.push([s + 4, e - s - 4]); }
+    else if (type === '©xyz') { const b = await r.read(s, Math.min(e - s, 64)); out.geo ||= iso6709(td.decode(b.subarray(4))); if (e - s > 4) out.geoRanges.push([s + 4, e - s - 4]); }
     else if (type === '©mak') { const b = await r.read(s, Math.min(e - s, 128)); out.make ||= str(b, 4, 120); }
     else if (type === '©mod') { const b = await r.read(s, Math.min(e - s, 128)); out.model ||= str(b, 4, 120); }
-    else if (type === 'keys') { const b = await r.read(s, Math.min(e - s, 8192)); let o = 8; for (let i = 0, n = u32be(b, 4); i < n && o + 8 <= b.length; i++) { const ks = u32be(b, o); keys.push(utf8.decode(b.subarray(o + 8, o + ks))); o += ks; } }
+    else if (type === 'keys') { const b = await r.read(s, Math.min(e - s, 8192)); let o = 8; for (let i = 0, n = u32be(b, 4); i < n && o + 8 <= b.length; i++) { const ks = u32be(b, o); if (ks < 8) break; keys.push(utf8.decode(b.subarray(o + 8, o + ks))); o += ks; } }
     else if (type === 'ilst' && keys.length) await boxes(r, s, e, depth + 1, async (t, is, ie) => {
       const idx = ((t.charCodeAt(0) << 24) | (t.charCodeAt(1) << 16) | (t.charCodeAt(2) << 8) | t.charCodeAt(3)) - 1, key = keys[idx]; if (!key) return;      // ilst items are named by their 1-based index into keys
       const b = await r.read(is, Math.min(ie - is, 512)), v = utf8.decode(b.subarray(16, Math.min(b.length, u32be(b, 0)))).replace(/\0+$/, '');      // the 'data' box: size, 'data', type, locale, value
-      if (key.endsWith('location.ISO6709')) { out.geo ||= iso6709(v); out.geoRanges.push([is + 16, u32be(b, 0) - 16]); } else if (key.endsWith('.make')) out.make ||= v; else if (key.endsWith('.model')) out.model ||= v; else if (key.endsWith('.creationdate')) creation = v;
+      if (key.endsWith('location.ISO6709')) { out.geo ||= iso6709(v); const n = Math.min(u32be(b, 0), ie - is) - 16; if (n > 0) out.geoRanges.push([is + 16, n]); } else if (key.endsWith('.make')) out.make ||= v; else if (key.endsWith('.model')) out.model ||= v; else if (key.endsWith('.creationdate')) creation = v;
     });
   };
   await boxes(r, 0, r.size, 0, visit);
@@ -118,23 +118,27 @@ function exif(t, out, base = 0) {
   if (date) out.start = parseStamp(date.slice(0, 10), date.slice(11), offset);
   const gp = ifd0.get(0x8825);
   if (gp) {      // the GPS directory and every value it points to: what a pack zeroes when location stays private
-    const go = u32(gp.vo), n = go + 2 <= t.length ? u16(go) : 0; out.geoRanges.push([base + go, 2 + 12 * n + 4]);
-    for (let i = 0; i < n; i++) { const e = go + 2 + i * 12; if (e + 12 > t.length) break; const size = (SZ[u16(e + 2)] || 1) * u32(e + 4); if (size > 4) out.geoRanges.push([base + u32(e + 8), size]); }
+    // never past the EXIF block: a damaged count must not blank the picture itself in the copy
+    const range = (o, len) => { const n = Math.min(len, t.length - o); if (n > 0) out.geoRanges.push([base + o, n]); };
+    const go = u32(gp.vo), n = go + 2 <= t.length ? u16(go) : 0; range(go, 2 + 12 * n + 4);
+    for (let i = 0; i < n; i++) { const e = go + 2 + i * 12; if (e + 12 > t.length) break; const size = (SZ[u16(e + 2)] || 1) * u32(e + 4); if (size > 4) range(u32(e + 8), size); }
   }
   if (gp) { const g = ifd(u32(gp.vo)), la = g.get(2), lo = g.get(4); if (la && lo) { const dms = v => rat(v.vo, 0) + rat(v.vo, 1) / 60 + rat(v.vo, 2) / 3600; let lat = dms(la), lon = dms(lo); if (ascii(g.get(1)) === 'S') lat = -lat; if (ascii(g.get(3)) === 'W') lon = -lon; if (lat || lon) out.geo = { lat: +lat.toFixed(6), lon: +lon.toFixed(6) }; } }
 }
 
 // The byte ranges holding location in a file (JPEG GPS, MP4/MOV/M4A location), for a copy with it zeroed
-export async function locationRanges(name, reader) { return (await readMedia(name, reader))?.geoRanges || []; }
+// Throws when the file can't be read: "no location found" must never stand for "couldn't look" in a copy being shared.
+export async function locationRanges(name, reader) { return (await parseMedia(name, reader))?.geoRanges || []; }
 // Zero those ranges in a buffer (tests, and small files patched in the page)
 export function zeroRanges(buf, ranges) { const b = buf.slice(); for (const [o, n] of ranges) b.fill(0, o, Math.min(b.length, o + n)); return b; }
 
 // Whichever reader fits the file
-export async function readMedia(name, reader) {
-  try {
-    if (/\.(wav|bwf)$/i.test(name)) return await readWav(reader);
-    if (/\.(mp4|m4v|mov|m4a|3gp)$/i.test(name)) return await readMp4(reader);
-    if (/\.jpe?g$/i.test(name)) return await readJpeg(reader);
-  } catch { /* unreadable: no metadata */ }
+async function parseMedia(name, reader) {
+  if (/\.(wav|bwf)$/i.test(name)) return readWav(reader);
+  if (/\.(mp4|m4v|mov|m4a|3gp)$/i.test(name)) return readMp4(reader);
+  if (/\.jpe?g$/i.test(name)) return readJpeg(reader);
   return null;
+}
+export async function readMedia(name, reader) {
+  try { return await parseMedia(name, reader); } catch { return null; }      // unreadable: no metadata
 }

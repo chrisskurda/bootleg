@@ -4,8 +4,9 @@ import { artistsOf, matchesArtist } from './artists.js';
 
 export function initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton = () => '' }) {
   const view = $('#view-artists');
-  let selKey = null, memo = { ver: -1, list: [] }, shown = null;
-  const all = () => { if (memo.ver !== lib.ver) memo = { ver: lib.ver, list: artistsOf(lib.sortedTracks()) }; return memo.list; };
+  let selKey = null, memo = { k: null, list: [] }, shown = null;
+  const version = () => `${lib.ver}|${lib.scope}`;      // choosing another library changes the tracks without changing the data
+  const all = () => { const k = version(); if (memo.k !== k) memo = { k, list: artistsOf(lib.sortedTracks()) }; return memo.list; };
   const scroller = h('div', { class: 'slist' }), vc = h('div', { class: 'vc' }), pane = h('div', { class: 'spane' });
   scroller.append(vc);
   const empty = h('div', { class: 'empty' }, 'No artists yet — artists come from your files’ tags.');
@@ -33,7 +34,7 @@ export function initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTra
     const sel = list.find(a => a.key === selKey) || list[0];
     const changed = sel?.key !== selKey; selKey = sel?.key || null;
     if (shown !== list) { shown = list; vl.setItems(list); } else vl.paint(true);
-    if (changed || !pane.childElementCount || pane.dataset.ver !== String(lib.ver)) { pane.dataset.ver = String(lib.ver); paint(sel); }
+    if (changed || !pane.childElementCount || pane.dataset.ver !== version()) { pane.dataset.ver = version(); paint(sel); }
   }
   const count = () => all().filter(a => a.key).length;
   return { render, count };

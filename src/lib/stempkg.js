@@ -20,6 +20,7 @@ export async function readDirectory(reader) {
     const rec = await reader.read(u64(tail, loc + 8), 56); if (u32(rec, 0) !== 0x06064b50) throw new Error('bad zip64 record');
     count = u64(rec, 32); cdSize = u64(rec, 40); cdOff = u64(rec, 48);
   }
+  if (cdOff + cdSize > size) throw new Error('bad zip directory');      // before asking for it: a damaged size field can name gigabytes
   const cd = await reader.read(cdOff, cdSize), out = new Map(), dec = new TextDecoder();
   for (let p = 0, i = 0; i < count && p + 46 <= cd.length; i++) {
     if (u32(cd, p) !== 0x02014b50) throw new Error('bad zip directory');
@@ -53,7 +54,8 @@ export async function readEntry(reader, ent) {
 // ---- DAWproject (https://github.com/bitwig/dawproject): just enough XML to read project.xml / metadata.xml
 export function parseXml(text) {
   const root = { tag: '#root', attrs: {}, children: [], text: '' }, stack = [root];
-  const ent = t => t.replace(/&(lt|gt|quot|apos|amp|#x[0-9a-f]+|#\d+);/gi, (m, e) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e.toLowerCase()] ?? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)));
+  const char = (raw, n) => (n <= 0x10ffff ? String.fromCodePoint(n) : raw);      // a number that is no character stays as written
+  const ent = t => t.replace(/&(lt|gt|quot|apos|amp|#x[0-9a-f]+|#\d+);/gi, (m, e) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e.toLowerCase()] ?? char(m, e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)));
   const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<[?!][^>]*>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
   for (let m; (m = re.exec(text));) {
     const top = stack[stack.length - 1];
@@ -123,13 +125,14 @@ export async function openPackage(src) {
   let blobUrls = [];
   const sourceFor = path => {
     const ent = entries.get(path); if (!ent) return null; const ext = (path.split('.').pop() || '').toLowerCase(), type = MIME[ext] || 'application/octet-stream';
-    let url = null; const bytes = () => readEntry(reader, ent);
+    let url = null, making = null; const bytes = () => readEntry(reader, ent);
     return {
       kind: 'pkg', name: path.split('/').pop(), path: `${src.path}#${path}`, size: ent.size, mtime: src.mtime || 0, pkg: src.path, entry: path,
-      reader: () => ({ size: ent.size, read: async (o, l) => { if (ent.method !== 0) { const all = await bytes(); return all.subarray(o, o + l); } const off = await dataOffset(reader, ent); return reader.read(off + o, Math.max(0, Math.min(l, ent.size - o))); } }),
+      // a compressed entry is inflated once per reader, not once per ranged read
+      reader: () => { let whole = null; return { size: ent.size, read: async (o, l) => { if (ent.method !== 0) { const all = await (whole ||= bytes()); return all.subarray(o, o + l); } const off = await dataOffset(reader, ent); return reader.read(off + o, Math.max(0, Math.min(l, ent.size - o))); } }; },
       fetch: async () => new Response(await bytes(), { headers: { 'content-type': type } }),
       text: async () => new TextDecoder().decode(await bytes()),
-      urlAsync: async () => { if (!url) { url = URL.createObjectURL(new Blob([await bytes()], { type })); blobUrls.push(url); } return url; },
+      urlAsync: () => (making ||= bytes().then(b => { url = URL.createObjectURL(new Blob([b], { type })); blobUrls.push({ url, forget: () => { url = null; making = null; } }); return url; }, e => { making = null; throw e; })),      // asked twice at once: one URL, not a leaked second
       url: () => url || '',
     };
   };
@@ -143,7 +146,7 @@ export async function openPackage(src) {
     clips: entries.has('clips.json') ? 'clips.json' : null,
     cover: paths.find(p => /^cover\.(jpe?g|png|webp)$/i.test(p)) || null,
     project: entries.has('project/history.json'),
-    release: () => { blobUrls.forEach(u => URL.revokeObjectURL(u)); blobUrls = []; },
+    release: () => { blobUrls.forEach(u => { URL.revokeObjectURL(u.url); u.forget(); }); blobUrls = []; },
   };
 }
 

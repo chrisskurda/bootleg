@@ -21,3 +21,10 @@ export const defaultsOf = p => Object.fromEntries(Object.entries(p.params || {})
 
 // 1 track, 2 tracks
 export const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+// For repaints that a stream of change events asks for (a server sync writes thousands of ratings): at most one runs at a
+// time, and however many calls arrive meanwhile, one more follows it.
+export function oneAtATime(fn) {
+  let running = null, again = false;
+  return () => { again = true; return running ||= (async () => { try { while (again) { again = false; await fn(); } } finally { running = null; } })(); };
+}

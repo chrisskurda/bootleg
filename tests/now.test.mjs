@@ -1,6 +1,6 @@
 // Now playing: the song's spectrogram, how note callouts are laid out, what plays next, and the listening heatmap.
 import { spectrogram } from '../src/lib/spectro.js';
-import { layoutCallouts, upNext } from '../src/lib/now-view.js';
+import { layoutCallouts, upNext, drawHeat } from '../src/lib/now-view.js';
 import { ListenHeat, MapKV, SpectroCache, BINS } from '../src/lib/listen-heat.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 
@@ -47,4 +47,17 @@ await heat.load('k1'); t('…and coming back restores it', heat.levels(120)[10] 
 const sc = new SpectroCache(kv, 3); const orig = Math.random; Math.random = () => 0;
 for (let i = 0; i < 6; i++) { await sc.put('s' + i, { cols: 1, rows: 1, data: new Uint8Array(1) }); await new Promise(r => setTimeout(r, 2)); }
 Math.random = orig; t('the spectrogram cache drops the oldest', (await kv.keys('spectro')).sort().join() === 's3,s4,s5', (await kv.keys('spectro')).join());
+
+// the heatmap actually reaches its canvas
+{ let put = null; const canvas = { getContext: () => ({ createImageData: w => ({ data: new Uint8ClampedArray(w * 4) }), putImageData: img => { put = img; } }) };
+  const lv = new Array(BINS).fill(0); lv[3] = 1; drawHeat(canvas, lv);
+  t('the listening heatmap is drawn on its canvas', canvas.width === BINS && !!put && put.data[3 * 4 + 3] === 255 && put.data[3] === 0); }
+// quick skips: the last track asked for wins, and one track's listening is never written under another's key
+{ const m = new MapKV(), slow = { get: (s, k) => m.get(s, k), keys: s => m.keys(s), del: (s, k) => m.del(s, k), put: async (s, k, v) => { await new Promise(r => setTimeout(r, 15)); return m.put(s, k, v); } };
+  const hh = new ListenHeat(slow); await hh.load('A'); hh.tick(0, BINS, true); hh.tick(1, BINS, true);
+  const b = hh.load('B'), c = hh.load('C'); await Promise.all([b, c]);
+  t('skipping twice quickly leaves the heatmap on the track skipped to', hh.key === 'C', String(hh.key));
+  const gets = new ListenHeat({ ...slow, get: async (s, k) => { await new Promise(r => setTimeout(r, 15)); return m.get(s, k); } }); await gets.load('A');
+  const d = gets.load('D'); await new Promise(r => setTimeout(r, 3)); gets.tick(5, BINS, true); gets.tick(6, BINS, true); await gets.flush(); await d;
+  t('nothing heard while the next one loads is filed under it', !(await m.get('heat', 'D'))?.some(v => v > 0) && !gets.bins.some(v => v > 0)); }
 console.log(bad ? `\n${bad} FAILED` : '\nall now-playing tests pass'); process.exit(bad ? 1 : 0);

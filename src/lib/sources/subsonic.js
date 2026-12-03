@@ -10,11 +10,15 @@ const API = '1.16.1', CLIENT = 'bootleg';
 const base = u => u.trim().replace(/\/+$/, '').replace(/\/rest$/, '');
 const auth = c => `u=${encodeURIComponent(c.username)}&t=${c.token}&s=${c.salt}&v=${API}&c=${CLIENT}&f=json`;
 const url = (ses, method, params = {}) => `${ses.base}/rest/${method}.view?${auth(ses.config)}${Object.entries(params).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('')}`;
+// `transient`: the failure says nothing about what was asked for (network, gateway, sign-in, a half-sent answer), so a
+// scan must not take it to mean "this album is gone".
+const transient = e => Object.assign(e, { transient: true });
 async function call(ses, method, params) {
-  let r; try { r = await netFetch(url(ses, method, params)); } catch (e) { throw new Error(`Could not reach the server (${e.message || e}). In a browser the server must allow CORS; the desktop app has no such limit.`); }
-  if (!r.ok) throw new Error(`Server answered ${r.status}`);
-  const j = (await r.json())['subsonic-response']; if (!j) throw new Error('That does not look like a Subsonic server');
-  if (j.status !== 'ok') throw new Error(j.error?.message || 'Request failed'); return j;
+  let r; try { r = await netFetch(url(ses, method, params)); } catch (e) { throw transient(new Error(`Could not reach the server (${e.message || e}). In a browser the server must allow CORS; the desktop app has no such limit.`)); }
+  if (!r.ok) { const e = Object.assign(new Error(`Server answered ${r.status}`), { gone: r.status === 404 }); throw [401, 408, 429, 502, 503, 504].includes(r.status) ? transient(e) : e; }
+  const body = await r.json();
+  const j = body['subsonic-response']; if (!j) throw new Error('That does not look like a Subsonic server');
+  if (j.status !== 'ok') { const e = Object.assign(new Error(j.error?.message || 'Request failed'), { gone: j.error?.code === 70 }); throw [40, 41].includes(j.error?.code) ? transient(e) : e; } return j;
 }
 const session = config => ({ config, base: base(config.url) });
 const item = s => ({ id: String(s.id), title: s.title || s.name || 'Untitled', artist: s.artist || '', album: s.album || '', albumArtist: s.albumArtist || s.displayAlbumArtist || '', year: s.year || '', track: s.track || 0, disc: s.discNumber || 0, genre: s.genre || (s.genres?.[0]?.name) || '', duration: s.duration || 0, size: s.size || 0, suffix: s.suffix || 'mp3', changed: s.created ? Date.parse(s.created) || 0 : 0, coverId: s.coverArt || s.albumId || '', bitrate: s.bitRate || 0, rating: s.userRating || 0, starred: !!s.starred, path: s.path || '' });      // path: real only if the server reports it (Navidrome: Report Real Path)
@@ -38,15 +42,20 @@ export const subsonic = {
     for (;;) {
       if (signal?.aborted) return; const albums = (await call(ses, 'getAlbumList2', { type: 'alphabeticalByName', size: PAGE, offset })).albumList2?.album || []; if (!albums.length) break;
       for (let i = 0; i < albums.length; i += 6) {                                   // 6 albums at a time
-        const got = await Promise.all(albums.slice(i, i + 6).map(a => call(ses, 'getAlbum', { id: a.id }).then(r => r.album?.song || []).catch(() => [])));
-        const items = got.flat().map(item); done += Math.min(6, albums.length - i); songs += items.length; yield { items, progress: `Reading server… ${(offset + done).toLocaleString()} albums, ${songs.toLocaleString()} tracks` };
+        // an album the server no longer has is gone; one it can't give for its own reasons makes the scan partial (nothing
+        // is removed); a failure that says nothing about the album fails the scan
+        let partial = false;
+        const got = await Promise.all(albums.slice(i, i + 6).map(a => call(ses, 'getAlbum', { id: a.id }).then(r => r.album?.song || []).catch(e => { if (e.transient) throw e; partial ||= !e.gone; return []; })));
+        const items = got.flat().map(item); done += Math.min(6, albums.length - i); songs += items.length; yield { items, partial, progress: `Reading server… ${(offset + done).toLocaleString()} albums, ${songs.toLocaleString()} tracks` };
       }
       offset += albums.length; if (albums.length < PAGE) break;
     }
   },
   async playlists(ses) {
     const list = (await call(ses, 'getPlaylists')).playlists?.playlist || [];
-    return Promise.all(list.map(async p => ({ id: String(p.id), name: p.name || 'Playlist', owner: p.owner || '', items: ((await call(ses, 'getPlaylist', { id: p.id })).playlist?.entry || []).map(e => String(e.id)) })));
+    const out = [];
+    for (let i = 0; i < list.length; i += 6) out.push(...await Promise.all(list.slice(i, i + 6).map(async p => ({ id: String(p.id), name: p.name || 'Playlist', owner: p.owner || '', items: ((await call(ses, 'getPlaylist', { id: p.id })).playlist?.entry || []).map(e => String(e.id)) }))));      // 6 at a time, not one request per playlist at once
+    return out;
   },
   setRating: (ses, id, stars) => call(ses, 'setRating', { id, rating: stars }),        // whole stars 1–5; 0 clears
   setStarred: (ses, id, on) => call(ses, on ? 'star' : 'unstar', { id }),

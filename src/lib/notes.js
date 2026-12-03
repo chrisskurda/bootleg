@@ -24,6 +24,12 @@ function mergeRecs(a, b) {
   const ids = new Set(nu.notes.map(x => x.id)); out.notes = [...nu.notes, ...old.notes.filter(x => !ids.has(x.id))];
   out.tags = [...new Set([...(old.tags || []), ...(nu.tags || [])])]; out.edits = old.edits || nu.edits ? { ...(old.edits || {}), ...(nu.edits || {}) } : null; return out;
 }
+function importable(rec) {
+  const r = { ...rec };
+  if (Array.isArray(r.notes)) r.notes = r.notes.filter(n => typeof n?.text === 'string'); else delete r.notes;
+  if (Array.isArray(r.tags)) r.tags = r.tags.filter(t => typeof t === 'string'); else delete r.tags;
+  return r;
+}
 const blank = key => ({ key, rating: 0, status: '', tags: [], notes: [], provenance: null, fingerprint: null, edits: null, defects: [], updated: 0 });
 export class NotesStore extends EventTarget {
   constructor(backend = new MemoryBackend()) { super(); this.b = backend; }
@@ -59,10 +65,13 @@ export class NotesStore extends EventTarget {
   // Merge: newer record wins per track; notes are unioned by id so two devices don't lose each other's work.
   async import(doc) {
     if (!doc || doc.format !== NOTES_FORMAT) throw new Error('not a bootleg notes file'); if (doc.version > NOTES_VERSION) throw new Error('notes file is from a newer bootleg');
+    // The file comes from outside: an entry without its key is left out, and a list that isn't one counts as absent. A bad
+    // record stored here would break the Notes and Playlists pages for good.
+    const tracks = (doc.tracks || []).filter(r => typeof r?.key === 'string').map(importable), playlists = (doc.playlists || []).filter(p => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.items));
     let added = 0, merged = 0;
-    for (const inc of doc.tracks || []) { const cur = await this.b.get('t:' + inc.key); if (!cur) { await this.b.put('t:' + inc.key, { ...blank(inc.key), ...inc }); added++; continue; } const ids = new Set(cur.notes.map(n => n.id)), newer = inc.updated > cur.updated, out = newer ? { ...cur, ...inc } : cur; out.notes = [...cur.notes, ...inc.notes.filter(n => !ids.has(n.id))]; out.tags = [...new Set([...cur.tags, ...inc.tags])]; await this.b.put('t:' + inc.key, out); merged++; }
-    for (const p of doc.playlists || []) await this.b.put('p:' + p.id, p);
-    this.dispatchEvent(new CustomEvent('change', { detail: '*' })); return { added, merged, playlists: (doc.playlists || []).length };
+    for (const inc of tracks) { const cur = await this.b.get('t:' + inc.key); if (!cur) { await this.b.put('t:' + inc.key, { ...blank(inc.key), ...inc }); added++; continue; } const ids = new Set(cur.notes.map(n => n.id)), newer = inc.updated > cur.updated, out = newer ? { ...cur, ...inc } : cur; out.notes = [...cur.notes, ...(inc.notes || []).filter(n => !ids.has(n.id))]; out.tags = [...new Set([...cur.tags, ...(inc.tags || [])])]; await this.b.put('t:' + inc.key, out); merged++; }
+    for (const p of playlists) await this.b.put('p:' + p.id, p);
+    this.dispatchEvent(new CustomEvent('change', { detail: '*' })); return { added, merged, playlists: playlists.length };
   }
 
   // Moves records to new keys ({ old: new }): a file whose size changed (we wrote its tags), or a key format change. If both
@@ -87,7 +96,7 @@ export class NotesStore extends EventTarget {
   async deletePlaylist(id) { await this.b.del('p:' + id); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); }
 }
 
-for (const n of ['setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setFingerprint', 'addNote', 'editNote', 'removeNote']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
+for (const n of ['setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
 
 // ---- M3U / M3U8 (the interchange format every other player speaks)
 export function toM3U(name, tracks, { relativeTo = '' } = {}) {

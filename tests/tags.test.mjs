@@ -34,4 +34,13 @@ t('garbage bytes: no crash', Object.keys(await readTags(bufferReader(new Uint8Ar
 // only the ranges it needs: a "huge" flac with the tags at the start must not be read whole
 let bytesRead = 0; const big = files['tagged.flac']; await readTags({ size: 500e6, read: async (o, l) => { bytesRead += l; return big.subarray(o, Math.min(big.length, o + l)); } });
 t('reads only what it needs from a large file', bytesRead < 4e6, `${(bytesRead / 1024).toFixed(0)} KB requested of 500 MB`);
+// an MP4 whose moov box has a 64-bit size (hand-made): its contents start after the 16-byte header
+{
+  const s = x => Buffer.from(x, 'latin1'), box = (type, ...body) => { const b = Buffer.concat(body), h = Buffer.alloc(8); h.writeUInt32BE(b.length + 8); h.write(type, 4, 'latin1'); return Buffer.concat([h, b]); };
+  const data = box('data', Buffer.from([0, 0, 0, 1, 0, 0, 0, 0]), s('Big Moov')), udta = box('udta', box('meta', Buffer.alloc(4), box('ilst', box('©nam', data))));
+  const h = Buffer.alloc(16); h.writeUInt32BE(1); h.write('moov', 4, 'latin1'); h.writeUInt32BE(udta.length + 16, 12);
+  const g = await readTags(bufferReader(new Uint8Array(Buffer.concat([box('ftyp', s('M4A '), Buffer.alloc(4)), h, udta])))); t('m4a with a 64-bit moov size: tags are read', g.title === 'Big Moov', JSON.stringify(g));
+  const frame = Buffer.concat([s('TIT2'), Buffer.from([0, 0, 0, 4, 0, 0]), Buffer.from([0, 0x41, 0xff, 0x42])]), body = Buffer.from([...frame].flatMap((b, i) => b === 0xff ? [b, 0] : [b]));
+  const u = await readTags(bufferReader(new Uint8Array(Buffer.concat([s('ID3'), Buffer.from([3, 0, 0x80, 0, 0, 0, body.length]), body])))); t('ID3v2.3 unsynchronisation is undone', u.title === 'AÿB', JSON.stringify(u));
+}
 fs.rmSync(dir, { recursive: true, force: true }); console.log(bad ? `\n${bad} FAILED` : '\nall tag tests pass'); process.exit(bad ? 1 : 0);

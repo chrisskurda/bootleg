@@ -18,4 +18,31 @@ const track = (o = {}) => ({ kind: 'track', src: { size: 30e6 }, duration: 240, 
 t('an ordinary track may be decoded whole', decodable(track()));
 t('a long one (a DJ mix) streams instead', !decodable(track({ duration: MAX_DECODE_SECONDS + 1 })) && !decodable(track({ duration: 0 }), MAX_DECODE_SECONDS + 60) && !decodable(track({ duration: 0, src: { size: 900e6 } })));
 t('a stem set needs a mix or stems', decodable({ kind: 'render', mix: {}, stems: [] }) && decodable({ kind: 'render', mix: null, stems: [{}] }) && !decodable({ kind: 'render', mix: null, stems: [] }) && !decodable(null));
+// ---- decoding and the player's loading races, on a stand-in audio context
+{
+  const { decodeItem, BufDeck } = await import('../src/lib/mixer.js'), { Player } = await import('../src/lib/player.js');
+  const buffer = (ch, len, rate = 10) => { const d = Array.from({ length: ch }, () => new Float32Array(len)); return { numberOfChannels: ch, length: len, sampleRate: rate, duration: len / rate, getChannelData: c => d[c] }; };
+  const made = { a: [1, 2, 3], b: [10, 20, 30, 40, 50], c: [100] }; let decodes = 0;
+  const ctx = { createBuffer: (c, n, r) => buffer(c, n, r), decodeAudioData: async ab => { decodes++; const v = made[new TextDecoder().decode(ab)]; const x = buffer(1, v.length); x.getChannelData(0).set(v); return x; } };
+  const src = n => ({ name: n, fetch: async () => new Response(n) });
+  const out = await decodeItem(ctx, { kind: 'render', manifest: { stems_gain_db: {} }, stems: ['a', 'b', 'c'].map(n => ({ name: n, src: src(n) })) });
+  t('stems of different lengths sum to the longest, in both channels', [0, 1].every(c => [...out.getChannelData(c)].join() === '111,22,33,40,50'), [...out.getChannelData(0)].join());
+  const gain = () => ({ gain: { value: 0 }, frequency: {}, Q: {}, connect() {} }), dctx = { ...ctx, createBiquadFilter: gain, createGain: gain };
+  const deck = new BufDeck(dctx, 'A', {}), item = { kind: 'track', src: src('a') }; decodes = 0;
+  const [x, y] = await Promise.all([deck.load(item), deck.load(item)]); t('the same track asked for twice decodes once, and both callers see it loaded', x && y && decodes === 1 && deck.buf, `${x} ${y} ${decodes}`);
+  // a slow fallback fetch for a track already left makes nothing, and listeners do not pile up
+  const listeners = new Set(), audio = { readyState: 0, addEventListener: (e, f) => listeners.add(f), removeEventListener: (e, f) => listeners.delete(f), play: async () => {} };
+  const p = Object.assign(Object.create(Player.prototype), { audio, _tok: 0, queue: [{ title: 'one' }, { title: 'two' }], index: 0, dj: false, _wantPlay: false, mode: 'element' });
+  let release; const slow = new Promise(r => { release = r; }); let made1 = 0; const realCreate = URL.createObjectURL; URL.createObjectURL = () => 'blob:' + (++made1);
+  await p._setSrc({ kind: 'remote', name: 'one.flac', url: () => 'u1', fetch: async () => { await slow; return new Response('x'); } }); const first = [...listeners][0]; first(); first();
+  p.index = 1; await p._setSrc({ kind: 'remote', name: 'two.flac', url: () => 'u2' }); release(); await new Promise(r => setTimeout(r, 20)); clearTimeout(p._dog);
+  t('one error listener at a time', listeners.size === 1, String(listeners.size));
+  t('a late fallback for an earlier track leaves the new one alone', made1 === 0 && !p._blob && audio.src === 'u2', `${made1} ${p._blob} ${audio.src}`); URL.createObjectURL = realCreate;
+  // picking another track while a stems-only set is still reading its clips: its stems are never decoded
+  let clips; const decoded = [], el = { pause() {}, removeAttribute() {}, load() {} }, gp = { gain: { cancelScheduledValues() {}, setValueAtTime() {} } };
+  const q = Object.assign(Object.create(Player.prototype), { _lt: 0, _tok: 0, ctx: { currentTime: 0 }, audio: el, audioEl: el, videoEl: el, elFade: gp, stemFade: gp, A: { pause() {}, fade: gp }, B: { pause() {}, fade: gp }, transition: { mode: 'off' }, queue: [], index: -1, dj: false, mode: 'element', stemPolicy: 'visualizer',
+    hooks: { loadClips: () => new Promise(r => { clips = r; }) }, deck: { pause() {}, dispose() {}, load: async i => { decoded.push(i.title); return true; } }, videoOf: () => null, _invalidate() {}, _applyOut() {}, _media() {}, _emit() {}, _useEl() {}, _setSrc: async () => {} });
+  const one = q._load({ kind: 'render', title: 'set', stems: [1] }); await q._load({ kind: 'track', title: 'next', src: {} }); clips(); const went = await one;
+  t('a track picked while stems were on their way wins', went === false && !decoded.length && q.mode === 'element', JSON.stringify([went, decoded, q.mode]));
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall mixer tests pass'); process.exit(bad ? 1 : 0);
