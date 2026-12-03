@@ -5,7 +5,7 @@
 //   * forwards only URLs the app registered (media_proxy), each behind a random token: /p/<token>;
 //   * passes Range through (seeking), and answers with Access-Control-Allow-Origin: *.
 use std::{
-    collections::{hash_map::RandomState, HashMap},
+    collections::{hash_map::RandomState, HashMap, VecDeque},
     hash::{BuildHasher, Hasher},
     sync::{Arc, Mutex, OnceLock},
     thread,
@@ -13,7 +13,20 @@ use std::{
 };
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 
-type Routes = Arc<Mutex<HashMap<String, String>>>;
+/// token → URL, and the tokens from the longest unused to the last registered
+#[derive(Default)]
+struct Table { urls: HashMap<String, String>, order: VecDeque<String> }
+impl Table {
+    /// The token for `url`: the one it has, else a new one, dropping the longest unused when the table is full
+    fn put(&mut self, url: &str) -> String {
+        if let Some(k) = self.urls.iter().find(|(_, u)| u.as_str() == url).map(|(k, _)| k.clone()) {
+            self.order.retain(|x| x != &k); self.order.push_back(k.clone()); return k;
+        }
+        while self.urls.len() >= KEEP { let Some(old) = self.order.pop_front() else { break }; self.urls.remove(&old); }
+        let t = token(); self.urls.insert(t.clone(), url.to_string()); self.order.push_back(t.clone()); t
+    }
+}
+type Routes = Arc<Mutex<Table>>;
 struct Proxy { routes: Routes, base: String }
 static PROXY: OnceLock<Proxy> = OnceLock::new();
 const KEEP: usize = 512;      // registered URLs kept (oldest dropped); a queue of streams never needs more
@@ -25,7 +38,7 @@ fn serve(req: tiny_http::Request, routes: Routes) {
     let cors = || ["Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: Range", "Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges"].into_iter().filter_map(|h| h.split_once(": ").and_then(|(k, v)| hdr(k, v))).collect::<Vec<_>>();
     if *req.method() == Method::Options { let mut r = Response::empty(204); for h in cors() { r.add_header(h); } let _ = req.respond(r); return; }
     let id = req.url().trim_start_matches("/p/").split(['?', '.', '/']).next().unwrap_or("").to_string();
-    let Some(target) = req.url().starts_with("/p/").then(|| routes.lock().ok().and_then(|m| m.get(&id).cloned())).flatten() else { let _ = req.respond(Response::empty(404)); return; };
+    let Some(target) = req.url().starts_with("/p/").then(|| routes.lock().ok().and_then(|m| m.urls.get(&id).cloned())).flatten() else { let _ = req.respond(Response::empty(404)); return; };
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     let agent = AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(60)).build());
     let mut out = agent.request(if *req.method() == Method::Head { "HEAD" } else { "GET" }, &target);
@@ -42,7 +55,7 @@ fn proxy() -> Result<&'static Proxy, String> {
     if let Some(p) = PROXY.get() { return Ok(p); }
     let server = Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = server.server_addr().to_ip().map(|a| a.port()).ok_or("no port")?;
-    let routes: Routes = Arc::new(Mutex::new(HashMap::new())); let r = routes.clone();
+    let routes = Routes::default(); let r = routes.clone();
     thread::spawn(move || { for req in server.incoming_requests() { let r = r.clone(); thread::spawn(move || serve(req, r)); } });
     let _ = PROXY.set(Proxy { routes, base: format!("http://127.0.0.1:{port}") });
     PROXY.get().ok_or_else(|| "media proxy".into())
@@ -51,10 +64,8 @@ fn proxy() -> Result<&'static Proxy, String> {
 /// Registers a remote media URL (http or https) and returns a loopback URL that streams it with CORS.
 pub fn register(url: &str) -> Result<String, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) { return Err("only http(s) URLs can be proxied".into()); }
-    let p = proxy()?; let mut m = p.routes.lock().map_err(|e| e.to_string())?;
-    if let Some((k, _)) = m.iter().find(|(_, u)| u.as_str() == url) { return Ok(format!("{}/p/{}", p.base, k)); }
-    if m.len() >= KEEP { if let Some(k) = m.keys().next().cloned() { m.remove(&k); } }
-    let t = token(); m.insert(t.clone(), url.to_string()); Ok(format!("{}/p/{}", p.base, t))
+    let p = proxy()?; let t = p.routes.lock().map_err(|e| e.to_string())?.put(url);
+    Ok(format!("{}/p/{}", p.base, t))
 }
 
 #[tauri::command]
@@ -64,6 +75,16 @@ pub fn media_proxy(url: String) -> Result<String, String> { register(&url) }
 mod tests {
     use super::*;
     use std::io::Read;
+    #[test]
+    fn a_full_table_drops_the_longest_unused_url() {
+        let mut t = Table::default();
+        let keys: Vec<String> = (0..KEEP).map(|i| t.put(&format!("http://x/{i}"))).collect();
+        assert_eq!(t.put("http://x/0"), keys[0], "asked for again: same token, and now the newest");
+        for i in 0..3 { t.put(&format!("http://x/new{i}")); }
+        assert_eq!(t.urls.len(), KEEP);
+        assert!(t.urls.contains_key(&keys[0]) && t.urls.contains_key(&keys[KEEP - 1]));
+        assert!((1..4).all(|i| !t.urls.contains_key(&keys[i])), "the three oldest went");
+    }
     #[test]
     fn streams_ranges_with_cors_and_only_registered_urls() {
         // a stand-in origin server without CORS

@@ -13,7 +13,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{atomic::{AtomicU64, Ordering}, Mutex};
+use std::sync::{atomic::{AtomicU64, Ordering}, mpsc::{sync_channel, SyncSender}, Arc, Mutex};
 use std::time::Duration;
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 
@@ -22,9 +22,41 @@ const FIND_FOR: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub struct Links {
-    pub(crate) sessions: Mutex<HashMap<u64, Writer>>, next: AtomicU64,
+    sessions: Mutex<HashMap<u64, Open>>, next: AtomicU64,
     /// player id → its open session; what each player said about itself (link protocol §6a); where a running Wi-Fi sync wants its replies
     pub(crate) ids: Mutex<HashMap<String, u64>>, pub(crate) info: Mutex<HashMap<String, serde_json::Value>>, pub(crate) inbox: Mutex<HashMap<u64, std::sync::mpsc::Sender<serde_json::Value>>>,
+}
+
+/// An open session's sending side. Each has its own lock, so a slow write to one device (a Wi-Fi sync) never holds up
+/// another, and the page's messages wait in a queue of their own rather than on the main thread.
+struct Open { writer: Arc<Mutex<Writer>>, queue: SyncSender<String> }
+/// page messages that may wait behind a slow write before new ones are refused
+const QUEUE: usize = 256;
+
+impl Links {
+    fn add(&self, writer: Writer) -> Result<u64, String> {
+        let writer = Arc::new(Mutex::new(writer));
+        let (queue, waiting) = sync_channel::<String>(QUEUE);
+        let w = writer.clone();
+        std::thread::Builder::new().name("link-send".into()).spawn(move || {
+            // ends when the session is closed (after what is still queued) or a send fails; either way the stream is shut
+            // down here, which the reader sees
+            for msg in waiting { if w.lock().unwrap().send(&msg).is_err() { break } }
+            w.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
+        }).map_err(|e| e.to_string())?;
+        let handle = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        self.sessions.lock().unwrap().insert(handle, Open { writer, queue });
+        Ok(handle)
+    }
+    /// The page's message: queued in order, never waiting for the network
+    fn queue(&self, handle: u64, msg: String) -> Result<(), String> {
+        let s = self.sessions.lock().unwrap();
+        s.get(&handle).ok_or("not connected")?.queue.try_send(msg).map_err(|_| "the device isn't taking messages".to_string())
+    }
+    /// For a caller that may wait and needs to know the bytes went out (link_sync.rs)
+    pub(crate) fn writer(&self, handle: u64) -> Option<Arc<Mutex<Writer>>> { self.sessions.lock().unwrap().get(&handle).map(|o| o.writer.clone()) }
+    /// Returns at once (the caller may be the main thread): dropping the queue lets the sending thread finish and shut down
+    fn close(&self, handle: u64) { self.sessions.lock().unwrap().remove(&handle); }
 }
 
 fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
@@ -150,8 +182,7 @@ pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>)
         let name = h.peer.name.clone();
         let (mut reader, writer) = h.conn.split();
         let links = app.state::<Links>();
-        let handle = links.next.fetch_add(1, Ordering::Relaxed) + 1;
-        links.sessions.lock().unwrap().insert(handle, writer);
+        let handle = links.add(writer)?;
         links.ids.lock().unwrap().insert(id.clone(), handle);
         let _ = on_event.send(LinkEvent::Open { name });
         let (app2, id2) = (app.clone(), id.clone());
@@ -167,7 +198,7 @@ pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>)
                 }
                 if on_event.send(LinkEvent::Message { data }).is_err() { break "page gone".to_string() }
             };
-            if let Some(w) = links.sessions.lock().unwrap().remove(&handle) { w.shutdown(); }
+            links.close(handle);
             links.ids.lock().unwrap().retain(|_, h| *h != handle); links.inbox.lock().unwrap().remove(&handle);
             let _ = on_event.send(LinkEvent::Close { reason });
         }).map_err(|e| e.to_string())?;
@@ -176,13 +207,9 @@ pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>)
 }
 
 #[tauri::command]
-pub fn link_send(links: State<Links>, handle: u64, msg: String) -> Result<(), String> {
-    let mut s = links.sessions.lock().unwrap();
-    let w = s.get_mut(&handle).ok_or("not connected")?;
-    w.send(&msg).map_err(|e| e.to_string())
-}
+pub fn link_send(links: State<Links>, handle: u64, msg: String) -> Result<(), String> { links.queue(handle, msg) }
 #[tauri::command]
-pub fn link_close(links: State<Links>, handle: u64) { if let Some(w) = links.sessions.lock().unwrap().remove(&handle) { w.shutdown(); } }
+pub fn link_close(links: State<Links>, handle: u64) { links.close(handle) }
 
 #[tauri::command]
 pub fn link_peers(app: AppHandle) -> Vec<Peer> { peers(&app).list }
@@ -197,4 +224,31 @@ impl DeviceRow { pub fn id(&self) -> &str { &self.id } pub fn name(&self) -> &st
 pub fn link_devices(app: AppHandle) -> Vec<DeviceRow> {
     let links = app.state::<Links>(); let (ids, info) = (links.ids.lock().unwrap(), links.info.lock().unwrap());
     peers(&app).list.into_iter().map(|p| DeviceRow { online: ids.contains_key(&p.id), info: info.get(&p.id).cloned().unwrap_or(serde_json::Value::Null), id: p.id, name: p.name }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_page_message_never_waits_for_a_write_under_way() {
+        // both ends of the link on loopback
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let addr = l.local_addr().unwrap();
+        let player = std::thread::spawn(move || bootleg_link::accept(l.accept().unwrap().0, &Identity::generate().unwrap(), &Hello::new("p", "Player", "pod")).unwrap());
+        let me = connect(addr, &Identity::generate().unwrap(), &Hello::new("c", "Computer", "bootleg")).unwrap();
+        let mut player = player.join().unwrap();
+        let links = std::sync::Arc::new(Links::default());
+        let handle = links.add(me.conn.split().1).unwrap();
+        let writer = links.writer(handle).unwrap();
+        let busy = writer.lock().unwrap();      // a Wi-Fi sync in the middle of a write
+        let (done, sent) = std::sync::mpsc::channel();
+        let page = links.clone();
+        std::thread::spawn(move || done.send((page.queue(handle, "one".into()), page.queue(handle, "two".into()))).unwrap());
+        assert_eq!(sent.recv_timeout(Duration::from_secs(5)).expect("queued without waiting"), (Ok(()), Ok(())));
+        drop(busy);
+        player.conn.set_read_timeout(Some(Duration::from_secs(5)));
+        assert_eq!((player.conn.recv().unwrap(), player.conn.recv().unwrap()), ("one".to_string(), "two".to_string()), "in order");
+        links.close(handle);
+        assert!(player.conn.recv().is_err(), "closing ends the connection");
+        assert_eq!(links.queue(handle, "three".into()), Err("not connected".into()));
+    }
 }

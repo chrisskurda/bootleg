@@ -29,6 +29,18 @@ pub struct Batch { pub tags: Vec<Option<Tags>>, pub covers: HashMap<String, Cove
 
 fn clean(s: Option<impl AsRef<str>>) -> Option<String> { s.map(|x| x.as_ref().trim().to_string()).filter(|x| !x.is_empty()) }
 
+/// The id of a cover picture; `coverKey` in src/lib/cover-key.js must give the same string. The first bytes of a JPEG are
+/// nearly the same in every file, so samples from the whole picture are hashed (at most 1 KiB, whatever its size).
+fn cover_key(data: &[u8]) -> String {
+    const SAMPLES: usize = 64; const SAMPLE: usize = 16;
+    let mut hash = 0x811c_9dc5_u32;
+    let mut add = |bytes: &[u8]| for b in bytes { hash = (hash ^ u32::from(*b)).wrapping_mul(0x0100_0193); };
+    if data.len() <= SAMPLES * SAMPLE { add(data) } else {
+        for i in 0..SAMPLES { let at = (i as u64 * (data.len() - SAMPLE) as u64 / (SAMPLES as u64 - 1)) as usize; add(&data[at..at + SAMPLE]) }
+    }
+    format!("{}:h{hash:08x}", data.len())
+}
+
 fn read_one(path: &Path, known: &HashMap<String, ()>, covers: &Mutex<HashMap<String, Cover>>) -> Option<Tags> {
     let tf = Probe::open(path).ok()?.options(ParseOptions::new().read_properties(true).read_cover_art(true)).read().ok()?;
     let mut t = Tags { duration: Some(tf.properties().duration().as_secs_f64()).filter(|d| *d > 0.0), ..Default::default() };
@@ -40,7 +52,7 @@ fn read_one(path: &Path, known: &HashMap<String, ()>, covers: &Mutex<HashMap<Str
         t.key = clean(tag.get_string(&ItemKey::InitialKey));
         if let Some(pic) = tag.pictures().iter().find(|p| p.pic_type() == lofty::picture::PictureType::CoverFront).or_else(|| tag.pictures().first()) {
             let d = pic.data(); if !d.is_empty() {
-                let key = format!("{}:{}", d.len(), d.iter().take(24).map(|b| b.to_string()).collect::<Vec<_>>().join(","));
+                let key = cover_key(d);
                 if !known.contains_key(&key) { if let Ok(mut c) = covers.lock() { c.entry(key.clone()).or_insert_with(|| Cover { mime: pic.mime_type().map(|m| m.to_string()).unwrap_or_else(|| "image/jpeg".into()), data_b64: base64::engine::general_purpose::STANDARD.encode(d) }); } }
                 t.cover_key = Some(key);
             }
@@ -49,15 +61,22 @@ fn read_one(path: &Path, known: &HashMap<String, ()>, covers: &Mutex<HashMap<Str
     Some(t)
 }
 
-pub fn read_batch(paths: Vec<String>, known: Vec<String>) -> Batch {
+#[cfg(test)]
+pub fn read_batch(paths: Vec<String>, known: Vec<String>) -> Batch { read_batch_if(paths, known, &|_| true) }
+
+/// `read_batch` for the files `allowed` accepts; the others come back as None, unopened.
+pub fn read_batch_if(paths: Vec<String>, known: Vec<String>, allowed: &(dyn Fn(&Path) -> bool + Sync)) -> Batch {
     let known: HashMap<String, ()> = known.into_iter().map(|k| (k, ())).collect(); let covers = Mutex::new(HashMap::new());
     let next = Mutex::new(0usize); let out: Mutex<Vec<Option<Tags>>> = Mutex::new(vec![None; paths.len()]);
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
     std::thread::scope(|sc| { for _ in 0..workers { sc.spawn(|| loop {
         let i = { let mut n = next.lock().unwrap(); let i = *n; *n += 1; i }; if i >= paths.len() { break; }
-        let r = read_one(Path::new(&paths[i]), &known, &covers); out.lock().unwrap()[i] = r;
+        // a damaged file that makes the parser panic costs its own entry, not the whole batch
+        let p = Path::new(&paths[i]);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if allowed(p) { read_one(p, &known, &covers) } else { None })).unwrap_or(None);
+        out.lock().unwrap()[i] = r;
     }); } });
-    Batch { tags: out.into_inner().unwrap(), covers: covers.into_inner().unwrap() }
+    Batch { tags: out.into_inner().unwrap(), covers: covers.into_inner().unwrap_or_else(|e| e.into_inner()) }
 }
 
 // ---- writing (the "apply tag edits to files" feature, off unless the user turns it on) -------------------------------
@@ -68,6 +87,8 @@ pub fn read_batch(paths: Vec<String>, known: Vec<String>) -> Batch {
 pub struct Written { pub size: u64, pub mtime: u64 }
 pub fn write(path: &Path, fields: &serde_json::Map<String, serde_json::Value>) -> Result<Written, String> {
     use lofty::{config::WriteOptions, tag::Tag};
+    // a symbolic link stays a link: the file it points to is the one replaced
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());      // some virtual and network drives cannot resolve
     let name = path.file_name().and_then(|n| n.to_str()).ok_or("bad file name")?;
     let tmp = path.with_file_name(format!(".bootleg-tmp-{name}"));      // keeps the extension: lofty picks the format by it
     std::fs::copy(path, &tmp).map_err(|e| format!("could not copy the file: {e}"))?;
@@ -90,7 +111,8 @@ pub fn write(path: &Path, fields: &serde_json::Map<String, serde_json::Value>) -
                 _ => {}
             }
         }
-        tf.save_to_path(&tmp, WriteOptions::default()).map_err(|e| format!("could not write the tags: {e}"))
+        tf.save_to_path(&tmp, WriteOptions::default()).map_err(|e| format!("could not write the tags: {e}"))?;
+        crate::flush_to_disk(&tmp).map_err(|e| format!("could not save the file: {e}"))
     })();
     if let Err(e) = res { let _ = std::fs::remove_file(&tmp); return Err(e); }
     std::fs::rename(&tmp, path).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("could not replace the file: {e}") })?;
@@ -114,6 +136,32 @@ mod tests {
         for _ in 0..5 { let t = std::time::Instant::now(); let b = read_batch(paths.clone(), vec![]); best = best.min(t.elapsed().as_millis()); read = b.tags.iter().filter(|x| x.is_some()).count(); }
         println!("bench: scan {scan_ms} ms, {} files, {read} read, best of 5: {best} ms", paths.len());
     }
+    fn tiny_wav(p: &Path) {
+        let data = [0u8; 8000];
+        let mut h = b"RIFF".to_vec(); h.extend((36 + data.len() as u32).to_le_bytes()); h.extend(b"WAVEfmt "); h.extend(16u32.to_le_bytes()); h.extend(1u16.to_le_bytes()); h.extend(1u16.to_le_bytes());
+        h.extend(8000u32.to_le_bytes()); h.extend(16000u32.to_le_bytes()); h.extend(2u16.to_le_bytes()); h.extend(16u16.to_le_bytes()); h.extend(b"data"); h.extend((data.len() as u32).to_le_bytes()); h.extend(data);
+        std::fs::write(p, h).unwrap();
+    }
+    #[test]
+    fn one_refused_or_crashing_file_does_not_cost_the_batch() {
+        let d = std::env::temp_dir().join(format!("bootleg-tagbatch-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap();
+        let paths: Vec<String> = ["a.wav", "refused.wav", "crash.wav", "b.wav"].iter().map(|n| { let p = d.join(n); tiny_wav(&p); p.display().to_string() }).collect();
+        // the panic stands in for a parser that panics on a damaged file
+        let b = read_batch_if(paths, vec![], &|p| { if p.ends_with("crash.wav") { panic!("stand-in for a parser panic") } !p.ends_with("refused.wav") });
+        assert_eq!(b.tags.iter().map(|t| t.is_some()).collect::<Vec<_>>(), vec![true, false, false, true]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn writing_through_a_link_changes_the_file_and_keeps_the_link() {
+        let d = std::env::temp_dir().join(format!("bootleg-taglink-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(d.join("real")).unwrap();
+        let (real, link) = (d.join("real/t.wav"), d.join("t.wav")); tiny_wav(&real); std::os::unix::fs::symlink(&real, &link).unwrap();
+        write(&link, serde_json::json!({ "title": "Linked" }).as_object().unwrap()).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "still a link");
+        let covers = Mutex::new(HashMap::new());
+        assert_eq!(read_one(&real, &HashMap::new(), &covers).unwrap().title.as_deref(), Some("Linked"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
     // Needs ffmpeg for fixtures (skipped without it): writes, reads back, and checks the audio survived.
     #[test]
     fn write_then_read_back() {
@@ -131,5 +179,15 @@ mod tests {
             assert!(!dir.join(format!(".bootleg-tmp-t.{ext}")).exists(), "{ext}: no temp file left");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cover_keys_see_the_whole_picture_and_match_the_page() {
+        let big: Vec<u8> = (0..5000u32).map(|i| ((i * 31 + (i >> 8) + 7) & 255) as u8).collect();
+        // the same two strings are asserted in tests/web-media.test.mjs
+        assert_eq!(cover_key(&big), "5000:ha6df03fd");
+        assert_eq!(cover_key(&big[..100]), "100:hdb23aea1");
+        let mut other = big.clone(); *other.last_mut().unwrap() ^= 1;      // same length and start, a different picture
+        assert_ne!(cover_key(&other), cover_key(&big));
     }
 }

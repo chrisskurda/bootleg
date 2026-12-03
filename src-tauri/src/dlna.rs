@@ -29,7 +29,9 @@ fn join(base: &str, loc: &str, path: &str) -> String {
     if path.starts_with("http") { return path.into(); }
     let b = if base.is_empty() { loc } else { base };      // no <URLBase>: URLs are relative to the description's own address
     if path.starts_with('/') { return format!("{}{}", origin(b), path); }
-    let cut = b.rfind('/').map(|i| &b[..=i]).unwrap_or(b); format!("{cut}{path}")
+    // the last slash after "scheme://": a base that is only a host has none, and needs one
+    let after = b.find("://").map(|i| i + 3).unwrap_or(0);
+    match b[after..].rfind('/') { Some(i) => format!("{}{path}", &b[..after + i + 1]), None => format!("{b}/{path}") }
 }
 
 pub fn parse_description(location: &str, xml: &str) -> Option<Device> {
@@ -101,6 +103,10 @@ mod tests {
     #[test] fn urls_without_urlbase_resolve_against_the_location() {
         let xml = "<root><device><friendlyName>X</friendlyName><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/av</controlURL></service></device></root>";
         assert_eq!(parse_description("http://127.0.0.1:5000/desc.xml", xml).unwrap().av, "http://127.0.0.1:5000/av");
+    }
+    #[test] fn a_base_that_is_only_a_host_keeps_its_host() {
+        assert_eq!(join("http://10.0.0.5:49152", "http://10.0.0.5:49152/desc.xml", "av/ctl"), "http://10.0.0.5:49152/av/ctl");
+        assert_eq!(join("", "http://10.0.0.5/dmr/desc.xml", "av/ctl"), "http://10.0.0.5/dmr/av/ctl");
     }
     #[test] fn escapes_and_times() { assert_eq!(escape("a&b<c>"), "a&amp;b&lt;c&gt;"); assert_eq!(hms(3725.4), "01:02:05"); assert_eq!(parse_hms("00:01:05.500"), 65.5); }
 }

@@ -99,8 +99,12 @@ fn devices() -> &'static Mutex<HashMap<String, Arc<Dev>>> { static D: OnceLock<M
 /// A new session on the cable to the device with this serial: switched into accessory mode first if it isn't, then
 /// opened (or the open handle reused). Android asks the person to open bootleg-pod the first time.
 pub fn session(serial: &str) -> Result<Box<dyn bootleg_link::Stream>, String> {
-    let mut map = devices().lock().unwrap();
-    let dev = match map.get(serial).cloned() {
+    // one session is set up at a time. The device map is only locked for a look or a change: a failing transfer below
+    // takes it again (`gone`), which would never return if it were still held here.
+    static SETUP: Mutex<()> = Mutex::new(());
+    let _setup = SETUP.lock().unwrap_or_else(|e| e.into_inner());
+    let open = devices().lock().unwrap().get(serial).cloned();
+    let dev = match open {
         Some(d) => d,
         None => {
             if open_accessory(serial).is_err() {
@@ -110,7 +114,7 @@ pub fn session(serial: &str) -> Result<Box<dyn bootleg_link::Stream>, String> {
                 while t.elapsed() < Duration::from_secs(5) && find().iter().all(|f| !f.accessory) { std::thread::sleep(Duration::from_millis(200)) }
             }
             let d = open_accessory(serial).map_err(|e| format!("{e} (on the phone, allow bootleg-pod for this accessory)"))?;
-            map.insert(serial.into(), d.clone()); d
+            devices().lock().unwrap().insert(serial.into(), d.clone()); d
         }
     };
     // end the previous session on this cable and wait for its reader, so it can't take this session's bytes

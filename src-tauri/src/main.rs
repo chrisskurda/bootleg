@@ -58,12 +58,31 @@ async fn scan_dir(app: AppHandle, path: String, on_progress: tauri::ipc::Channel
     tauri::async_runtime::spawn_blocking(move || scan::scan(&root, |p| { let _ = on_progress.send(p); })).await.map_err(|e| e.to_string())
 }
 
+/// Flushes a finished temporary file to disk before it is renamed into place, so a crash, a power cut or a pulled card
+/// leaves the old file or the whole new one, not an empty one under the real name. Some network file systems can't
+/// flush at all; that is not a failed write.
+pub(crate) fn flush_to_disk(p: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind::{PermissionDenied, Unsupported};
+    // a copy keeps a read-only source's permissions (a locked card): Unix flushes through a read handle, Windows needs a
+    // writable one and has to let such a file be
+    let f = match fs::OpenOptions::new().read(cfg!(unix)).write(!cfg!(unix)).open(p) {
+        Err(e) if cfg!(windows) && e.kind() == PermissionDenied => return Ok(()),
+        f => f?,
+    };
+    match f.sync_all() {
+        // EINVAL, ENOTTY and ENOTSUP: what macOS answers on shares without F_FULLFSYNC
+        Err(e) if e.kind() == Unsupported || (cfg!(unix) && matches!(e.raw_os_error(), Some(22 | 25 | 45))) => Ok(()),
+        r => r,
+    }
+}
+
 /// Reads tags for many files at once (native, threaded). Only files inside the allowed library folders are read.
 #[tauri::command]
 async fn read_tags_batch(app: AppHandle, paths: Vec<String>, known_covers: Vec<String>) -> Result<tags::Batch, String> {
     let scope = app.asset_protocol_scope();
-    if let Some(bad) = paths.iter().find(|p| !scope.is_allowed(PathBuf::from(p))) { return Err(format!("not an opened file: {bad}")); }
-    tauri::async_runtime::spawn_blocking(move || tags::read_batch(paths, known_covers)).await.map_err(|e| e.to_string())
+    // a file outside the opened folders (a link in the library that points elsewhere) is never read, and costs only its
+    // own entry: the rest of the batch is still read here. The check resolves each path, so it runs off the runtime too.
+    tauri::async_runtime::spawn_blocking(move || tags::read_batch_if(paths, known_covers, &|p| scope.is_allowed(p))).await.map_err(|e| e.to_string())
 }
 
 /// Writes tag edits into an opened file (a library folder, or the folder a server's music is shared from).

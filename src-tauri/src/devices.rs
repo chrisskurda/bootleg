@@ -195,16 +195,22 @@ pub async fn device_owner(app: tauri::AppHandle, volume: String, player: Option<
 
 /// A paired device's own outbox (plays and ratings it made as a guest, or on plain folders: device format §6, link
 /// protocol revision 1.1), and removing what was merged
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_player_outbox(app: tauri::AppHandle, id: String) -> Result<Vec<OutboxOut>, String> { crate::link_sync::player_outbox(&app, &id) }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_player_outbox_ack(app: tauri::AppHandle, id: String, files: Vec<String>) -> Result<(), String> { crate::link_sync::player_outbox_ack(&app, &id, files) }
 
+/// Changes to a medium's settings and files below run off the main thread; one at a time, as they read, change and
+/// replace the same files.
+static CHANGES: Mutex<()> = Mutex::new(());
+fn one_change() -> std::sync::MutexGuard<'static, ()> { CHANGES.lock().unwrap_or_else(|e| e.into_inner()) }
+
 /// Remove the pairing (`.bootleg/`). The music bootleg put there stays, as ordinary files.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_unpair(volume: String) -> Result<(), String> {
     if crate::link_sync::split(&volume).is_some() { return Err("unpairing storage over Wi-Fi isn't available: do it on the device, or with its storage connected to this computer".into()) }
     let v = PathBuf::from(&volume);
+    let _one = one_change();
     if !Device::is_paired(&v) {
         return Err("not paired".into());
     }
@@ -213,7 +219,7 @@ pub fn device_unpair(volume: String) -> Result<(), String> {
 
 /// Change a paired card's settings. Keys: name, mode, root, playlists, stems, keep_free, max_use, codecs, ascii, kind,
 /// transcode_to, playlist, max_component, select.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_settings(app: tauri::AppHandle, volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
     if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::settings(&app, &id, &path, patch) }
     settings_local(volume, patch)
@@ -221,6 +227,7 @@ pub fn device_settings(app: tauri::AppHandle, volume: String, patch: serde_json:
 /// device_settings for storage on this computer
 pub(crate) fn settings_local(volume: String, patch: serde_json::Map<String, Value>) -> Result<Medium, String> {
     let v = PathBuf::from(&volume);
+    let _one = one_change();
     let mut dev = Device::open(&v).map_err(|e| e.to_string())?;
     patch_config(&mut dev.config, patch)?;
     dev.save_config().map_err(|e| e.to_string())?;
@@ -317,7 +324,7 @@ fn plans() -> &'static Mutex<HashMap<u64, (PathBuf, Plan)>> {
     P.get_or_init(Default::default)
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
-static CANCEL: AtomicBool = AtomicBool::new(false);
+pub(crate) static CANCEL: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn why(s: &Skip) -> &'static str {
     match s {
@@ -443,7 +450,7 @@ pub struct OutboxOut {
 }
 
 /// Plays, ratings, notes and tags made on players, waiting on the card.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_outbox(app: tauri::AppHandle, volume: String) -> Result<Vec<OutboxOut>, String> {
     if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::outbox(&app, &id, &path) }
     let files = outbox::read_all(Path::new(&volume)).map_err(|e| e.to_string())?;
@@ -451,7 +458,7 @@ pub fn device_outbox(app: tauri::AppHandle, volume: String) -> Result<Vec<Outbox
 }
 
 /// The page merged these outbox files into its notes: remove them from the card.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_outbox_ack(app: tauri::AppHandle, volume: String, files: Vec<String>) -> Result<(), String> {
     if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::outbox_ack(&app, &id, &path, files) }
     let dir = Device::meta_dir_of(Path::new(&volume)).join("outbox");
@@ -507,16 +514,17 @@ pub(crate) fn sources_local(volume: &str, sources: &[SourceIn], secrets: &serde_
 }
 
 /// Write `.bootleg/notes.json` (bootleg-notes v1 for the tracks on the card), for players that show notes.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn device_write_notes(app: tauri::AppHandle, volume: String, doc: Value) -> Result<(), String> {
     if let Some((id, path)) = crate::link_sync::split(&volume) { return crate::link_sync::notes(&app, &id, &path, doc) }
     let v = PathBuf::from(&volume);
+    let _one = one_change();
     if !Device::is_paired(&v) {
         return Err("not paired".into());
     }
     let file = Device::meta_dir_of(&v).join("notes.json");
     let tmp = file.with_extension("json.bootleg-tmp");
-    std::fs::write(&tmp, serde_json::to_vec(&doc).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, serde_json::to_vec(&doc).map_err(|e| e.to_string())?).and_then(|_| crate::flush_to_disk(&tmp)).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
 }
 
