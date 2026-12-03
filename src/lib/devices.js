@@ -28,7 +28,9 @@ export function relFor(t, local = '') {
  */
 // `coverOf(track)`: the path of an album's cover image beside a local track (cover.jpg, folder.png …), or null. It goes
 // into the album's folder on the device once (players show covers kept beside the files, as well as embedded ones).
-export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, coverOf = () => null }) {
+// `coverSrcOf(track)`: for a server track, a source for its album's cover as the server serves it (getCoverArt: the
+// server's own default art when the album has none), which is fetched like the track and kept beside it as cover.jpg.
+export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, coverOf = () => null, coverSrcOf = () => null }) {
   const files = [], skipped = [], remote = [], seen = new Set();
   const add = (track, path, rel) => { if (!seen.has(track)) { seen.add(track); files.push({ track, path, rel }); } };
   // a remote file goes in when it has a local copy; otherwise it is listed to fetch
@@ -55,7 +57,12 @@ export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, c
       continue;
     }
     if (!t.src?.path) { skipped.push({ track: key, title: t.title, why: 'not a file' }); continue; }
-    if (t.src.kind === 'remote') { const p = localOf(t.src); if (p) add(key, p, relFor(t, p)); else remote.push({ track: key, src: t.src, title: t.title }); continue; }
+    if (t.src.kind === 'remote') {
+      const p = localOf(t.src), rel = relFor(t, p || '');
+      if (p) add(key, p, rel); else remote.push({ track: key, src: t.src, title: t.title });
+      const cs = coverSrcOf(t); if (cs) want(key, cs.path, cs, `${dir(rel)}/cover.jpg`, t.title);
+      continue;
+    }
     const rel = relFor(t);
     add(key, t.src.path, rel);
     const c = coverOf(t);

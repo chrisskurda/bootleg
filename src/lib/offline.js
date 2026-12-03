@@ -69,7 +69,10 @@ export function jobFor(src, quality, { getPlugin, sessionOf }) {
   if (src.kind !== 'remote' || !src.remote) return null;
   const p = getPlugin(src.remote.plugin); if (!p?.offline || !p.download) return null;
   const ses = sessionOf(src.remote); if (!ses) return null;
-  const it = src.remote.item, d = p.download(ses, it, quality); if (!d?.url) return null;
+  const it = src.remote.item;
+  // an album's cover as the server serves it (devices.js `coverSrcOf`): one image, whatever the quality
+  if (src.cover) { const u = p.coverUrl?.(ses, it, 1000); return u ? { id: `${src.path}|cover`, key: src.path, quality: 'cover', url: u, headers: {}, ext: 'jpg', fp: `cover:${it.coverId || ''}`, size: 0 } : null; }
+  const d = p.download(ses, it, quality); if (!d?.url) return null;
   const q = d.quality || quality;
   return { id: `${src.path}|${q}`, key: src.path, quality: q, url: d.url, headers: d.headers || {}, ext: d.ext || extOf(src.name), fp: `${it.size || 0}:${it.changed || 0}`, size: d.bytes || it.size || src.size || 0 };
 }

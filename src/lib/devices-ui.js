@@ -98,7 +98,9 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const sel = selectionFor(m, { playlists, byKey, records: doc.tracks });
     const localOf = src => fetched?.get(src.path) || offline?.keptPath(src, quality(m)) || null;
     const coverOf = t => { const p = t.src?.path; if (!p || t.src.kind === 'remote') return null; const im = lib.side?.get(p.slice(0, p.lastIndexOf('/')))?.images?.find(e => COVER_NAME.test(e.src.name)); return im?.src.path || null; };
-    const { files, skipped: sk, remote } = filesFor(sel.tracks, { keyOf, stems: m.stems, localOf, coverOf });
+    // a server track's album cover, once per album: a source the offline store fetches like the track (offline.js jobFor)
+    const coverSrcOf = t => { const r = t.src?.remote, id = r?.item?.coverId; return t.src?.kind === 'remote' && id ? { kind: 'remote', cover: true, name: 'cover.jpg', path: `${t.src.path.slice(0, t.src.path.lastIndexOf('/'))}/cover:${id}`, remote: r } : null; };
+    const { files, skipped: sk, remote } = filesFor(sel.tracks, { keyOf, stems: m.stems, localOf, coverOf, coverSrcOf });
     const skipped = offline ? sk : [...sk, ...remote.map(r => ({ track: r.track, title: r.title, why: 'on a server (the desktop app fetches server tracks)' }))];
     return { files, remote: offline ? remote : [], skipped: [...sel.missing, ...skipped], keys: sel.tracks.map(keyOf), playlists: sel.playlists.map(p => ({ name: p.name, tracks: p.items.map(keyOf) })), byKey };
   }
