@@ -132,12 +132,51 @@ Server tracks (and files on network shares) kept on this computer by rules: play
 Next: per-library default rules; showing ⤓ state on tracks in lists; a stem-server "convert" endpoint so stem sets can be kept smaller; local transcoding for files on shares (needs the core `Transcode`).
 
 ### Roadmap: iPod plugin (experimental, no guarantees)
+**Status, 2026-12-03:** import built, unreleased, on branch `ipod-import`: [plugins/IPOD.md](plugins/IPOD.md). Sync (writing) is not started.
 A separate plugin, not part of the supported player sync and not in the default build. Needs plugin spec 2.1 (helper processes, `stability: experimental`).
 - **Scope:** click-wheel iPods only. iPods running Rockbox use the built-in `rockbox` handler instead.
 - **How:** a `device` handler whose helper process uses libgpod (LGPL, hence a helper rather than linked code) to write `iPod_Control/iTunes/iTunesDB` and the scrambled `iPod_Control/Music/Fxx` files. Playlists go into the database, not M3U files. FLAC is transcoded to ALAC (or AAC to save space). The iPod's "Play Counts" file is read back as plays and ratings.
 - **Models, in order:** no-checksum generations (1G–5.5G, mini, nano 1G–2G, shuffles) → classic 6G/7G and nano 3G–4G (hash58, through libgpod) → maybe nano 5G (needs a key from an earlier iTunes sync). nano 6G/7G and iPod touch are refused when detected.
 - **Safety:** back up the database into `.bootleg/backup/` before every write; refuse unknown database versions; warn when the Music app on a Mac is set to sync the iPod automatically; Linux writes only to FAT-formatted iPods (HFS+ write support is unreliable there).
 - **Not before:** the supported player sync has shipped and spec 2.1 is implemented.
+- **2026-12-03 (owner):**
+  - **Import from an iPod comes first.** It copies the non-DRM music into the library, and it waits for neither the condition above nor spec 2.1: it only reads the iPod, and `api.library.import` is already in spec 2.0. The file-level plan comes before any code.
+  - **Our own Rust code reads (and later writes) the iTunesDB, not libgpod:** "if we can do it in rust let's do it in rust". This replaces the libgpod helper in **How** above.
+  - **The owner asked why HFS+ iPods are excluded.** The Linux FAT-only rule in **Safety** was written from memory. It gets checked before the plugin is built. Import reads only, so it works with HFS+ on macOS and Linux either way.
+  - **Import plan agreed** (branch `ipod-import`):
+    - Ratings are carried into the library.
+    - **Play counts are collected now** (see *Play counts* below).
+    - During an import, bootleg refuses other apps' ejects. A "protect iPods from Finder" setting exists and is off by default.
+    - The plugin is in the normal build, marked experimental and off until the user turns it on.
+    - Tracks already in the library (same artist, album and title, length within 2 s) are listed and skipped by default.
+  - **Hidden-mount test** (owner, "for import and export"): does Finder's agent leave an iPod alone when it is mounted hidden (`nobrowse`), read-only and read-write?
+    - **Read-only, hidden (2026-12-03, macOS 27, the owner's FAT nano): no.** The agent noticed within a second, even though the volume wasn't in `/Volumes`. It tried to write `iTunesPrefs` and `iTunesPrefs.plist`, which failed because the volume was read-only, then asked to eject, which a DiskArbitration approval callback refused. The driver counted 0 bytes written.
+      - So the agent tracks the device, not what Finder shows.
+      - What protects an iPod is mounting it read-only and refusing eject while bootleg uses it. Hiding the mount adds nothing.
+    - **Read-write, hidden: inconclusive.** The agent already knew the device from the read-only run and didn't react in the 30 s before the owner unplugged the iPod. Run it again from a fresh plug-in before relying on it.
+    - **For sync (writing), a read-write mount can't keep the agent out.** Sync has to live with it: refuse its eject during the job, and test that the agent's rewrite on the next plug-in keeps bootleg's tracks.
+
+### Roadmap: play counts (first class)
+Owner, 2026-12-03: "Play counds are an overlooked feature that should be first class. So collect that info on import and it'll work when the feature is added."
+- **Not built:** bootleg has no play counts today. `mergeOutbox` counts device `play` events and drops them; `listen-heat.js` is a heat map, not a count.
+- **Collected from now on, per source.** The notes record gets a `plays` list, with one entry per source: count, skips, last played, date added, and when it was collected.
+  - The first source is the iPod import. Rockbox and bootleg-pod outboxes and bootleg's own playback come later.
+  - Importing the same source again replaces its own entry, so nothing is counted twice.
+  - It is an additive field in `bootleg-notes` v1, so the format number stays.
+- **The feature itself** (showing counts, sorting, smart lists, bootleg counting its own plays) is a separate item. It reads every source's entries and adds them up.
+- **Found 2026-12-03 (macOS 27):** plugging an iPod into a Mac starts Finder's iPod agent (`AMPDevicesAgent`).
+  - It rewrites the iPod's `iTunesDB` and prefs, and folds in its play counts, even when nothing is set to sync.
+  - It then ejects the iPod about 20 s later if Apple's device registration fails.
+  - `launchctl disable` doesn't keep it away: Finder or Music start it again.
+  - So an import must not trust the database to be as the iPod left it, and must expect an eject in the middle of a copy.
+
+### Roadmap: other legacy players (idea, far future)
+Owner, 2026-12-03: "I'd like to see if we can get other legacy devices working, rio karma for instance … that is waaaaayyyyy down the road though." This is an idea to come back to after the iPod plugin, not a plan.
+- **Rio Karma** (the owner's example) is interesting because it had more than one way to sync: USB, and Ethernet on its dock, which was faster than USB 1.1 at the time.
+  - *Agent notes from memory, unchecked:* it plays FLAC and Ogg Vorbis natively. Its disk uses its own file system (OMFS, which Linux can mount). Its network sync uses Rio's own protocol, and libkarma implements both routes.
+- **Approach:**
+  - A legacy player whose storage isn't plain files and playlists gets a device handler plugin (spec §6.1) and a hardware log, like the iPod plugin.
+  - One that shows up as plain storage needs only a device profile.
 
 ## Performances: live and studio recordings (desktop built 2026-11-27, unreleased; mobile next)
 Amateur recordings of shows and sessions, with setlist, place, taper and lineage, photos, video and the story of the night, built on the live-recording community's own conventions (etree filesets and info files, ffp checksums, the Live Music Archive's fields, MusicBrainz events and setlists) plus a `bootleg.json` sidecar for what bootleg adds. Sharing goes where people already are: LMA / Taper's Section, MusicBrainz, trading sites. Design and slices: [PERFORMANCES.md](PERFORMANCES.md).

@@ -15,7 +15,7 @@ A music player for large libraries: a web app (`src/`, plain ES modules, no bund
 * **Install / Setup:** `npm install` (CI uses `npm ci`). Tests also need Chrome and `ffmpeg`; the desktop build needs Rust.
 * **Lint & Typecheck:** none yet
 * **Unit Tests:** `npm test` (version check, unit tests, plugin tests, and the browser end-to-end test, as one hand-listed chain)
-* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
+* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, `plugins/ipod/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
 * **Live Dev Integration Tests:** `scripts/selftest.sh <built app binary>` (headless desktop self-test against generated fixtures and local mock servers); `scripts/linux/test.sh` (the same in a Linux container)
 * **Performance budget:** `npm run perf`
 * **Full Build:** `npm run build` (web app into `dist/`); `npx tauri build` (desktop app)
@@ -92,7 +92,7 @@ They stay where they are; this layer does not restate them.
 | Tag patterns | `v<x.y.z>` (app); `plugin/<id>/v…` and `ext/<id>/v…` are planned in `docs/UPDATES.md` and not in use |
 | On removable media | `.bootleg/` at the volume root; managed folder default `Music/bootleg` |
 | File formats | `bootleg-stem` (manifest `format`), `.bstem`, `.bsong`, `bootleg-notes` v1 |
-| Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `jellyfin`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
+| Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `ipod`, `jellyfin`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
 
 ## Component version table
 Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enforces any row except the first.
@@ -100,7 +100,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 |---|---|---|---|---|
 | App | 0.6.0 | `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (checked by `scripts/check-version.mjs`) | `CHANGELOG.md` | `v0.6.0` |
 | Plugin spec | 2.0 | `PLUGIN_SPEC` in `src/lib/extensions.js`; `SPEC` in `src-tauri/plugin-api/src/lib.rs` | `docs/PLUGIN-SPEC.md` §1 | none |
-| Eight plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
+| Nine plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
 | Extension `equalizer` | 0.1.0 | `extensions/equalizer/extension.json` | none | none yet |
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
@@ -149,6 +149,11 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 * `[SAFE-BOOTLEG-013]` **A skin never puts its own text on the page: every choice is looked up in the reader's lists, the one free-form value is checked path data, and a skin that fails the check is refused whole.** `applySkin`, `skinChoices`, and `PATH_RULE` in `src/lib/skins.js`; `tests/skins.test.mjs` ("refused whole", "unknown choices put nothing on the page") and the stored-skin case in `tests/themes.browser.test.mjs` fail without it. A skin format with a field for CSS, script, markup, fonts, or images would break this rule.
 * `[SAFE-BOOTLEG-014]` **bootleg talks to a bootleg-pod player only over the link (encrypted, mutually authenticated), only after the user paired it with a code confirmed on the player, and refuses a paired player whose key changed.** Owner go, 2026-11-28 (bootleg-pod SAFE-POD-011). Enforcement: `link_open` / `link_pair` in `src-tauri/src/link.rs` (`bootleg_link::check_player`; `Peers::add` only after the player answered `paired`); tests in `vendor/bootleg-link/src/tests.rs`. The computer's key rests in the OS credential store (`link/identity`).
 * `[SAFE-BOOTLEG-016]` **A server connection's secrets leave this computer only for a device chosen for it, only the fields its source plugin declares, and only sealed to a player there that reported a network and a key; they are read from the keychain for that send and kept nowhere else.** Owner, 2026-11-30 (`docs/adr/2026-11-30-server-connections-on-devices.md`). Enforcement: `serversFor` in `src/lib/devices.js` (chosen connections, declared fields only; `tests/devices.test.mjs` "only the plugin's declared secret fields leave the keychain"); `device_sources` / `to_source` in `src-tauri/src/devices.rs` (secret fields never in `sources.toml`; test `chosen_servers_go_to_the_device_with_their_secrets_sealed`, which leaves the token in the config on purpose); sealing and the player filter in vendored `bootleg_sync::sources::write` (its tests); over Wi-Fi only inside the link session (SAFE-BOOTLEG-014/015), sealed on the player (bootleg-pod `sync_link::tests::server_connections_arrive_over_the_link_sealed_to_this_player`).
+* `[SAFE-BOOTLEG-017]` **Importing from an iPod never writes to the iPod. On macOS, bootleg refuses other apps' unmount and eject of that iPod only while an import job is running.** Owner, 2026-12-03: the agreed import plan; the "protect iPods from Finder" setting is off by default.
+  * *Enforcement, branch `ipod-import`:*
+    * The copier opens every file on the iPod read-only (`copy_verified` in `plugins/ipod/native/src/copy.rs`; `device::open` reads only).
+    * `imports_from_a_read_only_ipod_and_changes_nothing_on_it` in `plugins/ipod/native/tests/import.rs` imports from a read-only folder and compares every file, byte for byte and time for time. Planting write access fails it (checked 2026-12-03).
+    * The eject refusal is `guard::platform().hold` in the import job (`plugins/ipod/native/src/plugin.rs`). The `Hold` value is released by drop: `guard::tests::a_hold_ends_when_dropped_even_after_a_panic` (sim backend). Only a volume's own mount point is held: `a_folder_on_this_macs_own_disk_is_not_held`. The real DiskArbitration refusal is tested by the opt-in `macos_guard_refuses_eject_while_held`, on a throwaway disk image. Planting "approve everything" fails it (checked 2026-12-03).
 
 ## Contract gaps
 Most serious first. All found 2026-11-28 by reading; nothing was run.
@@ -170,6 +175,7 @@ Most serious first. All found 2026-11-28 by reading; nothing was run.
 16. **§10 Handoff File / Decision Log / Design Docs Carry a Status** — no handoff file before this one; decisions live inside `docs/PLAN.md`, which has no status line and mixes shipped history with plans ("Status (v0.1)" at line 47); `docs/UPDATES.md` and `docs/PLUGIN-SPEC.md` do carry a status — found 2026-11-28.
 17. **§6 Secrets at Runtime** — the optional live Jellyfin test takes a password from an environment variable (`plugins/jellyfin/jellyfin.test.mjs:62`) — found 2026-11-28.
 18. **§7 Documents May Not Cite What Does Not Exist** — CI has not been seen running on the home remote (review of 2026-11-28); the workflow file's claim that Gitea can run it is Unverified — found 2026-11-28.
+19. **§3 One Canonical Spec; §8 Formats Are Contracts** — the `bootleg-notes` v1 format (notes, ratings, provenance, defects, tag edits, and since 2026-12-03 `plays`) has no written specification: its only description is the header comment of `src/lib/notes.js` and the code. Exported files carry it off the machine — found 2026-12-03.
 
 ## Proposed for the global contract
 None.
@@ -179,6 +185,26 @@ None.
 * **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
 
 ## Handoff
+**iPod import, 2026-12-03, branch `ipod-import`** (the plan, decisions and test results are in `docs/PLAN.md`, "Roadmap: iPod plugin" and "Roadmap: play counts", and `docs/plugins/IPOD.md`).
+* **Built:**
+  * The plugin `plugins/ipod`: a native iTunesDB reader, planner and verified copier, and the iPod page.
+  * `src/lib/plugin-library.js`: the plugin library interface moved out of `src/app.js`, with `rating` and `plays` added.
+  * `plays` in `src/lib/notes.js`.
+  * `api.devices.volumes`.
+  * The self-test scenario `selfTestIpod`.
+* **Verified:**
+  * Rust tests: 20 pass and 1 is ignored on purpose. The ignored one is the opt-in real-database test, which passed against a copy of the owner's iPod.
+  * Two planted faults were caught: write access to the iPod, and a path escape.
+  * `npm test`: everything passes, with no skips.
+  * `cargo check` of `src-tauri` with the plugin: clean.
+  * The reader on a copy of a real database. Tier: copy of a real device, not the device.
+* **Unverified:**
+  * Import through the app, and from the live iPod.
+  * Linux and Windows.
+  * The "Play Counts" file layout, which was written from memory.
+* **Built after the first report:** the macOS eject refusal during an import. The desktop debug build and `scripts/selftest.sh` passed (the iPod scenario too).
+* **Not built yet (agreed):** the "Protect iPods from Finder" setting, off by default.
+
 **Code review, 2026-12-03:** fixes are listed in `CHANGELOG.md` and the plugins' changelogs; the report (verification tiers, unverified work, open findings) is in the bootleg-pod repository, `docs/reviews/`. The vendored `bootleg-sync` and `bootleg-link` carry the review's fixes. Unverified: the desktop app on Linux and Windows; device, drive, server and share behavior of the fixes.
 
 As of commit `a022fdb` (2026-11-28); read from a worktree of that commit, and nothing was built or run for this layer.
@@ -236,4 +262,10 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 * macOS Keychain access survives an update only for builds signed with an Apple-issued team certificate: for anything else the item's access list holds `cdhash:<hash>`, so a self-signed certificate does not help (tested 2026-11-28; `docs/SECRETS.md`, "The macOS prompt"). Keep all secrets in one item so an update costs one prompt.
 
 ## Communication log
-No entries yet.
+* **[COMM-BOOTLEG-001] An inference about a device's health reported as its state** · agent-assumption · 2026-12-03 · resolved
+  * **Said:** while copying the owner's iPod, the agent wrote "The iPod is getting worse … That fits your backlight observation, or failing memory."
+  * **Understood:** that the iPod was failing.
+  * **Meant:** the log showed USB resets during long runs of music reads. The cause was unknown: the iPod's memory, power under load, the cable or adapter, or macOS's FAT driver. The owner: "finder and apple music are treating the ipod as normal and stable this whole time."
+  * **Cost:** near-miss. It could have pushed the design toward a "dying device" assumption.
+  * **Rule:** report what the log shows and list the possible causes, and label an inference about hardware as one (contract §2 Label Interpretations; §1 Written From Memory Is Unverified). The diagnosis is a test: re-read a file that copied cleanly before, then the one that hung.
+  * **Repeated the same day:** the iPod left USB in the middle of a test, and the agent took it for another fault and built a theory on it ("a hung write"). The owner had unplugged it: "the unplug is me". Promoted rule: when a device disappears during hands-on work, first ask whether the person unplugged it, then interpret the log. A drop that never reconnects is the usual sign of an unplug.
