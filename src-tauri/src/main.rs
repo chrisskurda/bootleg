@@ -229,6 +229,7 @@ fn plugin_runtime() -> serde_json::Value {
     #[allow(unused_mut)] let mut native: Vec<&str> = vec![];
     #[cfg(feature = "plugin-cd")] native.push("cd");
     #[cfg(feature = "plugin-checker")] native.push("checker");
+    #[cfg(feature = "plugin-ipod")] native.push("ipod");
     #[cfg(feature = "plugin-acoustid")] native.push("acoustid");
     #[cfg(feature = "plugin-capture")] native.push("capture");
     serde_json::json!({ "spec": bootleg_plugin_api::SPEC, "os": env::consts::OS, "arch": env::consts::ARCH, "native": native })
@@ -251,6 +252,7 @@ fn main() {
         .plugin(tauri_plugin_http::init());
     #[cfg(feature = "plugin-cd")] { builder = builder.plugin(bootleg_plugin_cd::init()); }
     #[cfg(feature = "plugin-checker")] { builder = builder.plugin(bootleg_plugin_checker::init()); }
+    #[cfg(feature = "plugin-ipod")] { builder = builder.plugin(bootleg_plugin_ipod::init()); }
     #[cfg(feature = "plugin-acoustid")] { builder = builder.plugin(bootleg_plugin_acoustid::init()); }
     #[cfg(feature = "plugin-capture")] { builder = builder.plugin(bootleg_plugin_capture::init()); }
     builder
@@ -260,6 +262,7 @@ fn main() {
             // Native plugins' permissions, for the player window only, and only for those compiled into this build (§5.4)
             #[cfg(feature = "plugin-cd")] app.add_capability(r#"{ "identifier": "plugin-cd", "windows": ["main"], "permissions": ["bootleg-cd:default"] }"#)?;
             #[cfg(feature = "plugin-checker")] app.add_capability(r#"{ "identifier": "plugin-checker", "windows": ["main"], "permissions": ["bootleg-checker:default"] }"#)?;
+            #[cfg(feature = "plugin-ipod")] app.add_capability(r#"{ "identifier": "plugin-ipod", "windows": ["main"], "permissions": ["bootleg-ipod:default"] }"#)?;
             #[cfg(feature = "plugin-acoustid")] app.add_capability(r#"{ "identifier": "plugin-acoustid", "windows": ["main"], "permissions": ["bootleg-acoustid:default"] }"#)?;
             #[cfg(feature = "plugin-capture")] app.add_capability(r#"{ "identifier": "plugin-capture", "windows": ["main"], "permissions": ["bootleg-capture:default"] }"#)?;
             // Self-test runs with a flag injected into the page so it never touches the user's real settings, library or notes.

@@ -1,0 +1,16 @@
+{
+  "spec": "2.0",
+  "id": "ipod",
+  "name": "iPod",
+  "version": "0.1.0",
+  "description": "Brings the music on a click-wheel iPod (or a copy of one) into your library: every track that isn't copy-protected, with its rating, play counts and the date it was added. Never writes to the iPod.",
+  "entry": "index.js",
+  "provides": ["view"],
+  "platforms": {
+    "macos":   { "status": "experimental", "arch": ["aarch64", "x86_64"] },
+    "linux":   { "status": "experimental" },
+    "windows": { "status": "experimental" },
+    "web":     { "status": "unavailable", "why": "It reads the iPod's files directly, which a browser can't do." }
+  },
+  "native": { "crate": "native", "feature": "plugin-ipod" }
+}

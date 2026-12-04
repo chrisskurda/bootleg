@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added (iPod import, 2026-12-03)
+- **iPod plugin (experimental):** brings the music on a click-wheel iPod, or a copy of one, into your library. Every track that isn't copy-protected comes in, with its rating, play counts and date added, and nothing on the iPod is changed. Off until you turn it on in *Settings → Plugins*. See [docs/plugins/IPOD.md](docs/plugins/IPOD.md) and the plugin's own [CHANGELOG](plugins/ipod/CHANGELOG.md).
+- **Play counts are collected now**, ahead of play counts becoming a feature. Each recording keeps them per source (the iPod is the first), and exported notes files carry them. Importing them again from the same source never counts twice.
+- **Plugins** (spec 2.0):
+  - `api.library.annotate` and `import` take a `rating`, which fills only a recording with no rating yet, and `plays`;
+  - `api.devices.volumes()` lists the mounted drives and cards.
+
 ### Fixed (code review, 2026-12-03)
 - **Syncing to a device** (vendored bootleg-sync and bootleg-link): a path in a device's records that points outside it is ignored, never deleted or written; a card swapped between preview and sync is refused; a failed copy or conversion keeps the old copy; damaged records no longer make a device unopenable.
 - **Your files:** "Clear temporary offline files" deletes only files bootleg made; an unreadable offline index is no longer replaced with an empty one; editing a show no longer loses songs, footnote marks, checksums or runtime from its info file, and an info file or `bootleg.json` that can't be read is not overwritten; writing tags refuses ambiguous or outdated server matches and paths that leave the chosen folder, and keeps a symbolic link a link; tag writes, imports and device notes are flushed to disk before they replace a file.

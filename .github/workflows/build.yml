@@ -75,6 +75,8 @@ jobs:
         run: cargo test --manifest-path plugins/cd/native/Cargo.toml
       - name: Library checker tests (decoding, spectrum, AccurateRip on generated files; the ffmpeg-made fakes where ffmpeg is installed)
         run: cargo test --manifest-path plugins/checker/native/Cargo.toml
+      - name: iPod plugin tests (iTunesDB reader, import from generated iPod folders)
+        run: cargo test --manifest-path plugins/ipod/native/Cargo.toml
       - name: Capture tests (click removal, track splits, a whole side recorded from the simulated input and saved)
         run: cargo test --manifest-path plugins/capture/native/Cargo.toml
       - name: AcoustID fingerprint tests

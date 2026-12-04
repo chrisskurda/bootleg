@@ -26,6 +26,8 @@ node tests/mock-dlna.mjs "$T/dlna.log" > "$T/dlna.out" & DLNA=$!
 for _ in $(seq 1 30); do grep -q 'dlna:' "$T/dlna.out" && break; sleep 0.2; done
 export BOOTLEG_SELFTEST_DLNA="$(sed 's/dlna: //' "$T/dlna.out")"
 node scripts/make-cd-sim.mjs "$T/CDSIM" >/dev/null; export BOOTLEG_CD_BACKEND=sim BOOTLEG_CD_SIM="$T/CDSIM" BOOTLEG_CD_OFFLINE=1   # the CD plugin rips a simulated scratched disc
+ffmpeg -v error -y -f lavfi -i sine=frequency=330:duration=3 -c:a libmp3lame -b:a 128k "$T/ipod.mp3"   # the iPod plugin imports from a generated iPod
+cargo run -q --example make_fixture --manifest-path plugins/ipod/native/Cargo.toml -- "$T/IPOD" "$T/ipod.mp3" >/dev/null
 node --input-type=module -e "import fs from 'node:fs'; const r = 44100, parts = [[1.5, 0], [22, 330], [2, 0], [25, 440], [3, 0]], s = []; let x = 7; for (const [d, f] of parts) for (let i = 0; i < d * r; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; const n = (x / 0x7fffffff - 0.5) * 0.004, v = f ? 0.3 * Math.sin(2 * Math.PI * f * i / r) + n : n; s.push(v, v * 0.9); } const b = Buffer.alloc(44 + s.length * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + s.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(r, 24); b.writeUInt32LE(r * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(s.length * 2, 40); s.forEach((v, i) => b.writeInt16LE(Math.round(v * 32767), 44 + i * 2)); fs.mkdirSync(process.argv[1], { recursive: true }); fs.writeFileSync(process.argv[1] + '/Turntable.wav', b);" "$T/CAPSIM"
 export BOOTLEG_CAPTURE_BACKEND=sim BOOTLEG_CAPTURE_SIM="$T/CAPSIM" BOOTLEG_CAPTURE_SIM_SPEED=40 BOOTLEG_CAPTURE_DIR="$T/caprec"   # the Record plugin records a simulated side
 export BOOTLEG_SELFTEST="$T/L" BOOTLEG_SELFTEST_OUT="$T/out.json" BOOTLEG_SELFTEST_SUBSONIC="$(sed 's/mock: //' "$T/mock.log")"
@@ -46,6 +48,7 @@ if (!(r.cd && (r.cd.ok || r.cd.skipped === "not in this build"))) bad.push("cd: 
 if (!(r.checker && (r.checker.ok || r.checker.skipped === "not in this build"))) bad.push("checker: " + JSON.stringify(r.checker));
 if (!(r.acoustid && (r.acoustid.ok || r.acoustid.skipped))) bad.push("acoustid: " + JSON.stringify(r.acoustid));
 if (!(r.capture && (r.capture.ok || r.capture.skipped))) bad.push("capture: " + JSON.stringify(r.capture));
+if (!(r.ipod && (r.ipod.ok || r.ipod.skipped === "not in this build"))) bad.push("ipod: " + JSON.stringify(r.ipod));
 if (!skip && !(r.video && r.video.ok)) bad.push("video: " + JSON.stringify(r.video));
 if (!skip && !(r.plex && r.plex.ok)) bad.push("plex: " + JSON.stringify(r.plex));
 const fs = require("fs"), card = process.argv[3]; if (!(fs.readFileSync(card + "/Music/bootleg/Tester/mine.txt", "utf8").trim() === "mine" && fs.existsSync(card + "/.bootleg/device.toml") && !fs.existsSync(card + "/Music/bootleg/Playlists/Road.m3u8"))) bad.push("device sync touched the wrong files");

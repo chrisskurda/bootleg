@@ -24,7 +24,7 @@ for arg in "$@"; do
 done
 
 MIN_FREE_GB=8   # a release build of the Rust side from nothing writes about 6 GB into src-tauri/target
-NATIVE_TEST_MANIFESTS=(plugins/cd/native plugins/checker/native plugins/capture/native plugins/acoustid/native src-tauri/plugin-api)
+NATIVE_TEST_MANIFESTS=(plugins/cd/native plugins/checker/native plugins/capture/native plugins/acoustid/native plugins/ipod/native src-tauri/plugin-api)
 
 OUT=release
 MANIFEST="$OUT/release-manifest.json"

@@ -438,6 +438,7 @@ dependencies = [
  "bootleg-plugin-capture",
  "bootleg-plugin-cd",
  "bootleg-plugin-checker",
+ "bootleg-plugin-ipod",
  "bootleg-sync",
  "if-addrs",
  "lofty",
@@ -546,6 +547,21 @@ dependencies = [
  "tauri",
  "tauri-plugin",
  "ureq",
+]
+
+[[package]]
+name = "bootleg-plugin-ipod"
+version = "0.1.0"
+dependencies = [
+ "bootleg-plugin-api",
+ "bootleg-plugin-cd",
+ "bootleg-sync",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

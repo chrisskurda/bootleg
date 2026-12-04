@@ -18,6 +18,7 @@ import { openTagEditor } from '/lib/tag-editor.js';
 import { TagFiles } from '/lib/tag-files.js';
 import { openTagReview } from '/lib/tag-files-ui.js';
 import { Extensions, nativeApi } from '/lib/extensions.js';
+import { pluginLibrary } from '/lib/plugin-library.js';
 import { netFetch } from '/lib/sources/net.js';
 import { Outputs } from '/lib/outputs/manager.js';
 import { getOutput } from '/lib/outputs/index.js';
@@ -470,19 +471,9 @@ function addExtView(extId, { id = extId, title, mount }) {
   extViews.set(v, rec); return rec.remove;
 }
 
-// Plugins (spec 2, docs/PLUGIN-SPEC.md §6) also get the platform, their native commands, a folder picker and library
-// import/annotate (provenance, tags, notes and defects on recordings, keyed like everything else the user writes).
+// Plugins (spec 2, docs/PLUGIN-SPEC.md §6) also get the platform, their native commands, a folder picker, the mounted
+// volumes, and library import/annotate (src/lib/plugin-library.js: provenance, tags, notes, defects, ratings, play counts).
 const pluginRuntime = { os: TAURI ? '' : 'web', arch: '', native: [], spec: '2.0' };
-async function libTrackByPath(path, ms = 15000) { const t0 = Date.now(); for (;;) { const t = lib._byPath.get(path); if (t && (t.tagged || t.kind !== 'track')) return t; if (Date.now() - t0 > ms) return t || null; await new Promise(r => setTimeout(r, 150)); } }
-async function annotate(by, path, { tags, removeTags, notes: ns, provenance, defects } = {}) {
-  const t = await libTrackByPath(path); if (!t) throw new Error(`not in the library: ${path}`); const key = trackKey(t), st = notes.store;
-  if (tags?.length || removeTags?.length) { const r = await st.get(key), drop = new Set(removeTags || []), next = [...new Set([...r.tags.filter(x => !drop.has(x)), ...(tags || [])])]; if (next.join('\n') !== r.tags.join('\n')) await st.setTags(key, next); }
-  if (provenance) await st.patchProvenance(key, provenance);
-  if (ns) { const r = await st.get(key), mine = r.notes.filter(n => n.by === by), want = ns.map(n => (typeof n === 'string' ? n : n.text)); if (mine.map(n => n.text).join('\n') === want.join('\n')) ns = null; else for (const n of mine) await st.removeNote(key, n.id); }
-  if (ns) { for (const n of ns) { const x = await st.addNote(key, typeof n === 'string' ? { text: n } : n); await st.editNote(key, x.id, { by }); } }
-  if (defects) await st.setDefects(key, by, defects);
-  return key;
-}
 const extApi = (id, meta = {}) => ({
   id, player, library: lib, toast,
   viz: { get pack() { return viz.pack; }, get packs() { return viz.packs; }, setPack: pid => viz.setPack(pid), onFrame: cb => viz.onFrame(cb) },
@@ -497,20 +488,8 @@ const extApi = (id, meta = {}) => ({
     metadata: { register: p => registerProvider(p), lookup: (q, o) => lookupAll(q, o), get providers() { return listProviders().map(p => ({ id: p.id, name: p.name })); } },      // register returns the function that unregisters it (call it in stop())
     ...(TAURI && meta.native && pluginRuntime.native.includes(id) ? { native: nativeApi(TAURI, id) } : {}),
     ...(TAURI ? { dialog: { folder: async ({ title } = {}) => { const d = await TAURI.dialog.open({ directory: true, multiple: false, title }); if (d) await TAURI.core.invoke('allow_path', { path: d }); return d || null; } } } : {}),
-    library: Object.assign(Object.create(lib), {
-      roots: () => libs.allRoots().map(r => r.root),
-      /// Add files the plugin wrote to the library now (their folder becomes a library folder if it isn't inside one), then annotate them.
-      async import(paths, ann = {}) {
-        if (!TAURI) throw new Error('importing files needs the desktop app');
-        for (const p of paths) if (!libs.allRoots().some(r => p.startsWith(r.root.replace(/\/?$/, '/')))) { const dir = p.replace(/[\\/][^\\/]+$/, ''); libs.addRoot(libs.target().id, dir); await TAURI.core.invoke('allow_path', { path: dir }); }
-        await addSources(await sourcesFromPathsTauri(paths), 'Imported');
-        const per = typeof ann === 'function' ? ann : () => ann; const keys = [];
-        for (const p of paths) keys.push(await annotate(id, p, per(p)));
-        return keys;
-      },
-      annotate: (path, ann) => annotate(id, path, ann),
-      defects: { clear: async path => { const t = await libTrackByPath(path, 0); if (t) await notes.store.setDefects(trackKey(t), id, []); } },
-    }),
+    library: pluginLibrary({ id, lib, libs, notes, addSources, sourcesFromPaths: sourcesFromPathsTauri, allowPath: TAURI ? path => TAURI.core.invoke('allow_path', { path }) : null }),
+    ...(TAURI ? { devices: { volumes: async () => (await TAURI.core.invoke('devices_list', { known: [] })).map(m => ({ volume: m.volume, label: m.label, kind: m.volume_kind })) } } : {}),      // mounted drives and cards, for plugins that look for players (spec §6)
   } : {}),
 });
 const extensions = new Extensions({ store, api: extApi, runtime: pluginRuntime });
@@ -835,6 +814,20 @@ async function selfTestCapture() {
   return { seconds: Math.round(rec.seconds), levels: lv, splits: a.splits.map(x => +x.toFixed(1)).join(','), saved: saved.length, title: lt?.title, prov: r?.provenance?.kind, kept: kept.length, discarded: after.length === kept.length - 1,
     ok: Math.abs(rec.seconds - 53.5) < 0.5 && lv > 10 && a.splits.length === 1 && Math.abs(a.splits[0] - 24.5) < 0.6 && saved.length === 2 && lt?.title === 'High' && r?.provenance?.kind === 'vinyl-rip' && after.length === kept.length - 1 };
 }
+// The iPod plugin imports from a generated iPod ($T/IPOD, scripts/selftest.sh): two tracks copied, the protected one left,
+// and the first one's rating and play counts in the notes store (docs/plugins/IPOD.md).
+async function selfTestIpod(dir) {
+  if (!pluginRuntime.native.includes('ipod')) return { skipped: 'not in this build' };
+  const n = nativeApi(TAURI, 'ipod'), root = dir.replace(/[\\/][^\\/]+$/, '/IPOD'), dest = dir.replace(/[\\/][^\\/]+$/, '/IpodImport');
+  const { annotationsFor, sourceId } = await import('/plugins/ipod/ipod-logic.js');
+  const found = await n.invoke('find', { volumes: [root, dir] }), scan = await n.invoke('scan', { root }), copied = new Map();
+  const sum = await n.job('import', { request: { root, destination: dest, skipTrackIds: [] } }, e => { if (e.type === 'event' && e.data.path) copied.set(e.data.path, e.data.trackId); }).done;
+  const byId = new Map(scan.database.tracks.map(t => [t.id, t])), context = { source: sourceId(scan), label: 'Self-test iPod', model: '', importedAt: Date.now(), timeZone: 'UTC' };
+  await extApi('ipod', { kind: 'plugin', native: {} }).library.import([...copied.keys()], p => annotationsFor(byId.get(copied.get(p)), context));
+  const first = [...copied].find(([, id]) => id === 1)?.[0], lt = first && lib._byPath.get(first), r = lt && await notes.store.get(trackKey(lt));
+  return { found: found.map(f => f.kind).join(), tracks: scan.database.tracks.length, copied: sum.copied, skipped: sum.skipped.length, rating: r?.rating, plays: r?.plays?.[0]?.count,
+    ok: found.length === 1 && found[0].kind === 'ipod' && sum.copied === 2 && sum.skipped.length === 1 && r?.rating === 4 && r?.plays?.[0]?.count === 16 && r?.plays?.[0]?.source === sourceId(scan) };
+}
 async function selfTestCd(dir) {
   if (!pluginRuntime.native.includes('cd')) return { skipped: 'not in this build' };
   const cdn = nativeApi(TAURI, 'cd'), bi = await cdn.invoke('backend_info'); if (bi.backend !== 'sim') return { skipped: 'backend ' + bi.backend };
@@ -912,6 +905,7 @@ async function selfTest(dir) {
       out.acoustid = { ok: !!got[0]?.fingerprint && got[0].fingerprint.startsWith('AQ') && got[0].duration > 0, duration: got[0]?.duration, error: got[0]?.error };
     } else out.acoustid = { skipped: 'not in this build' };
     out.capture = await selfTestCapture().catch(e => ({ error: String(e?.message || e) }));
+    out.ipod = await selfTestIpod(dir).catch(e => ({ error: String(e?.message || e) }));
     out.video = await selfTestVideo().catch(e => ({ error: String(e?.message || e) }));
     out.plex = await selfTestPlex().catch(e => ({ error: String(e?.message || e) }));
     // syncing to a player: pair a card folder that already holds a file of the user's, mirror one track and a playlist onto it,

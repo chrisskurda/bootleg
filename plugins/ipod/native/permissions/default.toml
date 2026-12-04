@@ -1,0 +1,5 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "Everything the iPod page needs: find iPods among the volumes, read one, import from it, cancel."
+permissions = ["allow-find", "allow-scan", "allow-import", "allow-cancel", "allow-info"]
