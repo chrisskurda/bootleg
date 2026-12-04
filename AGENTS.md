@@ -2,10 +2,10 @@
 
 **Layer:** repository. **Project:** bootleg. **Context:** personal.
 **Global contract:** `CONTRACT.md` in the owner's `agents.md` repository on the home remote (the context profile gives its address; beside this checkout it is `../agents.md`). Read it first. Anything not mentioned here is inherited unchanged. This repository is public, so the home remote's address is deliberately not written in this file.
-**Contract version checked:** `2.0.0` (2026-11-28)
+**Contract version checked:** `2.1.0` (2026-12-04)
 **Size cap:** keep this file under about 400 lines; move deep specifications into `docs/` or directory-scoped `AGENTS.md` files and link to them.
 
-There is no project-level contract for the bootleg project yet (the 2026-11-28 mitigation plan calls for one holding the component version table, the home of each shared spec, and the port registry). Until it exists, this layer sits directly under the global contract.
+**Project contract:** `projects/bootleg.md` in the same `agents.md` repository (since 2026-12-04): every version of bootleg across its repositories with its tier, the build hosts, the home of each shared spec, and the project's decisions. It is kept there, not here, because this repository is public.
 
 ## What this is
 A music player for large libraries: a web app (`src/`, plain ES modules, no bundler) that also runs as a desktop app through Tauri 2 (`src-tauri/`, Rust) on macOS, Linux, and Windows. It plays ordinary files and stem sets, hosts visualizer packs from the vendored bootleg-vizualizer, syncs to portable players through the vendored `bootleg-sync` crate, and loads plugins (`plugins/`, spec 2.0 draft) and spec 1 extensions (`extensions/`). State as of commit `a022fdb` (2026-11-28): app version 0.6.0 is the last tag; a large `[Unreleased]` section sits on `main`. **Production** is the public repository on the public host and the desktop builds its CI attaches to `v*` tags; a push to `origin` reaches the public host at once (see Kickoff answers).
@@ -18,12 +18,24 @@ A music player for large libraries: a web app (`src/`, plain ES modules, no bund
 * **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
 * **Live Dev Integration Tests:** `scripts/selftest.sh <built app binary>` (headless desktop self-test against generated fixtures and local mock servers); `scripts/linux/test.sh` (the same in a Linux container)
 * **Performance budget:** `npm run perf`
-* **Full Build:** `npm run build` (web app into `dist/`); `npx tauri build` (desktop app)
+* **Full Build:** `./build.sh --all`: none yet (gap 19). Today: `scripts/release-build.sh` (the desktop app for this host, with tests, native tests, the self-test and a release manifest in `release/`; on a Mac it also replaces `/Applications/bootleg.app`, `--no-install` skips that); `pwsh scripts/release-build.ps1` on Windows; `npm run release:all` for the whole release set across repositories (`docs/RELEASING.md`). Development builds: `npm run build` (web app into `dist/`), `npx tauri build` (desktop app). Each target's command is in Build targets below.
 * **Whole gate (everything CI runs):** none yet as one command. CI (`.github/workflows/build.yml`) runs `npm test`, `npm run perf`, `npx tauri build --bundles <per OS>`, the five `cargo test` lines above, then `scripts/selftest.sh`.
 * **Environment check:** none yet
 * **Version consistency:** `npm run check:version`
 * **Run:** `npm run dev` (build, then serve the web app on loopback port 8800)
 * **Other:** `npm run demo-library`, `npm run screenshots`
+
+## Build targets
+Tiers: contract §7 Target Tiers, set by the owner on 2026-12-04 (project contract, Decision log). Host and toolchain lists per system are in `docs/RELEASING.md`. "Last built" is read from `release/release-manifest.json`; no reference-device run is recorded beyond that manifest's self-test (gap 20).
+
+| Target | Tier | Build command (today) | Build host and toolchain | Output | Reaches its device by | Reference device | Last built |
+|---|---|---|---|---|---|---|---|
+| `macos-universal` | 1 | none yet: `scripts/release-build.sh` builds the Apple silicon app only | development Mac: Node 22+, Rust, ffmpeg, Chrome; universal also needs the `x86_64-apple-darwin` target, with the native plugins built for it | `release/bootleg-<version>-macos-arm64.zip` | on the Mac that built it, the script replaces `/Applications/bootleg.app` (the old copy goes to the Trash) | development Mac (Apple silicon); the Intel half only under Rosetta | Apple silicon: 2026-12-03, 0.6.0, `213ae96`, all six steps passed (install, tests, native tests, build, self-test, package) |
+| `linux-x64` | 1 | `scripts/release-build.sh` on an amd64 Linux host; CI (Ubuntu 22.04) on a `v*` tag | Node 22+, Rust, Chrome, the packages listed in `docs/RELEASING.md` | `release/bootleg-<version>-linux-x64.deb` and `.AppImage` | install the `.deb`, or run the AppImage | Debian desktop | never built outside CI |
+| `linux-arm64` | 1 | none yet | Docker on the development Mac (native arm64), same packages | | | not yet named | never built |
+| `windows-x64` | 2 | `pwsh scripts/release-build.ps1`; CI on a `v*` tag | Windows VM (cross-compiled from arm64): Node, Rust with MSVC, Visual Studio C++ build tools, WebView2, ffmpeg, Chrome, PowerShell 7, Git for Windows | `release\bootleg-<version>-windows-x64-setup.exe`, unsigned | run the installer | Windows VM, under x64 emulation | never built outside CI; the VM is not ready (project contract, Build hosts) |
+| `windows-arm64` | 2 | none yet | Windows VM | | | Windows VM | never built |
+| web app | not yet tiered | `npm run build` (`npm run dev` serves it on loopback port 8800) | Node | `dist/` | | a browser | |
 
 ## Playbooks that apply
 * **publishing-and-mirrors** — the repository is marked public (context profile, 2026-11-28) and its CI attaches builds to public releases.
@@ -44,6 +56,7 @@ They stay where they are; this layer does not restate them.
 * `docs/VIDEOS.md`, `docs/plugins/*.md` — per-feature and per-plugin rules, including each plugin's hardware log.
 * `docs/THEMES.md` — how the app uses themes and skins, the decisions, and the plan for the skinning tool, other platforms, device tabs, and device profiles. The formats themselves are `vendor/bootleg-ui/theme_format.md` and `skin_format.md` (canonical in bootleg-pod's `contracts/ui/`).
 * `docs/PLAN.md` — design notes, dated decisions, status. The only decision record in the repository.
+* `docs/RELEASING.md` — release builds: `npm run release:all`, each host's requirements, importing builds made elsewhere, publishing.
 * `vendor/bootleg-vizualizer/VENDORING.md`, `vendor/bootleg-sync/README.md` — how each vendored tree is meant to be updated.
 
 ## Overrides
@@ -68,8 +81,8 @@ They stay where they are; this layer does not restate them.
 | Commit / push / publish rules | Subjects plain or `scope: sentence`, body with cause and verification (owner, 2026-11-28). Push and publish approvals: inherited from the contract; because of the double push address every push is a publish. |
 | Test environments | Generated fixtures, local mock servers (`tests/mock-*.mjs`), simulator backends, an in-memory profile for the self-test. Real hardware: per-plugin hardware logs in `docs/plugins/`. |
 | What is production | The public repository and its tagged release builds. Anything further: not yet asked. |
-| Installed copy versus working tree | not yet asked |
-| Targets and weakest device | Desktop: macOS arm64, Linux x64, Windows x64 (CI matrix); web build. Weakest device: not yet asked (the perf test throttles the CPU 4× as a stand-in). Mobile is planned, nothing built. |
+| Installed copy versus working tree | On a Mac, `scripts/release-build.sh` replaces `/Applications/bootleg.app` with the build it made; the previous copy goes to the Trash (owner, 2026-11-28, `docs/RELEASING.md`). |
+| Targets and weakest device | See Build targets: `macos-universal`, `linux-x64`, `linux-arm64` (tier 1), `windows-x64`, `windows-arm64` (tier 2) (owner, 2026-12-04). Weakest device: not yet asked (the perf test throttles the CPU 4× as a stand-in). Phones and handhelds are bootleg-pod's targets. |
 | License and attribution | MIT (`LICENSE`). Third-party notices policy: not yet asked. |
 | Naming table | below, collected from the repository; never agreed as a table |
 | Organization-managed machines | not yet asked |
@@ -170,6 +183,9 @@ Most serious first. All found 2026-11-28 by reading; nothing was run.
 16. **§10 Handoff File / Decision Log / Design Docs Carry a Status** — no handoff file before this one; decisions live inside `docs/PLAN.md`, which has no status line and mixes shipped history with plans ("Status (v0.1)" at line 47); `docs/UPDATES.md` and `docs/PLUGIN-SPEC.md` do carry a status — found 2026-11-28.
 17. **§6 Secrets at Runtime** — the optional live Jellyfin test takes a password from an environment variable (`plugins/jellyfin/jellyfin.test.mjs:62`) — found 2026-11-28.
 18. **§7 Documents May Not Cite What Does Not Exist** — CI has not been seen running on the home remote (review of 2026-11-28); the workflow file's claim that Gitea can run it is Unverified — found 2026-11-28.
+19. **§7 One Build Entry Point** — no `build.sh` at the root; `macos-universal`, `linux-arm64` and `windows-arm64` cannot be built by any script, and `linux-x64` and `windows-x64` only on their own systems or in CI — found 2026-12-04.
+20. **§7 Target Tiers / Build Targets Table** — no reference-device run is recorded for any target except the macOS self-test in the release manifest — found 2026-12-04.
+21. **§3 One Canonical Spec** — `docs/RELEASING.md` ("Manifest format") holds its own copy of the release manifest format, which is now canonical in the agents.md repository (`docs/release-manifest.md`) — found 2026-12-04.
 
 ## Proposed for the global contract
 None.
