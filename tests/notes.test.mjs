@@ -33,4 +33,25 @@ const pl = await a.savePlaylist({ name: 'Road', items: ['local:1', 'local:2'] })
   const doc = { format: 'bootleg-notes', version: 1, tracks: [{ key: 'k', updated: 0 }, { rating: 5 }, { key: 'n', notes: [{ id: '1' }, { id: '2', text: 'kept' }], tags: 'oops' }], playlists: [{ id: 'p', items: [] }, { name: 'no id', items: [] }, { id: 'q', name: 'Good', items: ['k'] }] };
   let res = null, err = ''; try { res = await s.import(doc); } catch (e) { err = e.message; }
   const n = await s.get('n'); t('a damaged notes file imports what is sound and nothing that would break a page', res?.merged === 1 && res.added === 1 && res.playlists === 1 && n.notes.length === 1 && Array.isArray(n.tags) && (await s.playlists()).map(p => p.name).join() === 'Good' && (await s.find({ text: 'kept' })).length === 1, err || JSON.stringify(res)); }
+{ // plays: play counts collected per source (2026-12-03), ahead of play counts becoming a feature
+  const s = new NotesStore(), k = 'file:/m/song.mp3#100';
+  await s.setPlays(k, { source: 'ipod:1', label: 'iPod', count: 16, skips: 3, lastPlayed: 1251996121000, collected: 1000 });
+  await s.setPlays(k, { source: 'rockbox:2', count: 2, collected: 1000 });
+  await s.setPlays(k, { source: 'ipod:1', label: 'iPod', count: 17, collected: 2000 });
+  const r = await s.get(k), ipod = r.plays.find(p => p.source === 'ipod:1');
+  t('collecting from a source again replaces its entry and leaves the others', r.plays.length === 2 && ipod.count === 17 && ipod.skips === 0, JSON.stringify(r.plays));
+  let threw = false; try { await s.setPlays(k, { count: 1 }); } catch { threw = true; } t('a play count without its source is refused', threw);
+  const doc = JSON.parse(JSON.stringify(await s.export()));
+  t('a record holding only play counts is exported', doc.tracks.length === 1 && doc.tracks[0].plays.length === 2);
+  const other = new NotesStore();
+  await other.setPlays(k, { source: 'ipod:1', count: 99, collected: 500 });
+  await other.setPlays(k, { source: 'pod:3', count: 4, collected: 3000 });
+  await other.import(doc);
+  const merged = (await other.get(k)).plays, bySource = Object.fromEntries(merged.map(p => [p.source, p.count]));
+  t('an import keeps every source, the newer collection of each winning', merged.length === 3 && bySource['ipod:1'] === 17 && bySource['pod:3'] === 4 && bySource['rockbox:2'] === 2, JSON.stringify(bySource));
+  const damaged = { format: 'bootleg-notes', version: 1, tracks: [{ key: 'x', plays: [{ count: 5 }, { source: 'ipod:9', count: -3, lastPlayed: 'soon' }] }] };
+  await other.import(damaged);
+  const x = (await other.get('x')).plays;
+  t('play counts from a file are cleaned: no source means dropped, bad numbers become 0 or null', x.length === 1 && x[0].count === 0 && x[0].lastPlayed === null, JSON.stringify(x));
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall notes tests pass'); process.exit(bad ? 1 : 0);
