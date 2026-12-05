@@ -19,7 +19,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
+export function initDevices({ root, h, lib, notes, history, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const known = () => store.get('devices.known', {});
@@ -109,10 +109,10 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const files = await invoke('device_outbox', { volume: m.volume });
     if (!files.length) { if (!quiet) toast('Nothing new from the player'); return null; }
     const all = new Set([...lib.tracks, ...lib.renders].map(keyOf));
-    const r = await mergeOutbox(notes, files, { known: k => all.has(k) });
+    const r = await mergeOutbox(notes, files, { history, known: k => all.has(k) });
     await invoke('device_outbox_ack', { volume: m.volume, files: files.map(f => f.file) });
-    const bits = [r.ratings && plural(r.ratings, 'rating'), r.notes && plural(r.notes, 'note'), r.tags && plural(r.tags, 'tag change'), r.playlists && plural(r.playlists, 'playlist'), r.plays && plural(r.plays, 'play')].filter(Boolean);
-    if (!quiet || bits.length) toast(`From ${m.name}: ${bits.join(', ') || 'nothing that applies here'}${r.unknown ? ` (${r.unknown} for files bootleg didn’t put there)` : ''}`);
+    const bits = [r.ratings && plural(r.ratings, 'rating'), r.notes && plural(r.notes, 'note'), r.tags && plural(r.tags, 'tag change'), r.playlists && plural(r.playlists, 'playlist'), r.plays && plural(r.plays, 'play'), r.skips && plural(r.skips, 'skip')].filter(Boolean);
+    if (!quiet || bits.length) toast(`From ${m.name}: ${bits.join(', ') || 'nothing that applies here'}${r.unknown ? ` (${r.unknown} for files bootleg didn’t put there, kept in the play history)` : ''}`);
     return r;
   }
 
@@ -121,9 +121,9 @@ export function initDevices({ root, h, lib, notes, keyOf, toast, store, plural, 
     const files = await invoke('device_player_outbox', { id });
     if (!files.length) return null;
     const all = new Set([...lib.tracks, ...lib.renders].map(keyOf));
-    const r = await mergeOutbox(notes, files, { known: k => all.has(k) });
+    const r = await mergeOutbox(notes, files, { history, known: k => all.has(k) });
     await invoke('device_player_outbox_ack', { id, files: files.map(f => f.file) });
-    const bits = [r.ratings && plural(r.ratings, 'rating'), r.notes && plural(r.notes, 'note'), r.tags && plural(r.tags, 'tag change'), r.playlists && plural(r.playlists, 'playlist'), r.plays && plural(r.plays, 'play')].filter(Boolean);
+    const bits = [r.ratings && plural(r.ratings, 'rating'), r.notes && plural(r.notes, 'note'), r.tags && plural(r.tags, 'tag change'), r.playlists && plural(r.playlists, 'playlist'), r.plays && plural(r.plays, 'play'), r.skips && plural(r.skips, 'skip')].filter(Boolean);
     if (!quiet || bits.length) toast(`From ${names[id] || id}: ${bits.join(', ') || 'nothing that applies here'}`);
     return r;
   }

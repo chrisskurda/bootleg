@@ -6,6 +6,7 @@ import { searchPlaylists, summaryOf } from './playlist-search.js';
 import { openShare, feedMarkdown, SHARE_DEFAULTS } from './share.js';
 import { oneAtATime } from './controls.js';
 import { NotesStore, IdbBackend, MemoryBackend, PROVENANCE_KINDS, toM3U, parseM3U, matchEntries } from './notes.js';
+import { PlayHistory, IdbHistoryBackend, MemoryHistoryBackend } from './play-history.js';
 
 // A server track's id is stable across tag edits, so its key leaves the size out (writing tags changes the size). A local
 // file keeps the size in its key; when bootleg writes a file's tags it moves the records to the new key (NotesStore.rekey).
@@ -25,7 +26,8 @@ export function stars(h, value, onset) {
 
 export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, show, saveText, $, playNow = (ts, i = 0) => player.playList(ts, i), shareOpts = () => SHARE_DEFAULTS, offline = () => null }) {
   const drafts = new Map(); let backend = given; if (!backend) try { backend = new IdbBackend(); } catch { backend = new MemoryBackend(); }
-  const store = new NotesStore(backend); let cur = null, curKey = null, rangeFrom = null;
+  const store = new NotesStore(backend), history = new PlayHistory(backend instanceof IdbBackend ? new IdbHistoryBackend() : new MemoryHistoryBackend()); let cur = null, curKey = null, rangeFrom = null;
+  store.addEventListener('rekey', e => history.rekey(e.detail).catch(err => toast('Play history: ' + (err.message || err), true)));
   libs.onchange = () => paint(); $('#notesPanel').addEventListener('focusout', () => setTimeout(() => { if (pendingPaint) paint(); }, 0));
   const refresh = async () => { const k = curKey = trackKey(player.item), r = k ? await store.get(k) : null; if (k !== curKey) return; cur = r; paint(); paintMarks(); paintBarStars(); };
   const repaintLists = oneAtATime(() => paintLists());
@@ -214,10 +216,10 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
   $('#m3uIn').onchange = async e => { for (const f of e.target.files) { const { name, items } = parseM3U(await f.text()), m = matchEntries(items, lib.tracks), hit = m.filter(x => x.track); await store.savePlaylist({ name: name || f.name.replace(/\.[^.]+$/, ''), items: hit.map(x => trackKey(x.track)) }); toast(`Imported “${name || f.name}”: ${hit.length} of ${items.length} matched the library`, hit.length === 0); } e.target.value = ''; };
 
   // ---- notes export / import (everything: notes, ratings, provenance, playlists)
-  const exportNotes = async () => { const doc = await store.export(); await saveText(`bootleg-notes-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), 'application/json'); };
+  const exportNotes = async () => { const doc = { ...await store.export(), history: await history.export() }; await saveText(`bootleg-notes-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), 'application/json'); };
   const importNotes = () => $('#notesIn').click();
-  $('#notesIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const r = await store.import(JSON.parse(await f.text())); toast(`Imported: ${r.added} new, ${r.merged} merged, ${r.playlists} playlists`); } catch (err) { toast('Could not import: ' + err.message, true); } };
+  $('#notesIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const doc = JSON.parse(await f.text()), r = await store.import(doc); await history.import(doc.history); toast(`Imported: ${r.added} new, ${r.merged} merged, ${r.playlists} playlists`); } catch (err) { toast('Could not import: ' + err.message, true); } };
 
   refresh(); paintLists();
-  return { store, paintLists, refresh, exportNotes, importNotes };
+  return { store, history, paintLists, refresh, exportNotes, importNotes };
 }

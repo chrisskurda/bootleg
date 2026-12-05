@@ -158,12 +158,35 @@ A separate plugin, not part of the supported player sync and not in the default 
 
 ### Roadmap: play counts (first class)
 Owner, 2026-12-03: "Play counds are an overlooked feature that should be first class. So collect that info on import and it'll work when the feature is added."
-- **Not built:** bootleg has no play counts today. `mergeOutbox` counts device `play` events and drops them; `listen-heat.js` is a heat map, not a count.
-- **Collected from now on, per source.** The notes record gets a `plays` list, with one entry per source: count, skips, last played, date added, and when it was collected.
-  - The first source is the iPod import. Rockbox and bootleg-pod outboxes and bootleg's own playback come later.
-  - Importing the same source again replaces its own entry, so nothing is counted twice.
-  - It is an additive field in `bootleg-notes` v1, so the format number stays.
-- **The feature itself** (showing counts, sorting, smart lists, bootleg counting its own plays) is a separate item. It reads every source's entries and adds them up.
+- **2026-12-04 (owner):**
+  - **Full play history:** every play and skip with its time, "the more data the better on desktop". The Pico player may not track or send all of it; other devices still can.
+  - **All the missing metrics are wanted** (list below). Resume position goes on the roadmap.
+- **Built 2026-12-04:** the play history ([PLAY-HISTORY.md](PLAY-HISTORY.md)). Device sync now keeps plays and skips, and holds whatever it can't apply, instead of dropping them.
+- **Not built:** bootleg counting its own playback, and anything that shows a count.
+- **Collected per source** (2026-12-03): the notes record's `plays` list holds totals from sources that give no history, such as the iPod import. Importing a source again replaces its own entry. A record's total is these plus the history.
+- **Order of work:**
+  1. ~~Stop dropping player events.~~
+  2. ~~Store the history.~~
+  3. One counting rule, shared with the scrobbler and bootleg-pod and tested from one case file: a play is half the track or 4 minutes actually heard; anything less is a skip; under 2 seconds is ignored. The scrobbler keeps its extra rule for tracks of 30 seconds or less.
+  4. Desktop playback records history. Date added is stored for every library track. bootleg-pod also records plays from plain folders (device format §6 gives them the player outbox).
+  5. Show and use them: columns, sorting, recently added, most played, rules for device and offline selections. A way to see and clear the history.
+  6. Servers (Subsonic, Jellyfin, Plex): report plays and read their counts, without counting our own reported plays twice.
+- **The other metrics** (a tag-reading job of its own): ReplayGain, MusicBrainz ids and ISRC (the scrobbler already asks for them), and composer, comment and lyrics in the desktop's native tag reader (the web reader has them). Also keep what else a file offers: disc and track totals, compilation, sample rate, bit depth, bitrate.
+
+### Love (heart), apart from star ratings
+Owner, 2026-12-04: "starring" becomes **Love / Loved** with a heart glyph, so stars only mean ratings. **Not built.**
+- **A field of its own** with its own time, `loved` and `lovedAt`, instead of the tag `starred`: merging unions tags, so a removed star can come back.
+- **What can be loved:** tracks, stem sets, albums, artists, playlists. The desktop has no star button today, so this is new interface there.
+- **Compatibility:** `starred` tags become loves. The tag and the device selection key `select.starred` are still read and written for a stated number of versions, so older players lose nothing.
+- **Servers:** Subsonic stars, Jellyfin favorites and the stem server's favorites map to love; Plex has none. Last.fm and ListenBrainz can receive loved tracks.
+- **bootleg-pod:** the heart is drawn as a shape, like the rating stars. Its format and theme documents change at their source there.
+
+### Roadmap: resume position (later)
+Owner, 2026-12-04: on the roadmap; "we can do cool stuff there with live transferring between devices there when we get to it."
+- Remember the place in each recording (long mixes, shows, audiobooks).
+- Hand playback from one device to another while it plays. Not designed.
+
+### Note: what Finder does to an iPod
 - **Found 2026-12-03 (macOS 27):** plugging an iPod into a Mac starts Finder's iPod agent (`AMPDevicesAgent`).
   - It rewrites the iPod's `iTunesDB` and prefs, and folds in its play counts, even when nothing is set to sync.
   - It then ejects the iPod about 20 s later if Apple's device registration fails.

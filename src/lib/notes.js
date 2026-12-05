@@ -63,7 +63,7 @@ export class NotesStore extends EventTarget {
   async get(key) { return (await this.b.get('t:' + key)) || blank(key); }
   // read-modify-write ops run one at a time, so two quick edits (e.g. a select then a text field) never overwrite each other
   _q = Promise.resolve(); _lock(fn) { const run = this._q.then(fn, fn); this._q = run.catch(() => {}); return run; }
-  async _save(rec) { rec.updated = Date.now(); await this.b.put('t:' + rec.key, rec); this.dispatchEvent(new CustomEvent('change', { detail: rec.key })); return rec; }
+  async _save(rec, { touch = true } = {}) { if (touch) rec.updated = Date.now(); await this.b.put('t:' + rec.key, rec); this.dispatchEvent(new CustomEvent('change', { detail: rec.key })); return rec; }
   async setRating(key, n) { const r = await this.get(key); r.rating = Math.max(0, Math.min(5, Math.round(n * 2) / 2)); return this._save(r); }   // half stars
   async setStatus(key, st) { const r = await this.get(key); r.status = st || ''; return this._save(r); }
   async setTags(key, tags) { const r = await this.get(key); r.tags = [...new Set(tags.map(s => s.trim()).filter(Boolean))]; return this._save(r); }
@@ -82,7 +82,8 @@ export class NotesStore extends EventTarget {
   // Play counts from one source ({ source, … }, see the header): replaces that source's entry, leaves the others.
   async setPlays(key, entry) {
     if (typeof entry?.source !== 'string' || !entry.source) throw new Error('a play count needs its source');
-    const r = await this.get(key); r.plays = [...(r.plays || []).filter(p => p.source !== entry.source), cleanPlays(entry)]; return this._save(r);
+    const r = await this.get(key); r.plays = [...(r.plays || []).filter(p => p.source !== entry.source), cleanPlays(entry)];
+    return this._save(r, { touch: false });      // listening is not an edit: `updated` decides whose rating is newer
   }
   async setFingerprint(key, fp) { const r = await this.get(key); r.fingerprint = fp; return this._save(r); }
   // A note with `at` (seconds) lives on the timeline; with `to` it covers a range; without either it is a note on the whole recording.
@@ -119,6 +120,7 @@ export class NotesStore extends EventTarget {
       const map = new Map(pairs);
       for (const { key, value } of await this.b.all()) if (key.startsWith('p:') && value.items.some(k => map.has(k))) await this.b.put(key, { ...value, items: value.items.map(k => map.get(k) || k) });
     });
+    this.dispatchEvent(new CustomEvent('rekey', { detail: pairs }));      // the play history moves too, notes or not
     if (n) this.dispatchEvent(new CustomEvent('change', { detail: '*' })); return n;
   }
 

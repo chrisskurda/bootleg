@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **Syncing a device no longer throws away what you played on it.** Plays and skips were counted and then deleted from the device; they are now kept in a play history. So are changes bootleg can't apply (for files it didn't put there, or from a newer player). Exporting notes includes the history. Nothing shows play counts yet.
+
 ### Added (iPod import, 2026-12-03)
 - **iPod plugin (experimental):** brings the music on a click-wheel iPod, or a copy of one, into your library. Every track that isn't copy-protected comes in, with its rating, play counts and date added, and nothing on the iPod is changed. Off until you turn it on in *Settings → Plugins*. See [docs/plugins/IPOD.md](docs/plugins/IPOD.md) and the plugin's own [CHANGELOG](plugins/ipod/CHANGELOG.md).
 - **Play counts are collected now**, ahead of play counts becoming a feature. Each recording keeps them per source (the iPod is the first), and exported notes files carry them. Importing them again from the same source never counts twice.

@@ -13,7 +13,7 @@ Turn it on in *Settings → Plugins*. On the **iPod** page:
 ## What comes across
 - **Every track that isn't copy-protected**, byte for byte. The file is unchanged, so its own tags come along.
 - **Its rating**, but only for a recording that has no rating in bootleg yet. Your own rating always wins.
-- **Its play counts**: plays, skips, last played, last skipped and date added. They are stored per source in the notes record's `plays` list, ahead of play counts becoming a feature ([PLAN.md](../PLAN.md), "Roadmap: play counts"). Importing the same iPod again replaces its own entry, so nothing is counted twice. A "Play Counts" file the iPod wrote since its last sync is added in.
+- **Its play counts**: plays, skips, last played, last skipped and date added. They are stored per source in the notes record's `plays` list, ahead of play counts being shown ([PLAN.md](../PLAN.md), "Roadmap: play counts"). Importing the same iPod again replaces its own entry, so nothing is counted twice. A "Play Counts" file the iPod wrote since its last sync is added in.
 - **Where it came from**: provenance `source: iPod import`, dated by the date it was added to the iPod. Also the tag `imported:ipod`.
 
 ## What stays behind

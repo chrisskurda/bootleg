@@ -105,6 +105,7 @@ They stay where they are; this layer does not restate them.
 | Tag patterns | `v<x.y.z>` (app); `plugin/<id>/v…` and `ext/<id>/v…` are planned in `docs/UPDATES.md` and not in use |
 | On removable media | `.bootleg/` at the volume root; managed folder default `Music/bootleg` |
 | File formats | `bootleg-stem` (manifest `format`), `.bstem`, `.bsong`, `bootleg-notes` v1 |
+| IndexedDB databases | `bootleg-notes`, `bootleg-plays` (play history), `bootleg-now` |
 | Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `ipod`, `jellyfin`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
 
 ## Component version table
@@ -201,6 +202,8 @@ None.
 * **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
 
 ## Handoff
+**Play history and love, 2026-12-04:** `ipod-import` is merged into `main` (local, not pushed; delete `origin/ipod-import` once `main` is pushed). Built after the merge: the play history and the device-sync fix (`docs/PLAY-HISTORY.md`). Verified: `npm test` on this Mac; the IndexedDB backend by a one-off script in headless Chrome. Unverified: the desktop app (not built or self-tested since the merge), and a sync from a real device. Next: `docs/PLAN.md`, "Roadmap: play counts", step 3.
+
 **iPod import, 2026-12-03, branch `ipod-import`** (the plan, decisions and test results are in `docs/PLAN.md`, "Roadmap: iPod plugin" and "Roadmap: play counts", and `docs/plugins/IPOD.md`).
 * **Built:**
   * The plugin `plugins/ipod`: a native iTunesDB reader, planner and verified copier, and the iPod page.
@@ -266,6 +269,8 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 | 2026-11-28 | US English for new text; existing spelling listed, not converted; shipped keys never change | owner statement | decided |
 | 2026-11-28 | Home remote address left out of this public file | publishing playbook, boundary pass | agent-decided, unreviewed |
 | 2026-11-28 | User-facing text calls the player and its storage a **device**, not a "card": many players have only internal storage ("referring the device as a device is probably best, since many will not have a card"). Code identifiers and file formats keep their names. | owner statement | decided |
+| 2026-12-04 | "Star" becomes **Love** with a heart; star ratings stay stars (`docs/PLAN.md`, "Love") | owner statement | decided |
+| 2026-12-04 | Full play history on the desktop; every missing metric wanted; resume position on the roadmap (`docs/PLAN.md`) | owner statement: "the more data the better on desktop" | decided |
 | 2026-11-28 | Theme decisions (home of the format, bootleg's own themes, no new dependency) | recorded in `docs/THEMES.md`, Decisions | see there |
 
 ## Lessons

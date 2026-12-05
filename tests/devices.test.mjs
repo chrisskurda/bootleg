@@ -1,5 +1,6 @@
 import { relFor, filesFor, selectionFor, hasSelection, mergeOutbox, notesFor, canReceiveServers, serversFor } from '../src/lib/devices.js';
 import { NotesStore } from '../src/lib/notes.js';
+import { PlayHistory } from '../src/lib/play-history.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const keyOf = x => x.kind === 'render' ? 'render:' + x.dir : 'file:' + x.src.path + '#' + x.src.size;
 
@@ -71,7 +72,7 @@ const files = [{ file: 'x', events: [
   { ts: before + 9000, track: 'file:Music/bootleg/Playlists/Night.m3u8', type: 'playlist', name: 'Night', tracks: [k, 'file:Music/mine.mp3'] },
   { ts: before + 9500, track: 'file:Music/bootleg/Playlists/Night.m3u8', type: 'playlist', name: 'night', tracks: [k] },
 ] }];
-const r = await mergeOutbox(store, files, { known: key => byKey.has(key) });
+const history = new PlayHistory(), r = await mergeOutbox(store, files, { history, known: key => byKey.has(key) });
 const rec = await store.get(k);
 t('outbox: newer rating wins, older is ignored', rec.rating === 4.5 && r.ratings === 1 && r.older === 1, JSON.stringify(r));
 t('outbox: a note is added once', rec.notes.length === 1 && rec.notes[0].at === 190 && r.notes === 1);
@@ -79,6 +80,13 @@ t('outbox: tags added, plays counted, unknown files not stored', rec.tags.includ
 t('outbox: a tag can come off again (star removed on the player)', !rec.tags.includes('starred') && rec.tags.includes('road'));
 const pls = await store.playlists();
 t('outbox: a playlist made on the player is saved once per name, with the tracks bootleg knows', pls.length === 1 && pls[0].id === 'player:night' && pls[0].items.length === 1 && pls[0].items[0] === k && r.playlists === 2, JSON.stringify(pls));
+t('outbox: the play is in the history', (await history.all()).map(e => e.type + ' ' + e.seconds).join() === 'play 200');
+t('outbox: what could not be applied is held, not dropped', (await history.held()).map(x => x.event.type).sort().join() === 'brand-new-thing,playlist,rating', (await history.held()).map(x => x.event.type).join());
+await mergeOutbox(store, files, { history, known: key => byKey.has(key) });
+t('outbox: reading the same file again counts nothing twice', (await history.all()).length === 1 && (await history.held()).length === 3);
+{ const broken = new PlayHistory(); broken.backend.add = async () => { throw new Error('disk full'); };
+  let message = ''; try { await mergeOutbox(new NotesStore(), files, { history: broken, known: () => true }); } catch (e) { message = e.message; }
+  t('outbox: a failed history write throws, so the player keeps its copy', message === 'disk full', message); }
 const doc = await notesFor(store, [k]);
 t('notes.json holds only the card\'s tracks', doc.format === 'bootleg-notes' && doc.tracks.length === 1 && doc.tracks[0].key === k);
 

@@ -3,6 +3,7 @@
 //
 // A card's selection lives in its own .bootleg/device.toml (so it travels with the card): `playlists` (names) and
 // `select` ({ min_rating, starred }). Stem sets go as their mix + metadata unless `stems` is on.
+import { historyEntry, playerOfFile } from './play-history.js';
 
 const META_FILES = ['manifest.json', 'clips.json', 'provenance.json', 'musicset.json'];
 const ext = p => { const m = /\.([^./]+)$/.exec(p || ''); return m ? m[1].toLowerCase() : ''; };
@@ -111,25 +112,32 @@ export const hasSelection = m => !!((m.playlists || []).length || +m.select?.min
 const titleOfKey = k => { const p = String(k || '').replace(/^(file|render):/, '').replace(/#\d+$/, ''); return p.split('/').filter(Boolean).pop() || String(k); };
 
 /**
- * Merge a card's outbox (plays, ratings, notes, tags made on a player) into the notes store.
+ * Merge a card's outbox (plays, ratings, notes, tags made on a player) into the notes store and the play history.
  * Ratings and tags apply only when newer than what bootleg has; notes are added once (same text at the same moment
- * is not added again). Keys bootleg doesn't know (files it did not put there) are counted, not stored.
+ * is not added again). The caller removes the player's copy once this returns, so nothing may be dropped: plays and
+ * skips go into `history` (known file or not), and what can't be applied is held there. A failed write throws.
  */
-export async function mergeOutbox(store, files, { known = () => true } = {}) {
-  const r = { plays: 0, ratings: 0, notes: 0, tags: 0, playlists: 0, unknown: 0, older: 0 };
-  const events = files.flatMap(f => f.events).sort((a, b) => a.ts - b.ts);
-  for (const e of events) {
+export async function mergeOutbox(store, files, { history, known = () => true }) {
+  const r = { plays: 0, skips: 0, ratings: 0, notes: 0, tags: 0, playlists: 0, unknown: 0, older: 0 };
+  const events = files.flatMap(f => f.events.map(e => ({ e, player: playerOfFile(f.file) }))).sort((a, b) => a.e.ts - b.e.ts);
+  for (const { e, player } of events) {
     // a playlist made on the player (bootleg-pod): saved under a stable id per name, so saving it again there updates it here
     if (e.type === 'playlist') {
-      const name = clean(e.name);
-      if (name && Array.isArray(e.tracks)) { await store.savePlaylist({ id: 'player:' + name.toLowerCase(), name, items: e.tracks.filter(k => typeof k === 'string' && known(k)) }); r.playlists++; }
+      const name = clean(e.name), all = Array.isArray(e.tracks) ? e.tracks : null, tracks = (all || []).filter(k => typeof k === 'string' && known(k));
+      if (name && all) { await store.savePlaylist({ id: 'player:' + name.toLowerCase(), name, items: tracks }); r.playlists++; }
+      if (!name || !all || tracks.length < all.length) await history.hold([e], player);
       continue;
     }
-    const key = e.track;
-    if (!key || !known(key)) { r.unknown++; continue; }
+    const key = e.track, isKnown = !!key && known(key);
+    if (e.type === 'play' || e.type === 'skip') {
+      // an entry that is not usable as history (no key, no time) is held as written
+      if (historyEntry(e)) await history.record([e], player); else await history.hold([e], player);
+      if (!isKnown) r.unknown++; else if (e.type === 'play') r.plays++; else r.skips++;
+      continue;
+    }
+    if (!isKnown) { await history.hold([e], player); r.unknown++; continue; }
     const rec = await store.get(key);
     switch (e.type) {
-      case 'play': case 'skip': r.plays++; break;
       case 'rating':
         if (e.ts > (rec.updated || 0)) { await store.setRating(key, +e.stars || 0); r.ratings++; } else r.older++;
         break;
@@ -142,7 +150,7 @@ export async function mergeOutbox(store, files, { known = () => true } = {}) {
         if (!text || rec.notes.some(n => n.text === text && (n.at ?? null) === at)) break;
         await store.addNote(key, { text, at, to }); r.notes++; break;
       }
-      default: break;   // newer event types: ignored, not lost (the card keeps them until acknowledged)
+      default: await history.hold([e], player); break;      // a newer event type
     }
   }
   return r;
