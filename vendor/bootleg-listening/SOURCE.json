@@ -1,0 +1,8 @@
+{
+  "about": "A copy of bootleg-pod's contracts/listening_cases.json (the play and skip rule, device format section 6). Never edited here: change it there and copy again.",
+  "source": "bootleg-pod",
+  "commit": "2ead98bf8d5e59e4d8a18bdfe094ee208aea76ba",
+  "files": {
+    "listening_cases.json": "sha256:a5e771cc924ab37c209e6fa149a1b977dc2bb461b65d7d79209db34fdfc4a33d"
+  }
+}

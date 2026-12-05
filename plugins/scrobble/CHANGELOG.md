@@ -7,6 +7,7 @@ All notable changes to this plugin. It is versioned on its own, apart from the a
 ### Fixed
 - Listens are no longer discarded for a wrong Last.fm secret or a temporary ListenBrainz or proxy error, or lost when the plugin restarts mid-send; a track loaded paused is not timestamped at load.
 ### Changed
+- Counting uses the app's own play rule. One difference: going back to the start of a track that has not counted yet no longer starts the count over.
 - The status marks take their colors from the app’s theme, so they stay readable in a light theme.
 
 ## [0.1.0] - 2026-11-26

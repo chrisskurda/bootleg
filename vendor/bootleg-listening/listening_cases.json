@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "about": "Test cases for the play and skip rule (device_format.md §6, 'Plays and skips'). Every implementation passes all of them.",
+  "outcomes": [
+    { "name": "half the track", "heard": 100, "duration": 200, "complete": false, "expect": "play" },
+    { "name": "just under half", "heard": 99, "duration": 200, "complete": false, "expect": "skip" },
+    { "name": "four minutes of a long one", "heard": 240, "duration": 3600, "complete": false, "expect": "play" },
+    { "name": "under four minutes of a long one", "heard": 239, "duration": 3600, "complete": true, "expect": "skip" },
+    { "name": "a very short track heard through", "heard": 1.5, "duration": 1.6, "complete": true, "expect": "play" },
+    { "name": "under two seconds", "heard": 1.9, "duration": 200, "complete": false, "expect": "none" },
+    { "name": "two seconds", "heard": 2, "duration": 200, "complete": false, "expect": "skip" },
+    { "name": "seeking to the end is not listening", "heard": 5, "duration": 200, "complete": true, "expect": "skip" },
+    { "name": "unknown length, played to the end", "heard": 50, "duration": 0, "complete": true, "expect": "play" },
+    { "name": "unknown length, left early", "heard": 50, "duration": 0, "complete": false, "expect": "skip" },
+    { "name": "unknown length, four minutes", "heard": 240, "duration": 0, "complete": false, "expect": "play" },
+    { "name": "nothing heard", "heard": 0, "duration": 0, "complete": false, "expect": "none" }
+  ],
+  "listens_about": "Steps start from a playing report at position 0. play n: n reports one second apart, the position moving with them. pause n: n reports one second apart, not playing, position held. seek p: a playing report one second later at position p. sleep n: one playing report n seconds later, position n further (an app that was in the background). Each expected listen is what was closed, in order; the last is closed after the steps, not complete.",
+  "listens": [
+    { "name": "straight through", "duration": 100, "steps": [["play", 60]], "expect": [{ "heard": 60, "outcome": "play" }] },
+    { "name": "paused time is not heard", "duration": 100, "steps": [["play", 30], ["pause", 20], ["play", 10]], "expect": [{ "heard": 40, "outcome": "skip" }] },
+    { "name": "a seek forward is not heard", "duration": 100, "steps": [["play", 10], ["seek", 90], ["play", 5]], "expect": [{ "heard": 15, "outcome": "skip" }] },
+    { "name": "background time that moved with the clock is heard", "duration": 600, "steps": [["play", 10], ["sleep", 300]], "expect": [{ "heard": 310, "outcome": "play" }] },
+    { "name": "back to the top before it counted: the same listen", "duration": 100, "steps": [["play", 40], ["seek", 0], ["play", 10]], "expect": [{ "heard": 50, "outcome": "play" }] },
+    { "name": "back to the top after it counted: a new listen", "duration": 100, "steps": [["play", 60], ["seek", 0], ["play", 20]], "expect": [{ "heard": 60, "outcome": "play" }, { "heard": 20, "outcome": "skip" }] }
+  ]
+}

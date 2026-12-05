@@ -33,7 +33,7 @@ import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
 import { MiniHost } from '/lib/mini-host.js';
 import { SHARE_DEFAULTS, openExternal } from '/lib/share.js';
 import { playActions, PLAY_DEFAULTS, PLAY_MODELS, ALBUM_CLICKS } from '/lib/play-actions.js';
-import { initDevices } from '/lib/devices-ui.js';
+import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js';
 import { initOffline } from '/lib/offline-ui.js';
 import { filesFor } from '/lib/devices.js';
 import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadata.js';
@@ -475,7 +475,7 @@ function addExtView(extId, { id = extId, title, mount }) {
 // volumes, and library import/annotate (src/lib/plugin-library.js: provenance, tags, notes, defects, ratings, play counts).
 const pluginRuntime = { os: TAURI ? '' : 'web', arch: '', native: [], spec: '2.0' };
 const extApi = (id, meta = {}) => ({
-  id, player, library: lib, toast,
+  id, player, library: lib, toast, listening,      // listening: the play rule (src/lib/listening.js)
   viz: { get pack() { return viz.pack; }, get packs() { return viz.packs; }, setPack: pid => viz.setPack(pid), onFrame: cb => viz.onFrame(cb) },
   settings: { get: (k, d) => store.get(`ext.${id}.${k}`, d), set: (k, v) => store.set(`ext.${id}.${k}`, v) },
   secrets: secrets.scoped(id),       // every extension and plugin: passwords, tokens, keys, in the OS keychain (docs/SECRETS.md)
@@ -710,6 +710,7 @@ async function saveText(name, text, mime, fullPath) {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove(); toast('Saved ' + name);
 }
 const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0) => acts.now(ts, i), shareOpts: () => settings, offline: () => offline });
+startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });      // what plays here, and when tracks appeared
 offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;

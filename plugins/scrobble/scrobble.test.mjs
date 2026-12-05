@@ -1,21 +1,14 @@
-import { needed, PlayTracker, listenOf, lbBody, lfmSign, lfmForm, lfmScrobbleParams, lfmErrorAction, Queue } from './scrobble-logic.js';
+import { listening, ListenTracker } from '../../src/lib/listening.js';
+import { needed, listenOf, lbBody, lfmSign, lfmForm, lfmScrobbleParams, lfmErrorAction, Queue } from './scrobble-logic.js';
 import { md5 } from './md5.js';
 import { activate } from './index.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 
 t('a track counts after half its length, at most 4 minutes; 30 s or shorter never', needed(200) === 100 && needed(600) === 240 && needed(30) === Infinity && needed(0) === 240);
 
-// the tracker, on a fake clock
-{ let now = 1_000_000_000; const tr = new PlayTracker({ now: () => now }), A = { kind: 'track', title: 'Song', artist: 'Band', duration: 100 };
-  let ev = tr.tick(A, 0, true); t('a track that starts playing is announced (now playing), with its start time', ev.start?.title === 'Song' && ev.start.listenedAt === 1_000_000 && !ev.counted);
-  const play = (secs, from) => { let e = {}; for (let i = 1; i <= secs; i++) { now += 1000; const r = tr.tick(A, from + i, true); if (r.counted) e = r; } return e; };
-  ev = play(30, 0); t('not counted after 30 s of a 100 s track', !ev.counted);
-  now += 20000; tr.tick(A, 30, false); t('paused time does not count', tr.cur.heard === 30);
-  now += 1000; tr.tick(A, 90, true); t('a seek forward does not count as listening', tr.cur.heard === 30);
-  ev = play(10, 90); t('…the next 10 s heard (40 total) still do not', !ev.counted);
-  now += 1000; tr.tick(A, 0, true); ev = play(50, 0); t('playing it again from the top starts a new listen, which counts at 50 s', ev.counted?.title === 'Song' && ev.counted.listenedAt > 1_000_000);
-  ev = play(10, 50); t('…once only', !ev.counted);
-  const B = { kind: 'track', title: 'Other', artist: 'Band', duration: 600 }; now += 1000; ev = tr.tick(B, 0, true); t('a new track starts its own count', ev.start?.title === 'Other' && tr.cur.heard === 0);
+// what a listen looks like (the play rule and the tracker are the core's: tests/listening.test.mjs)
+{ const tr = new ListenTracker({ now: () => 1_000_000_000, neededFor: needed }), A = { kind: 'track', title: 'Short', artist: 'Band', duration: 20 };
+  t('the scrobbler\'s own rule keeps a short track from counting', !tr.tick(A, 0, true).counted && tr.cur.counted === false);
   t('no artist or title: nothing is sent', listenOf({ title: 'x' }, 1) === null && listenOf({ artist: '', albumArtist: 'AA', title: 'x' }, 1).artist === 'AA'); }
 
 // ListenBrainz
@@ -51,7 +44,7 @@ t('a track counts after half its length, at most 4 minutes; 30 s or shorter neve
     throw new Error('unexpected ' + url);
   };
   const player = { item: null, playing: false, _pos: 0, pos() { return this._pos; } };
-  const api = { player, net: { fetch: fetchMock }, secrets: { get: async k => sec.get(k) ?? null, set: async (k, v) => sec.set(k, v), delete: async k => sec.delete(k) }, settings: { get: (k, d) => (set.has(k) ? set.get(k) : d), set: (k, v) => set.set(k, v) }, ui: { addView: () => () => {}, openExternal: async () => {} } };
+  const api = { listening, player, net: { fetch: fetchMock }, secrets: { get: async k => sec.get(k) ?? null, set: async (k, v) => sec.set(k, v), delete: async k => sec.delete(k) }, settings: { get: (k, d) => (set.has(k) ? set.get(k) : d), set: (k, v) => set.set(k, v) }, ui: { addView: () => () => {}, openExternal: async () => {} } };
   const inst = activate(api); await new Promise(r => setTimeout(r, 20));
   const { tick, flush, queue, services } = inst._test;
   t('it signs in with the stored secrets', services[0].user === 'lbuser' && services[0].on && services[1].on);
@@ -73,7 +66,7 @@ t('a track counts after half its length, at most 4 minutes; 30 s or shorter neve
   const set = new Map(), listen = { listenedAt: 1, artist: 'A', title: 'T', album: '', albumArtist: '', duration: 100, track: 0, recordingMbid: '', releaseMbid: '', isrc: '' };
   let status = 403, validate = 503, release, hold = false;
   const res = (s, o = {}) => ({ ok: s < 400, status: s, headers: new Map(), json: async () => o, text: async () => '' });
-  const api = { player: { item: null }, secrets: { get: async k => (k === 'listenbrainzToken' ? 'T' : null) }, settings: { get: (k, d) => (set.has(k) ? set.get(k) : d), set: (k, v) => set.set(k, v) }, ui: { addView: () => () => {} },
+  const api = { listening, player: { item: null }, secrets: { get: async k => (k === 'listenbrainzToken' ? 'T' : null) }, settings: { get: (k, d) => (set.has(k) ? set.get(k) : d), set: (k, v) => set.set(k, v) }, ui: { addView: () => () => {} },
     net: { fetch: async url => { if (url.endsWith('/1/validate-token')) return res(validate, { code: validate, error: 'busy' }); if (hold) await new Promise(r => { release = r; }); return res(status); } } };
   const inst = activate(api); await new Promise(r => setTimeout(r, 10));
   const { queue, flush, services } = inst._test;
@@ -82,7 +75,7 @@ t('a track counts after half its length, at most 4 minutes; 30 s or shorter neve
   queue.ok('listenbrainz'); status = 200; hold = true; const sending = flush(); await new Promise(r => setTimeout(r, 5));
   inst.stop(); const other = [{ service: 'listenbrainz', listen }, { service: 'listenbrainz', listen: { ...listen, title: 'new' } }]; set.set('queue', other); release(); await sending;
   t('a send that finishes after the plugin stopped does not overwrite the saved queue', set.get('queue') === other);
-  let now = 5000; const tr = new PlayTracker({ now: () => now * 1000 }), item = { kind: 'track', title: 'S', artist: 'B', duration: 100 };
-  tr.tick(item, 0, false); now += 600; t('a track that sat paused is timed from when it starts playing', tr.tick(item, 0, true).start.listenedAt === 5600); }
+  let now = 5000; const tr = new ListenTracker({ now: () => now * 1000, neededFor: needed }), item = { kind: 'track', title: 'S', artist: 'B', duration: 100 };
+  tr.tick(item, 0, false); now += 600; t('a track that sat paused is timed from when it starts playing', tr.tick(item, 0, true).started.startedAt === 5600 * 1000); }
 
 console.log(bad ? `\n${bad} FAILED` : '\nall scrobble tests pass'); process.exit(bad ? 1 : 0);

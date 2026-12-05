@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **bootleg records what you play.** Every play and skip on this computer goes into the play history, with when, how much was heard and whether it ran to the end: a play is half the track or 4 minutes really heard. It also notes when each track first appeared in the library (tracks already there are dated by their file, marked as an estimate). Nothing shows these yet; *Export notes* includes them.
+- Connected bootleg-pod devices hand over plays made from their own folders, not only from storage they carry.
+
 ### Fixed
 - **Syncing a device no longer throws away what you played on it.** Plays and skips were counted and then deleted from the device; they are now kept in a play history. So are changes bootleg can't apply (for files it didn't put there, or from a newer player). Exporting notes includes the history. Nothing shows play counts yet.
 

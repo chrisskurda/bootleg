@@ -120,6 +120,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
 | Vendored theme and skin formats, standard themes and skins | each format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js`, `SKIN_VERSION` in `src/lib/skins.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
+| Vendored play-rule test cases | listening cases format 1 | `vendor/bootleg-listening/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored device profiles | device profile format 1 | `vendor/bootleg-devices/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-link | 0.1.0 (link protocol 1) | `vendor/bootleg-link/Cargo.toml` | bootleg-pod's | upstream has no tags; source commit in the vendoring commit message |
 
@@ -202,7 +203,7 @@ None.
 * **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
 
 ## Handoff
-**Play history and love, 2026-12-04:** `ipod-import` is merged into `main` (local, not pushed; delete `origin/ipod-import` once `main` is pushed). Built after the merge: the play history and the device-sync fix (`docs/PLAY-HISTORY.md`). Verified: `npm test` on this Mac; the IndexedDB backend by a one-off script in headless Chrome. Unverified: the desktop app (not built or self-tested since the merge), and a sync from a real device. Next: `docs/PLAN.md`, "Roadmap: play counts", step 3.
+**Play history and love, 2026-12-04:** `ipod-import` is merged into `main` (local, not pushed; delete `origin/ipod-import` once `main` is pushed). Built after the merge: the play history, the device-sync fix, the shared play rule, desktop play recording and date added (`docs/PLAY-HISTORY.md`); the handheld side is bootleg-pod `2ead98b` (not pushed). Verified: `npm test` and `npm run perf` on this Mac; recording and date added in the web build in headless Chrome by a temporary check. Unverified: the desktop app (not built or self-tested since the merge), a sync from a real device, collecting from a connected bootleg-pod. Next: `docs/PLAN.md`, "Roadmap: play counts", step 5.
 
 **iPod import, 2026-12-03, branch `ipod-import`** (the plan, decisions and test results are in `docs/PLAN.md`, "Roadmap: iPod plugin" and "Roadmap: play counts", and `docs/plugins/IPOD.md`).
 * **Built:**

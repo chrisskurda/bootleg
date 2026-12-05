@@ -162,13 +162,13 @@ Owner, 2026-12-03: "Play counds are an overlooked feature that should be first c
   - **Full play history:** every play and skip with its time, "the more data the better on desktop". The Pico player may not track or send all of it; other devices still can.
   - **All the missing metrics are wanted** (list below). Resume position goes on the roadmap.
 - **Built 2026-12-04:** the play history ([PLAY-HISTORY.md](PLAY-HISTORY.md)). Device sync now keeps plays and skips, and holds whatever it can't apply, instead of dropping them.
-- **Not built:** bootleg counting its own playback, and anything that shows a count.
+- **Not built:** anything that shows a count or a date added.
 - **Collected per source** (2026-12-03): the notes record's `plays` list holds totals from sources that give no history, such as the iPod import. Importing a source again replaces its own entry. A record's total is these plus the history.
 - **Order of work:**
   1. ~~Stop dropping player events.~~
   2. ~~Store the history.~~
-  3. One counting rule, shared with the scrobbler and bootleg-pod and tested from one case file: a play is half the track or 4 minutes actually heard; anything less is a skip; under 2 seconds is ignored. The scrobbler keeps its extra rule for tracks of 30 seconds or less.
-  4. Desktop playback records history. Date added is stored for every library track. bootleg-pod also records plays from plain folders (device format §6 gives them the player outbox).
+  3. ~~One counting rule, shared with the scrobbler and bootleg-pod and tested from one case file~~ (built 2026-12-04; bootleg-pod device format §6): a play is half the track or 4 minutes actually heard; anything less is a skip; under 2 seconds is ignored. The scrobbler keeps its extra rule for tracks of 30 seconds or less. The Pico firmware has not been checked against the cases.
+  4. ~~Desktop playback records history. Date added is stored for every library track. bootleg-pod also records plays from plain folders~~ (built 2026-12-04; plain-folder plays come back only over the link).
   5. Show and use them: columns, sorting, recently added, most played, rules for device and offline selections. A way to see and clear the history.
   6. Servers (Subsonic, Jellyfin, Plex): report plays and read their counts, without counting our own reported plays twice.
 - **The other metrics** (a tag-reading job of its own): ReplayGain, MusicBrainz ids and ISRC (the scrobbler already asks for them), and composer, comment and lyrics in the desktop's native tag reader (the web reader has them). Also keep what else a file offers: disc and track totals, compilation, sample rate, bit depth, bitrate.

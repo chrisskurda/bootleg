@@ -50,7 +50,10 @@ export function initDevices({ root, h, lib, notes, history, keyOf, toast, store,
       media.filter(m => m.paired && m.id).forEach(remember); }
     catch (e) { toast('Devices: ' + (e.message || e), true); }
     // what connected devices kept for themselves (as guests on someone else's storage): brought in quietly
-    for (const id of new Set(media.filter(m => m.rev11 && m.carrier).map(m => m.carrier.id))) await bringBackPlayer(id, true).catch(e => toast(`Devices: ${e.message || e}`, true));
+    const carriers = new Set(media.filter(m => m.rev11 && m.carrier).map(m => m.carrier.id));
+    for (const id of carriers) await bringBackPlayer(id, true).catch(e => toast(`Devices: ${e.message || e}`, true));
+    // every other connected device may hold plays from its own folders; one too old to be asked is passed over
+    for (const d of await invoke('link_devices').catch(() => [])) if (d.online && !carriers.has(d.id)) await bringBackPlayer(d.id, true).catch(e => console.warn('device outbox', d.name, e));
     loading = false; paint();
     for (const m of media.filter(m => m.paired && m.id)) await playlistDefaults(m).catch(e => toast(`${m.name}: ${e.message || e}`, true));
   }

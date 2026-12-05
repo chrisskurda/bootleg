@@ -10,8 +10,10 @@
 All of these are kept as secrets in the system keychain ([SECRETS.md](../SECRETS.md)). The Last.fm password is never seen by bootleg; only the session key Last.fm hands back is kept.
 
 ## What counts
+The core's play rule and tracker (`api.listening`, `src/lib/listening.js`), plus the services' own limit for short tracks.
+
 - A track counts once **half of it or 4 minutes**, whichever is less, has really been heard. Pauses, seeks and skipped stretches don't count. A track of 30 seconds or less never counts. An unknown length needs 4 minutes.
-- The listen's time is when the track started. Playing it again from the top is a new listen.
+- The listen's time is when the track started. Playing it again from the top after it has counted is a new listen; going back before that continues the same one.
 - Stem sets count only with *Scrobble stem sets* on. *Pause* on the page stops counting altogether.
 - What is sent: artist (or album artist), title, album, length, track number, and the MusicBrainz recording and release ids and ISRC when the tags have them.
 
@@ -23,7 +25,7 @@ All of these are kept as secrets in the system keychain ([SECRETS.md](../SECRETS
 - "Now playing" is best effort and never queued.
 
 ## Testing
-`node plugins/scrobble/scrobble.test.mjs` covers the counting, both services' request formats, Last.fm signing, the queue, and the whole plugin against mocked services. The browser test turns it on, saves a token through Settings and checks it signs in, against a mocked ListenBrainz.
+`node tests/listening.test.mjs` covers the counting. `node plugins/scrobble/scrobble.test.mjs` covers the short-track limit, both services' request formats, Last.fm signing, the queue, and the whole plugin against mocked services. The browser test turns it on, saves a token through Settings and checks it signs in, against a mocked ListenBrainz.
 
 | Service | Checked | Result |
 |---|---|---|

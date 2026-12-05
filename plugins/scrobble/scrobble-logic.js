@@ -3,34 +3,11 @@
 
 /// The usual rule (Last.fm's, which ListenBrainz follows): a track counts once it has been *heard* for half its length
 /// or 4 minutes, whichever comes first, and only if it is longer than 30 seconds. Unknown length: 4 minutes.
-export const MIN_TRACK = 30, MAX_NEEDED = 240;
+export const MIN_TRACK = 30, MAX_NEEDED = 240;      // 240 is the core rule's too (src/lib/listening.js)
 export function needed(duration) {
   if (!(duration > 0)) return MAX_NEEDED;
   if (duration <= MIN_TRACK) return Infinity;
   return Math.min(duration / 2, MAX_NEEDED);
-}
-
-/// Counts the time actually heard of the current track: pauses, seeks and skips don't count. Feed it the player's state
-/// every so often with `tick`; it returns the listen once (when it starts counting) and `null` otherwise.
-export class PlayTracker {
-  constructor({ now = () => Date.now() } = {}) { this.now = now; this.cur = null; }
-  /// item: the playing track or null; pos: seconds into it; playing: bool. Returns { start: listen, counted: listen } events.
-  tick(item, pos, playing) {
-    const t = this.now() / 1000, out = {};
-    if (!this.cur || this.cur.item !== item) {
-      this.cur = item ? { item, startedAt: Math.round(t), heard: 0, lastPos: pos, lastT: t, counted: false, announced: false } : null;
-    }
-    const c = this.cur; if (!c) return out;
-    if (playing) {
-      const dPos = pos - c.lastPos, dT = t - c.lastT;
-      if (dPos > 0 && dPos <= dT * 2 + 1) c.heard += dPos;      // a jump further than the wall clock allows is a seek, not listening
-      if (pos + 1 < c.lastPos && pos < 2) { Object.assign(c, { startedAt: Math.round(t), heard: 0, counted: false, announced: false }); }   // the same track again from the top (repeat)
-      if (!c.announced) { c.announced = true; c.startedAt = Math.round(t); out.start = listenOf(c.item, c.startedAt); }      // it starts when it first plays, not when it is loaded (a restored session sits paused)
-      if (!c.counted && c.heard >= needed(c.item.duration)) { c.counted = true; out.counted = listenOf(c.item, c.startedAt); }
-    }
-    c.lastPos = pos; c.lastT = t;
-    return out;
-  }
 }
 
 /// What gets sent, from a library track. `null` when there isn't enough to identify the recording.

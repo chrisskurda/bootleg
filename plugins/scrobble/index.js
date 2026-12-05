@@ -3,7 +3,7 @@
 // kept in the plugin's settings, so plays made offline (or while a service is down) are sent later, oldest first.
 // Tokens and keys are secrets (api.secrets → the system keychain); the Scrobbling page shows the queue and signs in to Last.fm.
 import { md5 } from './md5.js';
-import { PlayTracker, Queue, LB, lbBody, LFM, lfmForm, lfmScrobbleParams, lfmNowPlayingParams, lfmErrorAction } from './scrobble-logic.js';
+import { needed, listenOf, Queue, LB, lbBody, LFM, lfmForm, lfmScrobbleParams, lfmNowPlayingParams, lfmErrorAction } from './scrobble-logic.js';
 
 const VERSION = '0.1.0';
 
@@ -94,13 +94,15 @@ export function activate(api) {
   }
 
   // ── watching the player ─────────────────────────────────────────────────────────────────────────────────────────
-  const tracker = new PlayTracker(); let paused = S('paused', false), current = null;
+  const tracker = api.listening.tracker({ neededFor: needed }); let paused = S('paused', false), current = null;
   const eligible = t => t && (t.kind === 'track' || (t.kind === 'render' && S('stems', false)));
   const tick = () => {
     const p = api.player, it = p.item, ok = !paused && eligible(it);
     const ev = tracker.tick(ok ? it : null, ok ? p.pos() : 0, ok && p.playing);
-    if (ev.start) { current = ev.start; if (S('nowPlaying', true)) for (const s of services) if (s.on) s.nowPlaying(ev.start).catch(() => {}); paint(); }
-    if (ev.counted) { for (const s of services) if (s.token || s.sk) queue.add(s.id, ev.counted); note(`Counted “${ev.counted.title}” by ${ev.counted.artist}`); flush(); }
+    const asListen = listen => listen && listenOf(listen.item, Math.round(listen.startedAt / 1000));      // null: not enough to name it
+    const start = asListen(ev.started), counted = asListen(ev.counted);
+    if (start) { current = start; if (S('nowPlaying', true)) for (const s of services) if (s.on) s.nowPlaying(start).catch(() => {}); paint(); }
+    if (counted) { for (const s of services) if (s.token || s.sk) queue.add(s.id, counted); note(`Counted “${counted.title}” by ${counted.artist}`); flush(); }
   };
   const timer = setInterval(tick, 1000), retry = setInterval(flush, 60000);
   const onOnline = () => flush(); globalThis.addEventListener?.('online', onOnline);
