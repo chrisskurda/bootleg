@@ -33,7 +33,7 @@ import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
 import { MiniHost } from '/lib/mini-host.js';
 import { SHARE_DEFAULTS, openExternal } from '/lib/share.js';
 import { playActions, PLAY_DEFAULTS, PLAY_MODELS, ALBUM_CLICKS } from '/lib/play-actions.js';
-import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js'; import { TrackStats } from '/lib/play-stats.js'; import { initStatsUI } from '/lib/stats-ui.js';
+import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js'; import { TrackStats } from '/lib/play-stats.js'; import { initStatsUI } from '/lib/stats-ui.js'; import { heart } from '/lib/love.js';
 import { initOffline } from '/lib/offline-ui.js';
 import { filesFor } from '/lib/devices.js';
 import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadata.js';
@@ -97,7 +97,7 @@ let statsUI = null;      // made once the notes and their history exist
 function trackRow(t, i) {
   return h('div', { class: 'row' + (player.item?.id === t.id ? ' playing' : ''), 'data-id': t.id, ondblclick: () => acts.activate(shown, i, true) },
     h('span', {}, h('span', { class: 'n' }, String(i + 1)), h('button', { class: 'pl', title: 'Play', onclick: () => acts.now(shown, i, true) }, '▶')),
-    h('span', { class: 'tt' }, t.title, defectChip(t), videosUI?.chip(t), t.edited ? h('span', { class: 'chip', title: 'Tags edited in bootleg (the file/server is unchanged)' }, '✎') : '', t.kind === 'render' ? h('span', { class: 'chip stemchip', title: `A stem set: the mix plays instantly; ${t.stems.length} stems load on demand` }, `♫ ${t.stems.length} stems`) : ''), h('span', { class: 'muted' }, t.artist || ''), h('span', { class: 'muted' }, t.album || ''),
+    h('span', { class: 'tt' }, notes ? heart(h, notes.loves, trackKey(t), t, 'inrow') : '', t.title, defectChip(t), videosUI?.chip(t), t.edited ? h('span', { class: 'chip', title: 'Tags edited in bootleg (the file/server is unchanged)' }, '✎') : '', t.kind === 'render' ? h('span', { class: 'chip stemchip', title: `A stem set: the mix plays instantly; ${t.stems.length} stems load on demand` }, `♫ ${t.stems.length} stems`) : ''), h('span', { class: 'muted' }, t.artist || ''), h('span', { class: 'muted' }, t.album || ''),
     statsUI?.cell(t) || h('span'), h('span', { class: 'tm' }, t.duration ? fmt(t.duration) : ''), h('span', { class: 'acts' }, t.kind === 'track' ? h('button', { class: 'mini', title: 'Edit tags (in bootleg)', onclick: () => editTags([t]) }, 'edit') : '', h('button', { class: 'mini', onclick: () => { player.enqueue([t], true); toast('Plays next'); } }, 'next'), h('button', { class: 'mini', onclick: () => { player.enqueue([t]); toast('Added to queue'); } }, '+ queue'), devices?.sendButton(() => [t]) || ''));
 }
 const trackVL = new VirtualList({ scroller: $('#view-tracks'), container: $('#trackList'), rowH: 38, render: (t, i) => trackRow(t, i) });
@@ -200,7 +200,7 @@ function renderSplit(list) {
 }
 async function paintSplitPane(list = lib.albums().filter(a => { const q = $('#search').value.toLowerCase(); return !q || (a.album + ' ' + a.artist).toLowerCase().includes(q); })) {
   const a = list.find(x => x.key === splitKey); if (!a) return; const tok = ++splitToken;
-  const el = await albumPane(a, { libs, lib, store: notes.store, player, h, fmt, toast, cover, acts, editTags, trackStore: t => notes.store.get(trackKey(t)), offline, toDevice: (f, c) => devices?.sendButton(f, c) || '', meta: { providers: listProviders, chosen: metaChosen, lookup: q => lookupAll(q), open: openExternal, repaint: () => paintSplitPane() } });
+  const el = await albumPane(a, { libs, lib, loves: notes.loves, store: notes.store, player, h, fmt, toast, cover, acts, editTags, trackStore: t => notes.store.get(trackKey(t)), offline, toDevice: (f, c) => devices?.sendButton(f, c) || '', meta: { providers: listProviders, chosen: metaChosen, lookup: q => lookupAll(q), open: openExternal, repaint: () => paintSplitPane() } });
   if (tok === splitToken) { const pane = $('#splitPane'), keep = pane.scrollTop; pane.replaceChildren(el); pane.scrollTop = keep; }
 }
 $('#view-albums').addEventListener('scroll', () => { const v = $('#view-albums'); if (settings.albumView === 'grid' && $('#albumGrid').dataset.more && v.scrollTop + v.clientHeight > v.scrollHeight - 700) { gridLimit += 300; renderAlbums(); } }, { passive: true });
@@ -712,7 +712,8 @@ async function saveText(name, text, mime, fullPath) {
 }
 const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0) => acts.now(ts, i), shareOpts: () => settings, offline: () => offline });
 const trackStats = new TrackStats({ history: notes.history, notes: notes.store });
-statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
+statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, loves: notes.loves, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
+notes.loves.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } });
 trackStats.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } else if (view === 'history') statsUI.renderHistory(); });
 startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });      // what plays here, and when tracks appeared
 offline = initOffline({ h, lib, notes: notes.store, stats: trackStats, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
@@ -722,7 +723,7 @@ const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
 // from the keychain only when a sync sends them (sealed to the device: SAFE-BOOTLEG-016)
 const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ id: conn.id, plugin: conn.plugin, title: conn.title, config: conn.config, secrets: getSource(conn.plugin)?.secrets || [], kind: getSource(conn.plugin)?.name || conn.plugin })), secret: c => secrets.getJSON(connKey(c)).catch(() => null) };
 devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers });     // players and SD cards (desktop)
-artistsUI = initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
+artistsUI = initArtists({ h, $, loves: notes.loves, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
   connTitle: id => libs.allConnections().find(c => c.conn.id === id)?.conn.title || '', spectroMode: () => settings.spectro,

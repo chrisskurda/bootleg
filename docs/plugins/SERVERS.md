@@ -7,7 +7,7 @@ Turning a plugin off takes its tracks and videos out of the library; the connect
 ## Jellyfin (`plugins/jellyfin`, plain JS)
 - **Sign-in:** server address, username, password. The password is used once (`/Users/AuthenticateByName`); only the access token is kept, in the keychain. Each connection has its own device id, so it shows (and can be revoked) under Jellyfin's *Devices*.
 - **Scan:** Audio and MusicVideo items in one paged walk (500 at a time): title, artists, album artist, album, track and disc, year, genre, length, size, bitrate, the file path, favourite, the album cover.
-- **Favourites** both ways (the bootleg tag `starred`). Jellyfin has no star ratings, so bootleg ratings stay in bootleg.
+- **Favourites** both ways: a favourite is a love in bootleg (kept as the tag `starred`). Jellyfin has no star ratings, so bootleg ratings stay in bootleg.
 - **Playlists** (read-only), **rescan** after bootleg writes tags into the files.
 - **Offline copies:** the original (`/Items/{id}/Download`), or MP3 320/128 converted by the server.
 - **Videos:** MP4/WebM/MOV with web codecs stream as they are; anything else (MKV, HEVC …) is remuxed or converted to MP4 by the server. Without an `.nfo`, Jellyfin names a music video after its file; bootleg reads "Artist - Title" from that.
@@ -17,7 +17,7 @@ Turning a plugin off takes its tracks and videos out of the library; the connect
 - **Sign-in:** *Connect* opens plex.tv in the browser (the PIN flow): sign in there and allow bootleg. bootleg then picks the server (the *Server name* field, or the first one, owned servers first) and the first of its addresses that answers: on this network first, relays last. Only that server's access token is kept (keychain), not the plex.tv account token.
 - **Server address** instead: for a server on this network that allows access without signing in (Plex's *List of IP addresses and networks that are allowed without auth*), or when plex.tv can't be reached. If that server wants a sign-in after all, the PIN flow runs and the account's server with that identity is used.
 - **Scan:** every music section, tracks paged (title, track artist and album artist, album, track and disc, year, genre, length, size, bitrate, file path, rating, cover), then the music videos Plex keeps with each artist (local `<title>-video.mp4` files and the like), a few artists at a time. *Settings → Plugins → Plex → Music videos* turns that per-artist lookup off for big libraries.
-- **Ratings** in half stars both ways (Plex keeps 0–10). Plex has no favourites, so the `starred` tag stays in bootleg.
+- **Ratings** in half stars both ways (Plex keeps 0–10). Plex has no favourites, so loves stay in bootleg.
 - **Playlists** (audio, read-only), **rescan** (every music section).
 - **Offline copies:** originals only (Plex converts only through its player profiles).
 - **Playing:** Plex allows only app.plex.tv as a web origin, so the desktop app streams its media through the loopback media proxy (`src-tauri/src/proxy.rs`). The web build lists a Plex library but can't play it.

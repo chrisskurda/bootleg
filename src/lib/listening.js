@@ -62,5 +62,12 @@ export class ListenTracker {
   }
 }
 
-/** The part of this module a plugin gets (docs/PLUGIN-SPEC.md §6). */
-export const listening = { tracker: options => new ListenTracker(options), needed, outcome };
+const loveListeners = new Set();
+/** The user loved, or stopped loving, a track here. */
+export function announceLove(item, loved) { for (const listener of loveListeners) Promise.resolve().then(() => listener(item, loved)).catch(e => console.warn('love listener', e)); }
+
+/** The part of this module a plugin gets (docs/PLUGIN-SPEC.md §6). `onLove(fn(item, loved))` returns how to stop. */
+export const listening = {
+  tracker: options => new ListenTracker(options), needed, outcome,
+  onLove: listener => { loveListeners.add(listener); return () => loveListeners.delete(listener); },
+};

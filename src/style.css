@@ -61,6 +61,10 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .row { position: relative; } .row .acts { display: none; } .row:hover .acts { display: inline-flex; gap: 4px; justify-content: flex-end; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); padding-left: 12px; background: var(--panel2); box-shadow: -12px 0 12px var(--panel2); }   /* on hover the buttons float over the row's right end (the time column alone is too narrow for them) */
 .row:hover .tm { visibility: hidden; }
 .row .pc { color: var(--muted); font-family: var(--mono); font-size: 12px; text-align: right; }
+.love { background: none; border: 0; padding: 0 3px; cursor: pointer; color: var(--faint); font-size: 14px; line-height: 1; }
+.love.on { color: var(--accent); } .love:hover { color: var(--accent); } .love.large { font-size: 22px; }
+.row .love.inrow { margin-right: 4px; visibility: hidden; } .row:hover .love.inrow, .row .love.inrow.on { visibility: visible; }
+.lovedonly { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
 .thsort { display: flex; gap: 8px; align-items: center; } .thsort select { font-size: 11px; padding: 1px 4px; text-transform: none; letter-spacing: 0; }
 #historyBody { padding: 14px 4px 40px; display: grid; gap: 12px; align-content: start; }
 .hlist { display: grid; gap: 2px; font-size: 13px; } .hrow { display: grid; grid-template-columns: 190px minmax(0,1fr) 44px 130px; gap: 10px; padding: 3px 4px; } .hrow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

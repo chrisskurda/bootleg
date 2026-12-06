@@ -27,7 +27,7 @@ export function ruleLabel(r) {
     case 'album': return `Album “${r.name || r.key.split('\u0000').pop()}”`;
     case 'track': return `Track “${r.name || r.key}”`;
     case 'rating': return `Everything rated ${r.min}★ or more`;
-    case 'starred': return 'Everything starred';
+    case 'starred': return 'Everything loved';
     case 'recent': return `Added in the last ${r.days} days`;
     case 'most-played': return `The ${r.count} most played`;
     default: return r.type;

@@ -21,6 +21,10 @@ export function listenOf(t, listenedAt) {
   };
 }
 
+/// A love or its removal, as each service takes it. ListenBrainz knows recordings by MusicBrainz id: null without one.
+export const lbFeedback = (listen, loved) => (listen.recordingMbid ? { recording_mbid: listen.recordingMbid, score: loved ? 1 : 0 } : null);
+export const lfmLove = (listen, loved) => ({ method: loved ? 'track.love' : 'track.unlove', params: { artist: listen.artist, track: listen.title } });
+
 // ── ListenBrainz ────────────────────────────────────────────────────────────────────────────────────────────────────
 export const LB = 'https://api.listenbrainz.org';
 export function lbPayload(l, client = { name: 'bootleg', version: '' }) {

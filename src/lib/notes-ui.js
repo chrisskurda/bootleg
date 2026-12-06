@@ -6,6 +6,8 @@ import { searchPlaylists, summaryOf } from './playlist-search.js';
 import { openShare, feedMarkdown, SHARE_DEFAULTS } from './share.js';
 import { oneAtATime } from './controls.js';
 import { NotesStore, IdbBackend, MemoryBackend, PROVENANCE_KINDS, toM3U, parseM3U, matchEntries } from './notes.js';
+import { Loves, heart, heartButton } from './love.js';
+import { shownTags, keepLove } from './love-merge.js';
 import { PlayHistory, IdbHistoryBackend, MemoryHistoryBackend } from './play-history.js';
 
 // A server track's id is stable across tag edits, so its key leaves the size out (writing tags changes the size). A local
@@ -26,7 +28,7 @@ export function stars(h, value, onset) {
 
 export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, show, saveText, $, playNow = (ts, i = 0) => player.playList(ts, i), shareOpts = () => SHARE_DEFAULTS, offline = () => null }) {
   const drafts = new Map(); let backend = given; if (!backend) try { backend = new IdbBackend(); } catch { backend = new MemoryBackend(); }
-  const store = new NotesStore(backend), history = new PlayHistory(backend instanceof IdbBackend ? new IdbHistoryBackend() : new MemoryHistoryBackend()); let cur = null, curKey = null, rangeFrom = null;
+  const store = new NotesStore(backend), history = new PlayHistory(backend instanceof IdbBackend ? new IdbHistoryBackend() : new MemoryHistoryBackend()), loves = new Loves(store); let cur = null, curKey = null, rangeFrom = null;
   store.addEventListener('rekey', e => history.rekey(e.detail).catch(err => toast('Play history: ' + (err.message || err), true)));
   libs.onchange = () => paint(); $('#notesPanel').addEventListener('focusout', () => setTimeout(() => { if (pendingPaint) paint(); }, 0));
   const refresh = async () => { const k = curKey = trackKey(player.item), r = k ? await store.get(k) : null; if (k !== curKey) return; cur = r; paint(); paintMarks(); paintBarStars(); };
@@ -35,7 +37,7 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
   player.addEventListener('change', () => { if (trackKey(player.item) !== curKey) { rangeFrom = null; refresh(); } else paintMarks(); });
 
   // ---- player bar stars
-  const paintBarStars = () => { const el = $('#npStars'), key = curKey; el.replaceChildren(cur ? stars(h, cur.rating, v => store.setRating(key, v)) : ''); };
+  const paintBarStars = () => { const el = $('#npStars'), key = curKey, item = player.item; el.replaceChildren(...(cur ? [heartButton(h, cur.loved, loved => loves.set(key, loved, item)), stars(h, cur.rating, v => store.setRating(key, v))] : [])); };
 
   // ---- markers on the seek bar
   function paintMarks() {
@@ -69,9 +71,10 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
     p.replaceChildren(
       h('h4', {}, 'Notes — ', h('span', { class: 'muted' }, it.title), h('span', { class: 'chip' }, mode.label + ' library')),
       h('div', { class: 'np-top' },
+        h('div', {}, h('div', { class: 'lbl' }, 'Love'), heartButton(h, cur.loved, loved => loves.set(key, loved, it), 'large')),
         h('div', {}, h('div', { class: 'lbl' }, 'Rating'), stars(h, cur.rating, v => store.setRating(key, v))),
         mode.status ? h('label', { class: 'f' }, h('span', {}, 'Status'), h('select', { onchange: e => store.setStatus(key, e.target.value) }, h('option', { value: '' }, '—'), ...STATUSES.map(x => h('option', { value: x, selected: x === cur.status }, x)))) : '',
-        h('label', { class: 'f grow' }, h('span', {}, 'Tags (comma separated)'), h('input', { value: cur.tags.join(', '), placeholder: 'live, favorite, to-clean…', onchange: e => store.setTags(key, e.target.value.split(',')) }))),
+        h('label', { class: 'f grow' }, h('span', {}, 'Tags (comma separated)'), h('input', { value: shownTags(cur.tags).join(', '), placeholder: 'live, favorite, to-clean…', onchange: e => store.setTags(key, keepLove(e.target.value.split(','), rec)) }))),
       h('details', { class: 'prov', open: !!cur.provenance }, h('summary', {}, (mode.status ? 'How this was recorded / where it came from' : 'Where this recording came from')),
         h('div', { class: 'provgrid' },
           h('label', { class: 'f' }, h('span', {}, 'Kind'), h('select', { onchange: e => store.patchProvenance(key, { kind: e.target.value }) }, ...provKinds.map(k => h('option', { value: k, selected: k === pv.kind }, KIND_LABEL[k] || k)))),
@@ -140,10 +143,10 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
     const pv = r.provenance, add = h('textarea', { rows: 2, placeholder: 'Write a note or a story about this recording…' }), notesSorted = [...r.notes].sort((a, b) => (a.at ?? -1) - (b.at ?? -1) || a.created - b.created);
     return h('article', { class: 'ncard feed', 'data-key': r.key },
       h('div', { class: 'fhead' }, cover(t),
-        h('div', { class: 'fht' }, h('div', {}, h('b', {}, label), r.key.startsWith('album:') ? h('span', { class: 'chip' }, 'album') : ''), h('div', { class: 'muted small' }, t ? [t.artist, t.isAlbum ? '' : t.album].filter(Boolean).join(' · ') : 'not in the current library'), r.rating ? stars(h, r.rating, v => store.setRating(r.key, v)) : ''),
+        h('div', { class: 'fht' }, h('div', {}, h('b', {}, label), r.key.startsWith('album:') ? h('span', { class: 'chip' }, 'album') : r.key.startsWith('artist:') ? h('span', { class: 'chip' }, 'artist') : '', ' ', heartButton(h, r.loved, loved => loves.set(r.key, loved, t && !t.isAlbum ? t : null))), h('div', { class: 'muted small' }, t ? [t.artist, t.isAlbum ? '' : t.album].filter(Boolean).join(' · ') : 'not in the current library'), r.rating ? stars(h, r.rating, v => store.setRating(r.key, v)) : ''),
         h('div', { class: 'facts2' }, t ? h('button', { class: 'mini', onclick: () => playAt(t, null) }, '▶ play') : '', h('button', { class: 'mini', title: 'Post this track', onclick: () => share(t || { title: label }, null, r.rating) }, '↗ post'))),
       pv ? h('div', { class: 'nc-prov' }, h('span', { class: 'chip' }, KIND_LABEL[pv.kind] || pv.kind), ' ', [pv.date, pv.device, pv.venue, pv.source].filter(Boolean).join(' · '), pv.note ? ' — ' + pv.note : '') : '',
-      r.tags.length || r.status ? h('div', {}, r.status ? h('span', { class: 'chip status' }, r.status) : '', ...r.tags.map(x => h('button', { class: 'chip tag', title: 'Filter by this tag', onclick: () => { $('#noteTag').value = x; refilter(); } }, '#' + x))) : '',
+      shownTags(r.tags).length || r.status ? h('div', {}, r.status ? h('span', { class: 'chip status' }, r.status) : '', ...shownTags(r.tags).map(x => h('button', { class: 'chip tag', title: 'Filter by this tag', onclick: () => { $('#noteTag').value = x; refilter(); } }, '#' + x))) : '',
       ...notesSorted.map(n => feedNote(r, t, n)),
       h('details', { class: 'fadd' }, h('summary', { class: 'link small' }, '＋ Add a note'), add, h('div', { class: 'cbtns' }, h('button', { class: 'btn primary', onclick: async () => { const text = add.value.trim(); if (!text) return add.focus(); await store.addNote(r.key, { text }); } }, 'Add'))));
   }
@@ -161,10 +164,10 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
     if ($('#view-notes').hidden) { const ae = document.activeElement; if (ae && /^(TEXTAREA|INPUT)$/.test(ae.tagName) && $('#plList').contains(ae)) { listsPending = true; return; } listsPending = false; return paintPlaylists(); }      // only the page that is open is drawn
     const ae = document.activeElement; if (ae && /^(TEXTAREA|INPUT)$/.test(ae.tagName) && ($('#noteCards').contains(ae) || $('#plList').contains(ae))) { listsPending = true; return; }      // never under someone typing
     listsPending = false; if (!$('#noteCards').childElementCount) feedLimit = FEED_STEP;      // the page was just opened: from the top
-    const q = $('#noteSearch').value, minR = +$('#noteMin').value, tag = $('#noteTag').value, status = $('#noteStatus').value, recs = await store.find({ minRating: minR, text: q || undefined, tag: tag || undefined, status: status || undefined }), keys = byKey();
+    const q = $('#noteSearch').value, minR = +$('#noteMin').value, tag = $('#noteTag').value, status = $('#noteStatus').value, recs = await store.find({ minRating: minR, text: q || undefined, tag: tag || undefined, status: status || undefined, loved: !!$('#noteLoved')?.checked }), keys = byKey();
     const tags = await store.allTags(), tsel = $('#noteTag'); if (tsel.options.length !== tags.length + 1 || [...tsel.options].slice(1).some((o, i) => o.value !== tags[i][0])) { tsel.replaceChildren(h('option', { value: '' }, 'any tag'), ...tags.map(([g, n]) => h('option', { value: g, selected: g === tag }, `${g} (${n})`))); }
     const shownRecs = recs.filter(r => r.rating || r.status || r.tags.length || r.notes.length || r.provenance).sort((a, b) => b.updated - a.updated);
-    feedItems = shownRecs.map(r => { const t = keys.get(r.key); return { r, t, label: t ? t.title : r.key.replace(/^file:|^album:|#\d*$/g, '') }; });
+    feedItems = shownRecs.map(r => { const t = keys.get(r.key); return { r, t, label: t ? t.title : r.key.replace(/^file:|^album:|^artist:|#\d*$/g, '') }; });
     paintFeed(); $('#emptyNotes').hidden = feedItems.length > 0;
   }
   // playlists: found by name or by what is in them, mine / from servers, sorted; each row says what is in it (top
@@ -180,7 +183,7 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
       const toggle = () => { isOpen ? open.delete(p.id) : open.add(p.id); paintPlaylists(); };
       const del = h('button', { class: 'mini', onclick: () => { if (del.dataset.sure) store.deletePlaylist(p.id).then(paintPlaylists); else { del.dataset.sure = '1'; del.textContent = 'really delete?'; setTimeout(() => { if (del.isConnected) { delete del.dataset.sure; del.textContent = 'delete'; } }, 4000); } } }, 'delete');
       return h('div', { class: 'ncard pl' + (isOpen ? ' open' : '') + (hid ? ' hid' : ''), 'data-id': p.id },
-        h('div', { class: 'nc-head' }, h('button', { class: 'pltoggle', 'aria-expanded': String(isOpen), title: isOpen ? 'Hide the tracks' : 'Show the tracks', onclick: toggle }, isOpen ? '▾' : '▸'), h('b', { class: 'plname', onclick: toggle }, p.name),
+        h('div', { class: 'nc-head' }, h('button', { class: 'pltoggle', 'aria-expanded': String(isOpen), title: isOpen ? 'Hide the tracks' : 'Show the tracks', onclick: toggle }, isOpen ? '▾' : '▸'), h('b', { class: 'plname', onclick: toggle }, p.name), heartButton(h, !!p.loved, loved => store.setPlaylistLoved(p.id, loved)),
           p.server ? h('span', { class: 'chip', title: 'A copy of a playlist on your server, refreshed on every sync' }, '☁ server') : '', hid ? h('span', { class: 'chip' }, 'hidden') : '',
           h('span', { class: 'muted' }, `${p.items.length.toLocaleString()} tracks${sum.duration ? ' · ' + fmt(sum.duration) : ''}${ts.length < p.items.length ? ` · ${p.items.length - ts.length} not in the library` : ''}`),
           h('span', { class: 'facts2' }, h('button', { class: 'mini', onclick: () => playPlaylist(p) }, '▶ play'), offline()?.keepButton({ type: 'playlist', id: p.id, name: p.name }) || '', h('button', { class: 'mini', onclick: () => exportM3U(p) }, 'export M3U'),
@@ -204,7 +207,7 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
         h('button', { class: 'btn', type: 'button', onclick: () => { saveText(`bootleg-feed-${new Date().toISOString().slice(0, 10)}.md`, ta.value, 'text/markdown'); close(); } }, 'Save as Markdown…'), h('button', { class: 'btn', type: 'button', onclick: close }, 'Close'))));
     dlg.addEventListener('cancel', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
   };
-  $('#noteSearch').oninput = refilter; $('#noteMin').onchange = refilter; $('#noteTag').onchange = refilter; $('#noteStatus').onchange = refilter;
+  $('#noteSearch').oninput = refilter; $('#noteMin').onchange = refilter; $('#noteTag').onchange = refilter; $('#noteStatus').onchange = refilter; if ($('#noteLoved')) $('#noteLoved').onchange = refilter;
 
   // ---- playlists
   const resolve = p => { const m = byKey(); return p.items.map(k => m.get(k)).filter(Boolean); };
@@ -221,5 +224,5 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
   $('#notesIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const doc = JSON.parse(await f.text()), r = await store.import(doc); await history.import(doc.history); toast(`Imported: ${r.added} new, ${r.merged} merged, ${r.playlists} playlists`); } catch (err) { toast('Could not import: ' + err.message, true); } };
 
   refresh(); paintLists();
-  return { store, history, paintLists, refresh, exportNotes, importNotes };
+  return { store, history, loves, paintLists, refresh, exportNotes, importNotes };
 }

@@ -135,7 +135,7 @@ A small crate in `src-tauri/plugin-api/` that both the core and native plugins d
 Each native crate ships `permissions/default.toml`, which allows its commands. When the feature is on, the build adds `bootleg-<id>:default` to the main window's capability, and never to the mini window's. A JS plugin can reach only its own plugin's commands through `api.native` (§6). Since all code in the main webview is trusted the same, this is about keeping plugins tidy and does not sandbox them.
 
 ## 6. JS API 2.0 (`activate(api)`)
-`api.listening` (2026-12-04, additive) is the core's play rule: `needed(duration)`, `outcome(heard, duration, complete)` and `tracker({ neededFor })`, which follows a player and reports listens started, counted and ended (`src/lib/listening.js`).
+`api.listening` (2026-12-04, additive) is the core's play rule: `needed(duration)`, `outcome(heard, duration, complete)` `tracker({ neededFor })`, which follows a player and reports listens started, counted and ended (`src/lib/listening.js`), and `onLove((item, loved) => …)`, called when the user loves a track here or takes it back; it returns how to stop.
 
 Everything from spec 1 is unchanged: `api.player`, `api.viz`, `api.library`, `api.settings`, `api.ui.addView`, `api.audio`, `api.toast` and `api.id`.
 

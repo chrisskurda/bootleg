@@ -3,7 +3,7 @@
 // kept in the plugin's settings, so plays made offline (or while a service is down) are sent later, oldest first.
 // Tokens and keys are secrets (api.secrets → the system keychain); the Scrobbling page shows the queue and signs in to Last.fm.
 import { md5 } from './md5.js';
-import { needed, listenOf, Queue, LB, lbBody, LFM, lfmForm, lfmScrobbleParams, lfmNowPlayingParams, lfmErrorAction } from './scrobble-logic.js';
+import { needed, listenOf, lbFeedback, lfmLove, Queue, LB, lbBody, LFM, lfmForm, lfmScrobbleParams, lfmNowPlayingParams, lfmErrorAction } from './scrobble-logic.js';
 
 const VERSION = '0.1.0';
 
@@ -104,6 +104,18 @@ export function activate(api) {
     if (start) { current = start; if (S('nowPlaying', true)) for (const s of services) if (s.on) s.nowPlaying(start).catch(() => {}); paint(); }
     if (counted) { for (const s of services) if (s.token || s.sk) queue.add(s.id, counted); note(`Counted “${counted.title}” by ${counted.artist}`); flush(); }
   };
+  // a heart given here, when chosen: sent once, not queued (the log says when it didn't get there)
+  async function sendLove(item, loved) {
+    const listen = S('loves', false) && !stopped && listenOf(item, 0); if (!listen) return;
+    const what = `${loved ? 'love' : 'unlove'} “${listen.title}”`;
+    if (lb.on) {
+      const body = lbFeedback(listen, loved);
+      if (!body) note(`ListenBrainz: could not ${what}: the file has no MusicBrainz recording id`, true);
+      else { const r = await net(`${LB}/1/feedback/recording-feedback`, { method: 'POST', headers: { Authorization: `Token ${lb.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); note(r.ok ? `ListenBrainz: ${what}` : `ListenBrainz: could not ${what} (${r.status})`, !r.ok); }
+    }
+    if (lfm.on) { const { method, params } = lfmLove(listen, loved), r = await lfm.call(method, params); note(r.ok ? `Last.fm: ${what}` : `Last.fm: could not ${what}: ${r.msg}`, !r.ok); }
+  }
+  const forgetLoves = api.listening.onLove((item, loved) => sendLove(item, loved).catch(e => note(`Could not send a love: ${e.message || e}`, true)));
   const timer = setInterval(tick, 1000), retry = setInterval(flush, 60000);
   const onOnline = () => flush(); globalThis.addEventListener?.('online', onOnline);
 
@@ -137,12 +149,12 @@ export function activate(api) {
 
   Promise.all(services.map(s => s.init())).then(() => { paint(); flush(); });
   return {
-    stop() { stopped = true; clearInterval(timer); clearInterval(retry); globalThis.removeEventListener?.('online', onOnline); remove(); },
+    stop() { stopped = true; forgetLoves(); clearInterval(timer); clearInterval(retry); globalThis.removeEventListener?.('online', onOnline); remove(); },
     status() {
       const on = services.filter(s => s.on).map(s => s.name + (s.user ? ` (${s.user})` : '')), bad = services.filter(s => s.error).map(s => `${s.name}: sign in again`), n = queue.count();
       return [paused ? 'paused' : on.length ? on.join(', ') : 'not set up', ...bad, n ? `${n} waiting` : ''].filter(Boolean).join(' · ');
     },
-    _test: { tick, flush, queue, services, tracker },
+    _test: { sendLove, tick, flush, queue, services, tracker },
   };
 }
 

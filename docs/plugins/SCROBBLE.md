@@ -17,6 +17,9 @@ The core's play rule and tracker (`api.listening`, `src/lib/listening.js`), plus
 - Stem sets count only with *Scrobble stem sets* on. *Pause* on the page stops counting altogether.
 - What is sent: artist (or album artist), title, album, length, track number, and the MusicBrainz recording and release ids and ISRC when the tags have them.
 
+## Loves
+With *Send loved tracks* on (off by default), a heart given or taken back on this computer is sent at once: Last.fm `track.love` / `track.unlove`; ListenBrainz recording feedback, which needs the MusicBrainz recording id from the file's tags. Not queued: the page's log says what did not get there. Loves that arrive from servers or devices are not sent.
+
 ## Sending
 - Listens go into a queue kept in the plugin's settings, so they survive a restart or a time offline, and are sent oldest first, in batches (ListenBrainz 100, Last.fm 50).
 - A failed send waits 1, 2, 4 … minutes (at most an hour) before trying again. ListenBrainz's rate limit is respected.
@@ -35,4 +38,4 @@ The core's play rule and tracker (`api.listening`, `src/lib/listening.js`), plus
 ## Later
 - Plays made on a bootleg-pod handheld arrive with device sync (the outbox). Scrobble them with their real times.
 - A bootleg Last.fm API account, so the key and secret fields can go.
-- Love/unlove ↔ the bootleg `starred` tag; a tag such as `no-scrobble` to keep a track or album out.
+- A tag such as `no-scrobble` to keep a track or album out.

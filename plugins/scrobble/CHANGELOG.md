@@ -4,6 +4,9 @@ All notable changes to this plugin. It is versioned on its own, apart from the a
 
 ## [Unreleased]
 
+### Added
+- *Send loved tracks* (off by default): loves and their removal go to Last.fm and ListenBrainz.
+
 ### Fixed
 - Listens are no longer discarded for a wrong Last.fm secret or a temporary ListenBrainz or proxy error, or lost when the plugin restarts mid-send; a track loaded paused is not timestamped at load.
 ### Changed

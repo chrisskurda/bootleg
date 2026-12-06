@@ -174,12 +174,12 @@ Owner, 2026-12-03: "Play counds are an overlooked feature that should be first c
 - **The other metrics** (built 2026-12-05; ReplayGain is read, not applied): ReplayGain, MusicBrainz ids and ISRC (the scrobbler already asks for them), and composer, comment and lyrics in the desktop's native tag reader (the web reader has them). Also keep what else a file offers: disc and track totals, compilation, sample rate, bit depth, bitrate.
 
 ### Love (heart), apart from star ratings
-Owner, 2026-12-04: "starring" becomes **Love / Loved** with a heart glyph, so stars only mean ratings. **Not built.**
+Owner, 2026-12-04: "starring" becomes **Love / Loved** with a heart glyph, so stars only mean ratings. **Built 2026-12-05**, except where noted below.
 - **A field of its own** with its own time, `loved` and `lovedAt`, instead of the tag `starred`: merging unions tags, so a removed star can come back.
-- **What can be loved:** tracks, stem sets, albums, artists, playlists. The desktop has no star button today, so this is new interface there.
-- **Compatibility:** `starred` tags become loves. The tag and the device selection key `select.starred` are still read and written for a stated number of versions, so older players lose nothing.
-- **Servers:** Subsonic stars, Jellyfin favorites and the stem server's favorites map to love; Plex has none. Last.fm and ListenBrainz can receive loved tracks.
-- **bootleg-pod:** the heart is drawn as a shape, like the rating stars. Its format and theme documents change at their source there.
+- **What can be loved:** tracks, stem sets, albums, artists, playlists. *Also loved* selections (devices, offline) take loved tracks and stem sets; not everything on a loved album or artist (not decided).
+- **Compatibility:** `starred` tags become loves. The tag is still written beside `loved`/`lovedAt` at least until app 0.9.0 (`src/lib/love-merge.js`); it is also how a love travels to and from devices (bootleg-pod device format §6). The device selection key stays `select.starred`.
+- **Servers:** Subsonic stars, Jellyfin favorites and the stem server's favorites map to love for tracks; Plex has none. Loved albums and artists are not sent to servers yet. Last.fm and ListenBrainz receive loved tracks when chosen (checked against mocks).
+- **bootleg-pod:** the heart is drawn as a shape, like the rating stars (built).
 
 ### Roadmap: resume position (later)
 Owner, 2026-12-04: on the roadmap; "we can do cool stuff there with live transferring between devices there when we get to it."

@@ -1,24 +1,26 @@
 // Play statistics on screen: the Plays column and sort of the track list, and the History page.
 import { SORTS, sortTracks } from './play-stats.js';
 
-const SORT_LABELS = { library: 'Artist and album', added: 'Recently added', plays: 'Most played', recent: 'Recently played', never: 'Never played' };
+const SORT_LABELS = { library: 'Artist and album', added: 'Recently added', plays: 'Most played', recent: 'Recently played', never: 'Never played', loved: 'Loved' };
 const SHOWN = 200;
 const date = ms => new Date(ms).toLocaleDateString();
 const dateTime = ms => new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-const hours = seconds => (seconds >= 3600 ? `${(seconds / 3600).toFixed(1)} h` : `${Math.round(seconds / 60)} min`);
+const hours = seconds => (seconds >= 3600 ? `${(seconds / 3600).toFixed(1)} h` : seconds >= 60 ? `${Math.round(seconds / 60)} min` : `${seconds} s`);
 
-export function initStatsUI({ h, $, stats, keyOf, settings, save, onSortChange, nameOf, toast, deviceName = () => '', onReporting = () => {} }) {
+export function initStatsUI({ h, $, stats, keyOf, settings, save, onSortChange, nameOf, toast, deviceName = () => '', onReporting = () => {}, loves = null }) {
   let memo = null;
   const sortSelect = $('#trackSort');
-  sortSelect.replaceChildren(...SORTS.map(sort => h('option', { value: sort }, SORT_LABELS[sort])));
-  sortSelect.value = SORTS.includes(settings.trackSort) ? settings.trackSort : 'library';
+  const choices = loves ? [...SORTS, 'loved'] : SORTS;
+  sortSelect.replaceChildren(...choices.map(sort => h('option', { value: sort }, SORT_LABELS[sort])));
+  sortSelect.value = choices.includes(settings.trackSort) ? settings.trackSort : 'library';
   sortSelect.onchange = () => { settings.trackSort = sortSelect.value; save(); onSortChange(); };
 
   /** The list in the chosen order; the same array until the list, the order or the numbers change. */
   function sorted(list) {
     const sort = sortSelect.value;
     if (sort === 'library') return list;
-    if (!memo || memo.list !== list || memo.sort !== sort || memo.version !== stats.version) memo = { list, sort, version: stats.version, out: sortTracks(list, sort, stats.map, keyOf) };
+    const version = `${stats.version}|${loves?.version || 0}`;
+    if (!memo || memo.list !== list || memo.sort !== sort || memo.version !== version) memo = { list, sort, version, out: sort === 'loved' ? list.filter(item => loves.has(keyOf(item))) : sortTracks(list, sort, stats.map, keyOf) };
     return memo.out;
   }
   function cell(item) {

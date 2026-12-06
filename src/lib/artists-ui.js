@@ -1,8 +1,9 @@
 // The Artists page: every artist in the library (the search box narrows it by name), and for the chosen one their
 // albums (each with its tracks, as on the Albums page) and the tracks they appear on elsewhere. Grouping: artists.js.
+import { heart } from './love.js';
 import { artistsOf, matchesArtist } from './artists.js';
 
-export function initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton = () => '' }) {
+export function initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, loves = null, sendButton = () => '' }) {
   const view = $('#view-artists');
   let selKey = null, memo = { k: null, list: [] }, shown = null;
   const version = () => `${lib.ver}|${lib.scope}`;      // choosing another library changes the tracks without changing the data
@@ -21,7 +22,7 @@ export function initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTra
     const shuffled = () => a.tracks.slice().sort(() => Math.random() - 0.5);
     pane.replaceChildren(
       h('div', { class: 'arthead' }, h('div', { class: 'big' }, a.name), h('div', { class: 'muted' }, [albumsOf(a) && plural(albumsOf(a), 'album'), plural(a.tracks.length, 'track')].filter(Boolean).join(' · ')),
-        h('div', { class: 'cbtns' }, h('button', { class: 'btn primary', onclick: () => acts.now(a.tracks) }, '▶ Play all'), h('button', { class: 'btn', onclick: () => acts.now(shuffled()) }, 'Shuffle'),
+        h('div', { class: 'cbtns' }, loves ? heart(h, loves, 'artist:' + a.key, null, 'large') : '', h('button', { class: 'btn primary', onclick: () => acts.now(a.tracks) }, '▶ Play all'), h('button', { class: 'btn', onclick: () => acts.now(shuffled()) }, 'Shuffle'),
           h('button', { class: 'btn', onclick: () => { player.enqueue(a.tracks); toast(`Queued ${plural(a.tracks.length, 'track')}`); } }, '+ Queue'), sendButton(() => a.tracks, 'btn'))),
       ...a.albums.map(al => h('div', { class: 'artalbum' }, al.album ? albumHead(al) : h('div', { class: 'big' }, 'Other tracks'), albumTracks(al))),
       a.appears.length ? h('div', { class: 'artalbum' }, h('div', { class: 'big' }, 'Appears on'), albumTracks({ key: `${a.key}\u0000appears`, album: '', artist: a.name, tracks: a.appears })) : '');

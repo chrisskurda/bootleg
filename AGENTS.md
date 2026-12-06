@@ -203,7 +203,7 @@ None.
 * **A skin for proposed partner content (DankPods)** — owner's note, 2026-11-28. Not started: it uses a real person's brand, which needs recorded permission first (contract §6 Likeness and Permission). See `docs/THEMES.md`.
 
 ## Handoff
-**Play history and love, 2026-12-04:** `ipod-import` is merged into `main` (local, not pushed; delete `origin/ipod-import` once `main` is pushed). Built after the merge: the play history, the device-sync fix, the shared play rule, desktop play recording and date added (`docs/PLAY-HISTORY.md`); the handheld side is bootleg-pod `2ead98b` (not pushed). Verified: `npm test` and `npm run perf` on this Mac; recording and date added in the web build in headless Chrome by a temporary check. Unverified: the desktop app (not built or self-tested since the merge), a sync from a real device, collecting from a connected bootleg-pod. Next: `docs/PLAN.md`, "Roadmap: play counts", step 5.
+**Play history and love, 2026-12-04 to 05:** all of `docs/PLAN.md` "Roadmap: play counts" (steps 1 to 6), the other metrics, and "Love" are built on `main` (`docs/PLAY-HISTORY.md`); the handheld side is on bootleg-pod `master`. Verified: `npm test`, `npm run perf` and, at the commit in `release/release-manifest.json`, the macOS desktop build and self-test; the new screens looked at in headless Chrome. Unverified: real devices, real servers (Subsonic, Jellyfin, Plex counts and reporting), real Last.fm and ListenBrainz loves, the desktop app by hand. With the display asleep this Mac's audio clock stops in headless Chrome and the playback tests time out: run them with the display on (`caffeinate -d`). Open: resume position and hand-over (roadmap); loving albums and artists on servers; applying ReplayGain; the Pico firmware against the play rule. Not pushed as of this note; `origin/ipod-import` still to be deleted after the push.
 
 **iPod import, 2026-12-03, branch `ipod-import`** (the plan, decisions and test results are in `docs/PLAN.md`, "Roadmap: iPod plugin" and "Roadmap: play counts", and `docs/plugins/IPOD.md`).
 * **Built:**
@@ -275,6 +275,8 @@ Decisions found in `docs/PLAN.md` are recorded there with their dates and are no
 | 2026-11-28 | Theme decisions (home of the format, bootleg's own themes, no new dependency) | recorded in `docs/THEMES.md`, Decisions | see there |
 
 ## Lessons
+* A browser playback test that times out may mean the Mac's display is asleep: `AudioContext.currentTime` stops advancing, even on an empty page (2026-12-05).
+* A trailing `//` comment on a long packed line swallows whatever follows on it: an `else` branch was lost that way (2026-12-05, caught by `tests/library.test.mjs`).
 * A cancelled CI job with no steps is GitHub refusing the runner, not a test result: read the job's annotations (`gh api repos/<owner>/<repo>/check-runs/<job id>/annotations`). Seen twice: `macos-latest` arm64 not acquired for capacity (2026-11-30), and `macos-14` already retired when it was pinned ("configuration … not supported" on every run from 2026-11-30 to 2026-12-04, so no macOS build ran in that time). GitHub keeps only two macOS images, so a pinned label must be moved before its image retires.
 * Update `vendor/bootleg-vizualizer/` only by `git subtree pull` (upstream's `bin/sync-consumers.mjs --apply` does it): 0.10.0 went in as a plain copy, so the 0.10.1 pull conflicted on every file both sides had changed (resolved to upstream, 2026-11-28).
 * Read every copy back from the medium, past the OS cache: a test card silently lost a 128 KiB block (`docs/PLAN.md`, Transports).

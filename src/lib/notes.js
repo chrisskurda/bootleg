@@ -7,6 +7,8 @@
 // count, skips, lastPlayed, lastSkipped, added, collected, timeZone } (times in ms; `timeZone` is the zone a device's
 // wall-clock times were read in). Collecting from a source again replaces its entry, so nothing is counted twice.
 
+import { withLove, mergeLove, LOVED_TAG } from './love-merge.js';
+
 export const PROVENANCE_KINDS = ['vinyl-rip', 'cd-rip', 'mix-cd-rip', 'live-recording', 'digital-purchase', 'streaming', 'studio-recording', 'mixdown', 'demo', 'rehearsal', 'stem-render', 'other'];
 export const NOTES_FORMAT = 'bootleg-notes', NOTES_VERSION = 1;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -27,7 +29,7 @@ function mergeRecs(a, b) {
   for (const [k, v] of Object.entries(nu)) if (has(v)) out[k] = v;
   const ids = new Set(nu.notes.map(x => x.id)); out.notes = [...nu.notes, ...old.notes.filter(x => !ids.has(x.id))];
   out.tags = [...new Set([...(old.tags || []), ...(nu.tags || [])])]; out.edits = old.edits || nu.edits ? { ...(old.edits || {}), ...(nu.edits || {}) } : null;
-  out.plays = mergePlays(old.plays, nu.plays); return out;
+  out.plays = mergePlays(old.plays, nu.plays); return mergeLove(out, old, nu);
 }
 
 // Play counts per source: an entry is only ever replaced by a newer collection from the same source.
@@ -57,16 +59,22 @@ function importable(rec) {
   if (Array.isArray(r.plays)) r.plays = r.plays.filter(p => typeof p?.source === 'string').map(cleanPlays); else delete r.plays;
   return r;
 }
-const blank = key => ({ key, rating: 0, status: '', tags: [], notes: [], provenance: null, fingerprint: null, edits: null, defects: [], updated: 0 });
+const blank = key => ({ key, rating: 0, loved: false, lovedAt: 0, status: '', tags: [], notes: [], provenance: null, fingerprint: null, edits: null, defects: [], updated: 0 });
 export class NotesStore extends EventTarget {
   constructor(backend = new MemoryBackend()) { super(); this.b = backend; }
-  async get(key) { return (await this.b.get('t:' + key)) || blank(key); }
+  async get(key) { const held = await this.b.get('t:' + key); return held ? withLove(held) : blank(key); }
   // read-modify-write ops run one at a time, so two quick edits (e.g. a select then a text field) never overwrite each other
   _q = Promise.resolve(); _lock(fn) { const run = this._q.then(fn, fn); this._q = run.catch(() => {}); return run; }
   async _save(rec, { touch = true } = {}) { if (touch) rec.updated = Date.now(); await this.b.put('t:' + rec.key, rec); this.dispatchEvent(new CustomEvent('change', { detail: rec.key })); return rec; }
   async setRating(key, n) { const r = await this.get(key); r.rating = Math.max(0, Math.min(5, Math.round(n * 2) / 2)); return this._save(r); }   // half stars
   async setStatus(key, st) { const r = await this.get(key); r.status = st || ''; return this._save(r); }
-  async setTags(key, tags) { const r = await this.get(key); r.tags = [...new Set(tags.map(s => s.trim()).filter(Boolean))]; return this._save(r); }
+  async setTags(key, tags) {
+    const r = await this.get(key), next = [...new Set(tags.map(s => s.trim()).filter(Boolean))], tagged = next.includes(LOVED_TAG);
+    if (tagged !== r.loved) Object.assign(r, { loved: tagged, lovedAt: Date.now() });      // an older player or a server says it with the tag
+    r.tags = next; return this._save(r);
+  }
+  // A love, chosen at `at` (a device's choice carries its own time). It doesn't move `updated`, which decides ratings.
+  async setLoved(key, loved, at = Date.now()) { const r = await this.get(key); return this._save(withLove({ ...r, loved: !!loved, lovedAt: at }), { touch: false }); }
   async _setProv(key, p) { const r = await this.get(key); r.provenance = p && { kind: PROVENANCE_KINDS.includes(p.kind) ? p.kind : 'other', date: p.date || '', device: p.device || '', venue: p.venue || '', source: p.source || '', note: p.note || '' }; return this._save(r); }
   async patchProvenance(key, patch) { const r = await this.get(key); return this._setProv(key, { ...(r.provenance || { kind: 'other' }), ...patch }); }
   setProvenance(key, p) { return this._setProv(key, p); }   // merges against what is stored, not a stale view
@@ -99,10 +107,10 @@ export class NotesStore extends EventTarget {
   async editNote(key, id, patch) { const r = await this.get(key), n = r.notes.find(x => x.id === id); if (n) Object.assign(n, patch, { id }); return this._save(r); }
   async removeNote(key, id) { const r = await this.get(key); r.notes = r.notes.filter(x => x.id !== id); return this._save(r); }
   async timeline(key) { return (await this.get(key)).notes.filter(n => n.at != null).sort((a, b) => a.at - b.at); }
-  async allTags() { const c = new Map(); for (const { key, value } of await this.b.all()) if (key.startsWith('t:')) for (const g of value.tags || []) c.set(g, (c.get(g) || 0) + 1); return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); }
-  async find({ minRating = 0, tag, text, status } = {}) { const q = text?.toLowerCase(); return (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => x.value).filter(r => r.rating >= minRating && (!tag || r.tags.includes(tag)) && (!status || r.status === status) && (!q || r.notes.some(n => n.text.toLowerCase().includes(q)) || (r.provenance && JSON.stringify(r.provenance).toLowerCase().includes(q)))); }
+  async allTags() { const c = new Map(); for (const { key, value } of await this.b.all()) if (key.startsWith('t:')) for (const g of value.tags || []) if (g !== LOVED_TAG) c.set(g, (c.get(g) || 0) + 1); return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); }
+  async find({ minRating = 0, tag, text, status, loved = false } = {}) { const q = text?.toLowerCase(); return (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => withLove(x.value)).filter(r => (!loved || r.loved) && r.rating >= minRating && (!tag || r.tags.includes(tag)) && (!status || r.status === status) && (!q || r.notes.some(n => n.text.toLowerCase().includes(q)) || (r.provenance && JSON.stringify(r.provenance).toLowerCase().includes(q)))); }
 
-  async export() { const recs = (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => x.value).filter(r => r.rating || r.status || r.tags.length || r.notes.length || r.provenance || r.edits || r.defects?.length || r.plays?.length); const pl = (await this.b.all()).filter(x => x.key.startsWith('p:')).map(x => x.value); return { format: NOTES_FORMAT, version: NOTES_VERSION, exported: new Date().toISOString(), tracks: recs, playlists: pl }; }
+  async export() { const recs = (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => x.value).filter(r => r.rating || r.status || r.tags.length || r.notes.length || r.provenance || r.edits || r.defects?.length || r.plays?.length || r.lovedAt); const pl = (await this.b.all()).filter(x => x.key.startsWith('p:')).map(x => x.value); return { format: NOTES_FORMAT, version: NOTES_VERSION, exported: new Date().toISOString(), tracks: recs, playlists: pl }; }
   // Merge: newer record wins per track; notes are unioned by id so two devices don't lose each other's work.
   async import(doc) {
     if (!doc || doc.format !== NOTES_FORMAT) throw new Error('not a bootleg notes file'); if (doc.version > NOTES_VERSION) throw new Error('notes file is from a newer bootleg');
@@ -110,7 +118,7 @@ export class NotesStore extends EventTarget {
     // record stored here would break the Notes and Playlists pages for good.
     const tracks = (doc.tracks || []).filter(r => typeof r?.key === 'string').map(importable), playlists = (doc.playlists || []).filter(p => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.items));
     let added = 0, merged = 0;
-    for (const inc of tracks) { const cur = await this.b.get('t:' + inc.key); if (!cur) { await this.b.put('t:' + inc.key, { ...blank(inc.key), ...inc }); added++; continue; } const ids = new Set(cur.notes.map(n => n.id)), newer = inc.updated > cur.updated, out = newer ? { ...cur, ...inc } : cur; out.notes = [...cur.notes, ...(inc.notes || []).filter(n => !ids.has(n.id))]; out.tags = [...new Set([...cur.tags, ...(inc.tags || [])])]; out.plays = mergePlays(cur.plays, inc.plays); await this.b.put('t:' + inc.key, out); merged++; }
+    for (const inc of tracks) { const cur = await this.b.get('t:' + inc.key); if (!cur) { await this.b.put('t:' + inc.key, withLove({ ...blank(inc.key), ...inc })); added++; continue; } const ids = new Set(cur.notes.map(n => n.id)), newer = inc.updated > cur.updated, out = newer ? { ...cur, ...inc } : cur; out.notes = [...cur.notes, ...(inc.notes || []).filter(n => !ids.has(n.id))]; out.tags = [...new Set([...cur.tags, ...(inc.tags || [])])]; out.plays = mergePlays(cur.plays, inc.plays); await this.b.put('t:' + inc.key, mergeLove(out, cur, inc)); merged++; }
     for (const p of playlists) await this.b.put('p:' + p.id, p);
     this.dispatchEvent(new CustomEvent('change', { detail: '*' })); return { added, merged, playlists: playlists.length };
   }
@@ -133,12 +141,13 @@ export class NotesStore extends EventTarget {
   }
 
   // ---- playlists: entries are track keys + a human line so a list survives a missing library (resolved by key, then fingerprint, then "artist - title")
-  async savePlaylist({ id = uid(), name, items, server }) { const p = { id, name, items, updated: Date.now(), ...(server ? { server } : {}) }; await this.b.put('p:' + id, p); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); return p; }
+  async setPlaylistLoved(id, loved) { const p = await this.b.get('p:' + id); if (!p) return; await this.b.put('p:' + id, { ...p, loved: !!loved, lovedAt: Date.now() }); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); }
+  async savePlaylist({ id = uid(), name, items, server }) { const held = await this.b.get('p:' + id), love = held?.lovedAt ? { loved: held.loved, lovedAt: held.lovedAt } : {}; const p = { id, name, items, updated: Date.now(), ...love, ...(server ? { server } : {}) }; await this.b.put('p:' + id, p); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); return p; }
   async playlists() { return (await this.b.all()).filter(x => x.key.startsWith('p:')).map(x => x.value).sort((a, b) => a.name.localeCompare(b.name)); }
   async deletePlaylist(id) { await this.b.del('p:' + id); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); }
 }
 
-for (const n of ['setPlays', 'setPlaysMany', 'setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
+for (const n of ['setLoved', 'setPlays', 'setPlaysMany', 'setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
 
 // ---- M3U / M3U8 (the interchange format every other player speaks)
 export function toM3U(name, tracks, { relativeTo = '' } = {}) {

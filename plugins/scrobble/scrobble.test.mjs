@@ -38,6 +38,7 @@ t('a track counts after half its length, at most 4 minutes; 30 s or shorter neve
   let lbDown = true;
   const fetchMock = async (url, init = {}) => {
     calls.push({ url, init }); const json = (o, status = 200) => ({ ok: status < 400, status, headers: new Map(), json: async () => o, text: async () => JSON.stringify(o) });
+    if (url.endsWith('/1/feedback/recording-feedback')) return json({ status: 'ok' });
     if (url.endsWith('/1/validate-token')) return json({ valid: init.headers.Authorization === 'Token LBTOK', user_name: 'lbuser' });
     if (url.endsWith('/1/submit-listens')) return lbDown ? json({}, 503) : json({ status: 'ok' });
     if (url.startsWith('https://ws.audioscrobbler.com')) { const p = new URLSearchParams(init.body); return json(p.get('method') === 'track.scrobble' ? { scrobbles: { '@attr': { accepted: 1, ignored: 0 } } } : {}); }
@@ -58,6 +59,10 @@ t('a track counts after half its length, at most 4 minutes; 30 s or shorter neve
   now += 61000; await flush(); t('after the wait it is sent', queue.count('listenbrainz') === 0 && set.get('queue').length === 0);
   player.item = { kind: 'render', title: 'Demo', artist: 'Me', duration: 100 }; for (let i = 0; i <= 60; i++) { player._pos = i; tick(); now += 1000; }
   t('stem sets are left out unless chosen', queue.count() === 0 && !calls.some(c => (c.init.body || '').includes('Demo')));
+  set.set('loves', true); calls.length = 0; await inst._test.sendLove({ kind: 'track', title: 'Live Song', artist: 'Band', mbRecordingId: 'rec-9' }, true);
+  t('a love goes to both services', calls.some(c => c.url.endsWith('/1/feedback/recording-feedback') && JSON.parse(c.init.body).score === 1) && calls.some(c => (c.init.body || '').includes('method=track.love')), calls.map(c => c.url).join(' '));
+  set.set('loves', false); calls.length = 0; await inst._test.sendLove({ kind: 'track', title: 'Live Song', artist: 'Band' }, true);
+  t('and not at all unless chosen', calls.length === 0);
   t('status line', /ListenBrainz \(lbuser\)/.test(inst.status()));
   inst.stop(); Date.now = realNow; }
 

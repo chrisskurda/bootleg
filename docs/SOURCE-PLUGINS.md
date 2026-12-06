@@ -17,7 +17,7 @@ export const myService = {
   fetch(session, url, init) → Response,        // optional: authenticated fetch (blob fallback)
   playlists(session) → [{ id, name, owner, items: [itemId] }],  // optional: copies shown in Playlists, refreshed each sync
   setRating(session, itemId, stars),           // optional: whole stars 0–5; bootleg ratings then sync both ways
-  setStarred(session, itemId, on),             // optional: the server's star/favourite ↔ the bootleg tag "starred"
+  setStarred(session, itemId, on),             // optional: the server's star/favourite ↔ a love in bootleg (the tag "starred")
   halfStars: true,                             // optional: the service keeps half stars (setRating gets 3.5; otherwise whole stars)
   offline: true,                               // optional: the service's terms allow keeping copies (Settings → Offline, device sync)
   download(session, item, quality) → { url, ext, quality, headers?, bytes? },   // with offline: where to fetch a copy;

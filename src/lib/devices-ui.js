@@ -175,7 +175,7 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
 
   async function check(m) {
     const s = st(m.volume); s.confirm = false; s.msg = '';
-    if (!hasSelection(m)) { s.plan = null; s.msg = 'Nothing is chosen for this device yet: tick one or more playlists below, or pick “Also rated” / “Also starred”.'; paint(); return null; }
+    if (!hasSelection(m)) { s.plan = null; s.msg = 'Nothing is chosen for this device yet: tick one or more playlists below, or pick “Also rated” / “Also loved”.'; paint(); return null; }
     s.busy = 'Checking…'; paint();
     try {
       const sel = await selection(m);
@@ -349,7 +349,7 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
       row('Mode', MODES[m.mode]?.hint, h('select', { onchange: e => set(m, { mode: e.target.value }) }, ...Object.entries(MODES).map(([k, x]) => h('option', { value: k, selected: k === m.mode }, x.label)))),
       h('div', { class: 'srow col' }, h('span', {}, h('b', {}, 'Playlists'), h('small', {}, `Copied in this order, first ones first when space runs out. Each is also written to the device as an .m3u8. “${forDevice(m).name}” and “${ALL.name}” are this device’s own: add artists, albums or tracks to them here or with → device in the library.`)), plBoxes),
       row('Also rated', 'Every track with at least this rating.', h('select', { onchange: e => set(m, { select: { ...sel, min_rating: +e.target.value } }) }, ...Object.entries(RATINGS).map(([k, l]) => h('option', { value: k, selected: +k === (+sel.min_rating || 0) }, l)))),
-      row('Also starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
+      row('Also loved', 'Tracks with a heart (a server’s favourites too).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
       row('Also recently added', 'Tracks that appeared in the library lately.', selectNumber('recent_days', [[0, 'Off'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']])),
       row('Also most played', 'By the play history and imported counts.', selectNumber('most_played', [[0, 'Off'], [50, 'Top 50'], [100, 'Top 100'], [500, 'Top 500']])),
       offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(/[:(]/)[0].trim() || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',

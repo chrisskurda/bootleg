@@ -4,6 +4,7 @@
 // A card's selection lives in its own .bootleg/device.toml (so it travels with the card): `playlists` (names) and
 // `select` ({ min_rating, starred, recent_days, most_played }). Stem sets go as their mix + metadata unless `stems` is on.
 import { historyEntry, playerOfFile } from './play-history.js';
+import { LOVED_TAG, shownTags, keepLove } from './love-merge.js';
 import { addedWithin, mostPlayed, serverOfKey } from './play-stats.js';
 
 const META_FILES = ['manifest.json', 'clips.json', 'provenance.json', 'musicset.json'];
@@ -147,8 +148,14 @@ export async function mergeOutbox(store, files, { history, known = () => true })
         if (e.ts > (rec.updated || 0)) { await store.setRating(key, +e.stars || 0); r.ratings++; } else r.older++;
         break;
       case 'tags':
-        // `remove` takes tags off (a star removed on the player); older players only ever add
-        if (Array.isArray(e.tags) || Array.isArray(e.remove)) { const off = new Set(e.remove || []); await store.setTags(key, [...(rec.tags || []).filter(x => !off.has(x)), ...(e.tags || [])]); r.tags++; }
+        // `remove` takes tags off; older players only ever add
+        if (Array.isArray(e.tags) || Array.isArray(e.remove)) {
+          const add = e.tags || [], off = new Set(e.remove || []), love = add.includes(LOVED_TAG) ? true : off.has(LOVED_TAG) ? false : null;
+          // a love travels as a tag (device format §6) but is a choice with a time: an older one doesn't undo a newer
+          if (love !== null) { if (e.ts > (rec.lovedAt || 0)) await store.setLoved(key, love, e.ts); else r.older++; }
+          if ([...add, ...off].some(x => x !== LOVED_TAG)) { const held = await store.get(key); await store.setTags(key, keepLove([...shownTags(held.tags).filter(x => !off.has(x)), ...shownTags(add)], held)); }
+          r.tags++;
+        }
         break;
       case 'note': {
         const at = e.at ?? null, to = e.to ?? null, text = clean(e.text);
