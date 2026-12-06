@@ -3,11 +3,14 @@
 // The reader only fetches the byte ranges it needs, so a 200 MB flac is never loaded whole.
 //
 //   readTags(reader) -> { title, artist, albumArtist, album, year, track, trackTotal, disc, genre, bpm, key, lyrics, comment, composer, duration, cover }
+//     and the fields listed in tag-extras.js
 //   reader = { size, read(offset, length) -> Promise<Uint8Array> }        cover = { mime, data: Uint8Array } | null
 //   bufferReader(uint8array) makes a reader over bytes in memory.
 
 export const bufferReader = u8 => ({ size: u8.length, read: async (o, l) => u8.subarray(o, Math.min(u8.length, o + l)) });
 export const blobReader = blob => ({ size: blob.size, read: async (o, l) => new Uint8Array(await blob.slice(o, Math.min(blob.size, o + l)).arrayBuffer()) });
+
+import { extrasFrom, spelledName } from './tag-extras.js';
 
 const ascii = (u, a, b) => String.fromCharCode(...u.subarray(a, b));
 const be32 = (u, o) => ((u[o] * 0x1000000) + (u[o + 1] << 16) + (u[o + 2] << 8) + u[o + 3]) >>> 0;
@@ -43,11 +46,13 @@ async function readID3v2(r) {
     else if (id === 'TXXX') { const e = d[0], [a, b] = endOfText(d, 1, e), key = clean(decodeText(e, d.subarray(1, a))).toUpperCase(), val = clean(decodeText(e, d.subarray(b))); if (key && val) t['TXXX:' + key] = val; }
     else if (id === 'USLT') { const e = d[0], [, b] = endOfText(d, 4, e); t.USLT = clean(decodeText(e, d.subarray(b))); }
     else if (id === 'COMM') { const e = d[0], [, b] = endOfText(d, 4, e); t.COMM = clean(decodeText(e, d.subarray(b))); }
+    else if (id === 'UFID') { const [a, b] = endOfText(d, 0, 0); if (ascii(d, 0, a) === 'http://musicbrainz.org') t.UFID = clean(ascii(d, b, d.length)); }
     else if (id === 'APIC') { const e = d[0]; let i = 1; while (i < d.length && d[i] !== 0) i++; const mime = ascii(d, 1, i) || 'image/jpeg', type = d[i + 1], [, b] = endOfText(d, i + 2, e); pics.push({ type, mime: /^image\//.test(mime) ? mime : 'image/' + mime.toLowerCase(), data: d.subarray(b).slice() }); }
   }
-  const pic = pics.find(x => x.type === 3) || pics[0], [trk, trkTotal] = parseNum(t.TRCK), [disc] = parseNum(t.TPOS);
+  const pic = pics.find(x => x.type === 3) || pics[0], [trk, trkTotal] = parseNum(t.TRCK), [disc, discTotal] = parseNum(t.TPOS);
+  const extras = extrasFrom(name => (name === 'ISRC' ? t.TSRC : name === 'COMPILATION' ? t.TCMP : t['TXXX:' + spelledName(name)] || (name === 'MUSICBRAINZ_TRACKID' ? t.UFID : undefined)));
   // BPM and key: many taggers (and ffmpeg) write them as TXXX frames instead of TBPM / TKEY, so both forms are read
-  return { title: t.TIT2, artist: t.TPE1, albumArtist: t.TPE2, album: t.TALB, year: (t.TDRC || t.TYER || '').slice(0, 4), track: trk, trackTotal: trkTotal, disc, genre: t.TCON, bpm: parseFloat(t.TBPM || t['TXXX:BPM']) || undefined, key: t.TKEY || t['TXXX:INITIALKEY'] || t['TXXX:KEY'], lyrics: t.USLT, comment: t.COMM, composer: t.TCOM, cover: pic ? { mime: pic.mime, data: pic.data } : null };
+  return { title: t.TIT2, artist: t.TPE1, albumArtist: t.TPE2, album: t.TALB, year: (t.TDRC || t.TYER || '').slice(0, 4), track: trk, trackTotal: trkTotal, disc, genre: t.TCON, bpm: parseFloat(t.TBPM || t['TXXX:BPM']) || undefined, key: t.TKEY || t['TXXX:INITIALKEY'] || t['TXXX:KEY'], lyrics: t.USLT, comment: t.COMM, composer: t.TCOM, discTotal, ...extras, cover: pic ? { mime: pic.mime, data: pic.data } : null };
 }
 async function readID3v1(r) {
   if (r.size < 128) return null; const u = await r.read(r.size - 128, 128); if (ascii(u, 0, 3) !== 'TAG') return null;
@@ -66,21 +71,21 @@ function flacPicture(u) {
   return { type, mime: mime || 'image/jpeg', data: u.subarray(p, p + n).slice() };
 }
 function fromVorbis(v, pics, duration) {
-  const one = k => first(...(v[k] || [])), [trk, trkTotal] = parseNum(one('TRACKNUMBER')), [disc] = parseNum(one('DISCNUMBER')), pic = pics.find(x => x.type === 3) || pics[0];
+  const one = k => first(...(v[k] || [])), [trk, trkTotal] = parseNum(one('TRACKNUMBER')), [disc, ofDiscs] = parseNum(one('DISCNUMBER')), pic = pics.find(x => x.type === 3) || pics[0];
   return { title: one('TITLE'), artist: (v.ARTIST || []).join(' / ') || undefined, albumArtist: one('ALBUMARTIST'), album: one('ALBUM'), year: (one('DATE') || one('YEAR') || '').slice(0, 4), track: trk, trackTotal: first(parseNum(one('TRACKTOTAL') || one('TOTALTRACKS'))[0], trkTotal),
-    disc, genre: one('GENRE'), bpm: parseFloat(one('BPM')) || undefined, key: one('INITIALKEY') || one('KEY'), lyrics: one('LYRICS') || one('UNSYNCEDLYRICS'), comment: one('COMMENT') || one('DESCRIPTION'), composer: one('COMPOSER'), duration, cover: pic ? { mime: pic.mime, data: pic.data } : null };
+    disc, genre: one('GENRE'), bpm: parseFloat(one('BPM')) || undefined, key: one('INITIALKEY') || one('KEY'), lyrics: one('LYRICS') || one('UNSYNCEDLYRICS'), comment: one('COMMENT') || one('DESCRIPTION'), composer: one('COMPOSER'), discTotal: first(parseNum(one('DISCTOTAL') || one('TOTALDISCS'))[0], ofDiscs), ...extrasFrom(one), duration, cover: pic ? { mime: pic.mime, data: pic.data } : null };
 }
 async function readFlac(r) {
   if (ascii(await r.read(0, 4), 0, 4) !== 'fLaC') return null;
-  let off = 4, duration, vc = {}; const pics = [];
+  let off = 4, duration, audio = {}, vc = {}; const pics = [];
   for (let n = 0; n < 64 && off + 4 <= r.size; n++) {
     const h = await r.read(off, 4), last = h[0] & 0x80, type = h[0] & 0x7f, len = (h[1] << 16) | (h[2] << 8) | h[3]; off += 4;
-    if (type === 0) { const d = await r.read(off, 34), sr = (d[10] << 12) | (d[11] << 4) | (d[12] >> 4), total = (d[13] & 0xf) * 2 ** 32 + be32(d, 14); if (sr) duration = total / sr; }
+    if (type === 0) { const d = await r.read(off, 34), sr = (d[10] << 12) | (d[11] << 4) | (d[12] >> 4), total = (d[13] & 0xf) * 2 ** 32 + be32(d, 14); if (sr) { duration = total / sr; audio = { sampleRate: sr, channels: ((d[12] >> 1) & 7) + 1, bitDepth: (((d[12] & 1) << 4) | (d[13] >> 4)) + 1, bitrate: duration ? Math.round(r.size * 8 / duration / 1000) : undefined }; } }
     else if (type === 4 && len < (4 << 20)) vc = vorbisComments(await r.read(off, len));
     else if (type === 6 && len < (24 << 20)) pics.push(flacPicture(await r.read(off, len)));
     off += len; if (last) break;
   }
-  return fromVorbis(vc, pics, duration);
+  return { ...fromVorbis(vc, pics, duration), ...audio };
 }
 
 // ------------------------------------------------------------------ MP4 / M4A
@@ -94,14 +99,16 @@ async function readMp4(r) {
   if (!moov) return {}; const u = await r.read(moov.off + moov.header, Math.min(moov.size - moov.header, 48 << 20)), end = u.length;
   let duration; const mv = find(u, 0, end, 'mvhd'); if (mv) { const v = u[mv.start], ts = be32(u, mv.start + (v === 1 ? 20 : 12)), d = v === 1 ? be32(u, mv.start + 24) * 2 ** 32 + be32(u, mv.start + 28) : be32(u, mv.start + 16); if (ts) duration = d / ts; }
   const t = {}; let cover = null; const ud = find(u, 0, end, 'udta'), mt = ud && find(u, ud.start, ud.end, 'meta'), il = mt && find(u, mt.start + 4, mt.end, 'ilst');
+  const freeform = {};      // `----` atoms: a name and a value of their own
   if (il) for (const it of atoms(u, il.start, il.end)) {
+    if (it.type === '----') { const name = find(u, it.start, it.end, 'name'), value = find(u, it.start, it.end, 'data'); if (name && value) freeform[new TextDecoder().decode(u.subarray(name.start + 4, name.end)).toUpperCase()] = new TextDecoder().decode(u.subarray(value.start + 8, value.end)); continue; }
     const d = find(u, it.start, it.end, 'data'); if (!d) continue; const flag = be32(u, d.start) & 0xffffff, pay = u.subarray(d.start + 8, d.end);
     if (it.type === 'covr') { cover = { mime: flag === 14 ? 'image/png' : 'image/jpeg', data: pay.slice() }; continue; }
     const key = it.type.replace(/©/g, '(c)'); t[key] = flag === 1 || flag === 0 && it.type !== 'trkn' && it.type !== 'disk' && it.type !== 'tmpo' ? new TextDecoder('utf-8').decode(pay) : pay;
   }
-  const txt = k => (typeof t[k] === 'string' ? clean(t[k]) : undefined), trkn = t.trkn instanceof Uint8Array ? [(t.trkn[2] << 8) | t.trkn[3], (t.trkn[4] << 8) | t.trkn[5] || undefined] : [], disk = t.disk instanceof Uint8Array ? (t.disk[2] << 8) | t.disk[3] : undefined, tmpo = t.tmpo instanceof Uint8Array ? (t.tmpo[0] << 8) | t.tmpo[1] : undefined;
+  const txt = k => (typeof t[k] === 'string' ? clean(t[k]) : undefined), trkn = t.trkn instanceof Uint8Array ? [(t.trkn[2] << 8) | t.trkn[3], (t.trkn[4] << 8) | t.trkn[5] || undefined] : [], disk = t.disk instanceof Uint8Array ? (t.disk[2] << 8) | t.disk[3] : undefined, diskTotal = t.disk instanceof Uint8Array ? (t.disk[4] << 8) | t.disk[5] || undefined : undefined, tmpo = t.tmpo instanceof Uint8Array ? (t.tmpo[0] << 8) | t.tmpo[1] : undefined;
   return { title: txt('(c)nam'), artist: txt('(c)ART'), albumArtist: txt('aART'), album: txt('(c)alb'), year: (txt('(c)day') || '').slice(0, 4), track: trkn[0] || undefined, trackTotal: trkn[1], disc: disk || undefined, genre: txt('(c)gen'), bpm: tmpo || undefined,
-    lyrics: txt('(c)lyr'), comment: txt('(c)cmt'), composer: txt('(c)wrt'), duration, cover };
+    lyrics: txt('(c)lyr'), comment: txt('(c)cmt'), composer: txt('(c)wrt'), discTotal: diskTotal, ...extrasFrom(name => (name === 'COMPILATION' ? (t.cpil instanceof Uint8Array ? t.cpil[0] : undefined) : freeform[spelledName(name)])), duration, cover };
 }
 
 // ------------------------------------------------------------------ entry point

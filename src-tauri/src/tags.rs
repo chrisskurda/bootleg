@@ -21,6 +21,49 @@ pub struct Tags {
     #[serde(skip_serializing_if = "Option::is_none")] pub key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] pub duration: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")] pub cover_key: Option<String>,
+    #[serde(flatten)] pub extra: Extra,
+}
+
+/// The fields listed in src/lib/tag-extras.js.
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    #[serde(skip_serializing_if = "Option::is_none")] pub composer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub comment: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub lyrics: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub disc_total: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub compilation: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub isrc: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mb_recording_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mb_track_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mb_release_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mb_release_group_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mb_artist_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mb_album_artist_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub replay_gain_track: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub replay_gain_album: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub replay_peak_track: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub replay_peak_album: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub sample_rate: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub bit_depth: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub channels: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub bitrate: Option<u32>,
+}
+
+/// "-6.48 dB" or "0.98765": the leading number.
+fn number(s: Option<&str>) -> Option<f64> { s?.split_whitespace().next()?.parse::<f64>().ok().filter(|n| n.is_finite()) }
+
+fn read_extra(tag: &lofty::tag::Tag, out: &mut Extra) {
+    let text = |key: ItemKey| clean(tag.get_string(&key));
+    out.composer = text(ItemKey::Composer); out.comment = text(ItemKey::Comment); out.lyrics = text(ItemKey::Lyrics);
+    out.disc_total = tag.disk_total();
+    out.compilation = tag.get_string(&ItemKey::FlagCompilation).filter(|v| matches!(v.trim(), "1" | "true")).map(|_| true);
+    out.isrc = text(ItemKey::Isrc);
+    out.mb_recording_id = text(ItemKey::MusicBrainzRecordingId); out.mb_track_id = text(ItemKey::MusicBrainzTrackId);
+    out.mb_release_id = text(ItemKey::MusicBrainzReleaseId); out.mb_release_group_id = text(ItemKey::MusicBrainzReleaseGroupId);
+    out.mb_artist_id = text(ItemKey::MusicBrainzArtistId); out.mb_album_artist_id = text(ItemKey::MusicBrainzReleaseArtistId);
+    out.replay_gain_track = number(tag.get_string(&ItemKey::ReplayGainTrackGain)); out.replay_gain_album = number(tag.get_string(&ItemKey::ReplayGainAlbumGain));
+    out.replay_peak_track = number(tag.get_string(&ItemKey::ReplayGainTrackPeak)); out.replay_peak_album = number(tag.get_string(&ItemKey::ReplayGainAlbumPeak));
 }
 #[derive(Serialize)]
 pub struct Cover { pub mime: String, pub data_b64: String }
@@ -43,13 +86,16 @@ fn cover_key(data: &[u8]) -> String {
 
 fn read_one(path: &Path, known: &HashMap<String, ()>, covers: &Mutex<HashMap<String, Cover>>) -> Option<Tags> {
     let tf = Probe::open(path).ok()?.options(ParseOptions::new().read_properties(true).read_cover_art(true)).read().ok()?;
-    let mut t = Tags { duration: Some(tf.properties().duration().as_secs_f64()).filter(|d| *d > 0.0), ..Default::default() };
+    let audio = tf.properties();
+    let mut t = Tags { duration: Some(audio.duration().as_secs_f64()).filter(|d| *d > 0.0), ..Default::default() };
+    t.extra.sample_rate = audio.sample_rate(); t.extra.bit_depth = audio.bit_depth(); t.extra.channels = audio.channels(); t.extra.bitrate = audio.audio_bitrate();
     if let Some(tag) = tf.primary_tag().or_else(|| tf.first_tag()) {
         t.title = clean(tag.title()); t.artist = clean(tag.artist()); t.album = clean(tag.album()); t.genre = clean(tag.genre());
         t.album_artist = clean(tag.get_string(&ItemKey::AlbumArtist)); t.year = tag.year().map(|y| y.to_string()).or_else(|| clean(tag.get_string(&ItemKey::RecordingDate)).map(|d| d.chars().take(4).collect()));
         t.track = tag.track(); t.track_total = tag.track_total(); t.disc = tag.disk();
         t.bpm = tag.get_string(&ItemKey::IntegerBpm).or_else(|| tag.get_string(&ItemKey::Bpm)).and_then(|b| b.trim().parse::<f64>().ok());
         t.key = clean(tag.get_string(&ItemKey::InitialKey));
+        read_extra(tag, &mut t.extra);
         if let Some(pic) = tag.pictures().iter().find(|p| p.pic_type() == lofty::picture::PictureType::CoverFront).or_else(|| tag.pictures().first()) {
             let d = pic.data(); if !d.is_empty() {
                 let key = cover_key(d);
@@ -178,6 +224,21 @@ mod tests {
             assert_eq!(t.genre, None, "{ext}: an empty value removes the field"); assert!(t.duration.unwrap_or(0.0) > 1.5, "{ext}: audio intact");
             assert!(!dir.join(format!(".bootleg-tmp-t.{ext}")).exists(), "{ext}: no temp file left");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Needs ffmpeg for the fixture (skipped without it). The same names are asserted for the page reader in tests/tags.test.mjs.
+    #[test]
+    fn extra_fields_are_read() {
+        let dir = std::env::temp_dir().join(format!("bootleg-tagx-{}", std::process::id())); let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("x.flac");
+        let mut c = std::process::Command::new("ffmpeg"); c.args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "flac"]);
+        for m in ["composer=A. Writer", "ISRC=USABC2600001", "COMPILATION=1", "DISCTOTAL=2", "MUSICBRAINZ_TRACKID=rec-1", "MUSICBRAINZ_ALBUMID=rel-1", "REPLAYGAIN_TRACK_GAIN=-6.50 dB", "REPLAYGAIN_TRACK_PEAK=0.98"] { c.args(["-metadata", m]); }
+        if !c.arg(&f).status().map(|s| s.success()).unwrap_or(false) { eprintln!("ffmpeg missing: skipped"); return; }
+        let covers = Mutex::new(HashMap::new()); let t = read_one(&f, &HashMap::new(), &covers).unwrap().extra;
+        assert_eq!(t.composer.as_deref(), Some("A. Writer")); assert_eq!(t.isrc.as_deref(), Some("USABC2600001")); assert_eq!(t.compilation, Some(true)); assert_eq!(t.disc_total, Some(2));
+        assert_eq!(t.mb_recording_id.as_deref(), Some("rec-1")); assert_eq!(t.mb_release_id.as_deref(), Some("rel-1"));
+        assert_eq!(t.replay_gain_track, Some(-6.5)); assert_eq!(t.replay_peak_track, Some(0.98)); assert_eq!(t.sample_rate, Some(44100)); assert_eq!(t.channels, Some(1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,5 +1,6 @@
 // The library: plain tracks and stem renders, found in the sources you add. Tags are read in the background,
 // remembered in a persistent cache (validated by size + mtime), and .nfo files in the folders add/fill metadata.
+import { TAGS_VERSION } from './tag-extras.js';
 import { readTags } from './tags.js';
 import { AUDIO_RE, NFO_RE, PKG_RE, SIDE_RE, IMG_RE } from './source.js';
 import { parseSetName, parseTrackName, parseInfo, parseChecksums, checksumKind, readSidecar, matchSetlist, groupShows, describe, isBareTrackName, findDate, SIDECAR } from './performances.js';
@@ -77,8 +78,9 @@ export class Library extends EventTarget {
       const t = { id: 't' + (++this._n), kind: 'track', src: s, title: titleFromFile(s), artist: '', album: '', year: '', track: 0, disc: 0, genre: '', bpm: undefined, key: '', duration: undefined, coverUrl: null, tagged: false, nfo: null, libs: new Set([libId]) };
       this.tracks.push(t); this._byPath.set(s.path, t);
       const rec = this.fileCache.get(s.path);
+      // (a track cached by an older tag reader is shown as cached and read again in the background)
       if (s.meta) this._applyRemote(t, s);
-      else if (rec && rec.kind === 'track' && same(rec, s)) { this._applyTags(t, rec.data); this.stats.cached++; } else this._enqueue(() => this._loadTags(t), t);
+      else if (rec && rec.kind === 'track' && same(rec, s)) { this._applyTags(t, rec.data); this.stats.cached++; if (rec.data.v !== TAGS_VERSION && s.kind !== 'remote') this._enqueue(() => this._loadTags(t), t); } else this._enqueue(() => this._loadTags(t), t);
     }
     if (fresh.length) this._perfSoon();
     this._changed(); return { tracks: this.tracks.length, renders: this.renders.length };
@@ -152,7 +154,7 @@ export class Library extends EventTarget {
     const g = await this._tagsOf(t.src);
     const { key, url } = g.cover ? await this._coverFrom(g.cover) : g.coverKey && this._covers.has(g.coverKey) ? { key: g.coverKey, url: this._covers.get(g.coverKey) } : { key: null, url: null };
     const tags = Object.fromEntries(Object.entries(g).filter(([k, v]) => k !== 'cover' && k !== 'coverKey' && v !== undefined));
-    const data = { tags, coverKey: key }; this._applyTags(t, data); this.stats.read++; this._remember({ path: t.src.path, size: t.src.size, mtime: t.src.mtime || 0, kind: 'track', data });
+    const data = { tags, coverKey: key, v: TAGS_VERSION }; this._applyTags(t, data); this.stats.read++; this._remember({ path: t.src.path, size: t.src.size, mtime: t.src.mtime || 0, kind: 'track', data });
   }
   // Light metadata only (manifest + the mix's tags), cached like a track's tags. The heavy parts — clips.json and the stems'
   // audio — are loaded when the render is played (see loadClips and the player).

@@ -43,4 +43,13 @@ t('reads only what it needs from a large file', bytesRead < 4e6, `${(bytesRead /
   const frame = Buffer.concat([s('TIT2'), Buffer.from([0, 0, 0, 4, 0, 0]), Buffer.from([0, 0x41, 0xff, 0x42])]), body = Buffer.from([...frame].flatMap((b, i) => b === 0xff ? [b, 0] : [b]));
   const u = await readTags(bufferReader(new Uint8Array(Buffer.concat([s('ID3'), Buffer.from([3, 0, 0x80, 0, 0, 0, body.length]), body])))); t('ID3v2.3 unsynchronisation is undone', u.title === 'AÿB', JSON.stringify(u));
 }
+// the extra fields (tag-extras.js); src-tauri/src/tags.rs asserts the same for the native reader
+const X = { composer: 'A. Writer', ISRC: 'USABC2600001', COMPILATION: '1', DISCTOTAL: '2', MUSICBRAINZ_TRACKID: 'rec-1', MUSICBRAINZ_ALBUMID: 'rel-1', REPLAYGAIN_TRACK_GAIN: '-6.50 dB', REPLAYGAIN_TRACK_PEAK: '0.98' };
+{ const g = await readTags(bufferReader(make('extra.flac', ...sine, '-c:a', 'flac', ...md(X))));
+  t('flac: composer, ISRC, compilation, disc total', g.composer === 'A. Writer' && g.isrc === 'USABC2600001' && g.compilation === true && g.discTotal === 2, JSON.stringify(g));
+  t('flac: MusicBrainz ids and ReplayGain', g.mbRecordingId === 'rec-1' && g.mbReleaseId === 'rel-1' && g.replayGainTrack === -6.5 && g.replayPeakTrack === 0.98, JSON.stringify(g));
+  t('flac: what the audio is', g.sampleRate === 44100 && g.channels === 1 && g.bitDepth >= 16 && g.bitrate > 0, `${g.sampleRate} ${g.channels} ${g.bitDepth} ${g.bitrate}`); }
+{ const g = await readTags(bufferReader(make('extra.mp3', ...sine, '-c:a', 'libmp3lame', ...md({ 'MusicBrainz Album Id': 'rel-2', replaygain_track_gain: '+1.25 dB', TSRC: 'USABC2600002' }))));
+  t('mp3: ids and ReplayGain from TXXX, ISRC from TSRC', g.mbReleaseId === 'rel-2' && g.replayGainTrack === 1.25 && g.isrc === 'USABC2600002', JSON.stringify(g)); }
+
 fs.rmSync(dir, { recursive: true, force: true }); console.log(bad ? `\n${bad} FAILED` : '\nall tag tests pass'); process.exit(bad ? 1 : 0);
