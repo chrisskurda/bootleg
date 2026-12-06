@@ -49,7 +49,7 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .empty { color: var(--faint); text-align: center; padding: 56px 24px; line-height: 1.7; } .empty b { color: var(--muted); font-size: 15px; }
 
 /* track list */
-.thead, .row { display: grid; grid-template-columns: 52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 64px; gap: 10px; align-items: center; padding: 0 10px; }
+.thead, .row { display: grid; grid-template-columns: 52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 48px 64px; gap: 10px; align-items: center; padding: 0 10px; }
 .thead { position: sticky; top: 0; z-index: 2; background: var(--bg); height: 34px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid var(--line); }
 .r { text-align: right; }
 .row { height: 38px; border-radius: calc(8px * var(--r, 1)); cursor: default; content-visibility: auto; contain-intrinsic-size: 38px; }
@@ -60,6 +60,11 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .row .tm { color: var(--muted); font-family: var(--mono); font-size: 12px; text-align: right; }
 .row { position: relative; } .row .acts { display: none; } .row:hover .acts { display: inline-flex; gap: 4px; justify-content: flex-end; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); padding-left: 12px; background: var(--panel2); box-shadow: -12px 0 12px var(--panel2); }   /* on hover the buttons float over the row's right end (the time column alone is too narrow for them) */
 .row:hover .tm { visibility: hidden; }
+.row .pc { color: var(--muted); font-family: var(--mono); font-size: 12px; text-align: right; }
+.thsort { display: flex; gap: 8px; align-items: center; } .thsort select { font-size: 11px; padding: 1px 4px; text-transform: none; letter-spacing: 0; }
+#historyBody { padding: 14px 4px 40px; display: grid; gap: 12px; align-content: start; }
+.hlist { display: grid; gap: 2px; font-size: 13px; } .hrow { display: grid; grid-template-columns: 190px minmax(0,1fr) 44px 130px; gap: 10px; padding: 3px 4px; } .hrow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrow.skipped { opacity: .65; }
 .mini { background: var(--panel2); border: 1px solid var(--line); border-radius: calc(6px * var(--r, 1)); padding: 1px 7px; cursor: pointer; font-size: 11px; } .mini:hover { border-color: var(--faint); }
 
 /* albums + renders */

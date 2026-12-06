@@ -21,7 +21,7 @@ async function call(ses, method, params) {
   if (j.status !== 'ok') { const e = Object.assign(new Error(j.error?.message || 'Request failed'), { gone: j.error?.code === 70 }); throw [40, 41].includes(j.error?.code) ? transient(e) : e; } return j;
 }
 const session = config => ({ config, base: base(config.url) });
-const item = s => ({ id: String(s.id), title: s.title || s.name || 'Untitled', artist: s.artist || '', album: s.album || '', albumArtist: s.albumArtist || s.displayAlbumArtist || '', year: s.year || '', track: s.track || 0, disc: s.discNumber || 0, genre: s.genre || (s.genres?.[0]?.name) || '', duration: s.duration || 0, size: s.size || 0, suffix: s.suffix || 'mp3', changed: s.created ? Date.parse(s.created) || 0 : 0, coverId: s.coverArt || s.albumId || '', bitrate: s.bitRate || 0, rating: s.userRating || 0, starred: !!s.starred, path: s.path || '' });      // path: real only if the server reports it (Navidrome: Report Real Path)
+const item = s => ({ id: String(s.id), title: s.title || s.name || 'Untitled', artist: s.artist || '', album: s.album || '', albumArtist: s.albumArtist || s.displayAlbumArtist || '', year: s.year || '', track: s.track || 0, disc: s.discNumber || 0, genre: s.genre || (s.genres?.[0]?.name) || '', duration: s.duration || 0, size: s.size || 0, suffix: s.suffix || 'mp3', changed: s.created ? Date.parse(s.created) || 0 : 0, coverId: s.coverArt || s.albumId || '', bitrate: s.bitRate || 0, rating: s.userRating || 0, starred: !!s.starred, playCount: s.playCount || 0, lastPlayed: Date.parse(s.played) || 0, path: s.path || '' });      // path: real only if the server reports it (Navidrome: Report Real Path)
 
 export const subsonic = {
   id: 'subsonic', name: 'Subsonic / OpenSubsonic', description: 'Navidrome, Airsonic, Gonic and other Subsonic-compatible servers.',
@@ -59,6 +59,7 @@ export const subsonic = {
   },
   setRating: (ses, id, stars) => call(ses, 'setRating', { id, rating: stars }),        // whole stars 1–5; 0 clears
   setStarred: (ses, id, on) => call(ses, on ? 'star' : 'unstar', { id }),
+  reportPlay: (ses, id, at) => call(ses, 'scrobble', { id, time: at, submission: 'true' }),
   rescan: ses => call(ses, 'startScan'),                                              // after bootleg wrote tags into the server's files
   streamUrl: (ses, it) => url(ses, 'stream', { id: it.id, format: 'raw' }),
   // offline copies (src/lib/offline.js): the original file, or converted by the server (its transcoding settings decide

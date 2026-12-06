@@ -9,13 +9,13 @@ export const STAR_TAG = 'starred';
 export const serverPlaylistId = (plugin, connId, id) => `srv:${plugin}:${connId}:${id}`;
 // a server track's notes key: file:<plugin>:<connection>/<item id>#; a server stem set's: render:<plugin>:<connection>/<song id>
 const KEY_RE = /^(?:file:([\w-]+):([^/]+)\/(.+)#\d*|render:([\w-]+):([^/]+)\/([^/]+))$/;
-const parseKey = k => { const m = KEY_RE.exec(k); return m && (m[1] ? [m[1], m[2], m[3]] : [m[4], m[5], m[6]]); };
+export const parseKey = k => { const m = KEY_RE.exec(k); return m && (m[1] ? [m[1], m[2], m[3]] : [m[4], m[5], m[6]]); };
 const stars = (r, half) => (half ? Math.round((r || 0) * 2) / 2 : Math.round(r || 0));     // whole stars, unless the plugin keeps halves
 
 export class RemoteAnnotations {
   // notes: NotesStore · kv: { get(k, d), set(k, v) } · getPlugin(id) · sessionOf({ plugin, conn }) · onError(message)
-  constructor({ notes, kv, getPlugin, sessionOf, onError = () => {} }) {
-    Object.assign(this, { notes, kv, getPlugin, sessionOf, onError }); this._seen = new Map(); this._quiet = new Set();      // keys being written by a pull: not echoed back
+  constructor({ notes, kv, getPlugin, sessionOf, playSync = null, onError = () => {} }) {
+    Object.assign(this, { notes, kv, getPlugin, sessionOf, playSync, onError }); this._seen = new Map(); this._quiet = new Set();      // keys being written by a pull: not echoed back
     notes.addEventListener('change', e => { if (typeof e.detail === 'string' && KEY_RE.test(e.detail) && !this._quiet.has(e.detail)) this.push(e.detail).catch(err => this.onError(String(err.message || err))); });
   }
   seen(conn) { if (!this._seen.has(conn)) this._seen.set(conn, this.kv.get('remoteSeen.' + conn, {})); return this._seen.get(conn); }
@@ -27,6 +27,7 @@ export class RemoteAnnotations {
   // After a scan. `tracks`: [{ key, item }] for this connection's tracks (item = the plugin's Item, with rating/starred).
   async pull(plugin, connId, session, tracks) {
     const out = { ratings: 0, stars: 0, pushed: 0, playlists: 0 };
+    if (this.playSync) out.plays = await this.playSync.pull(plugin, connId, tracks);
     if (plugin.setRating || plugin.setStarred) {
       const recs = new Map((await this.notes.b.all()).filter(x => x.key.startsWith('t:')).map(x => [x.value.key, x.value])), was = this.seen(connId), push = [];
       // The memory is saved once after the walk, not per track: each save writes the whole map, which for a big library with

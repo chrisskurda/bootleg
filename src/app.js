@@ -13,7 +13,7 @@ import { albumKey } from '/lib/album-details.js';
 import { initNotes, trackKey, stars, migrateRemoteKeys } from '/lib/notes-ui.js';
 import { getSource, listSources, registerSource, unregisterSource } from '/lib/sources/index.js';
 import { scanConnection, fromIndexEntry, indexAfterScan, rootKey } from '/lib/sources/remote.js';
-import { RemoteAnnotations } from '/lib/sources/annotations.js';
+import { RemoteAnnotations } from '/lib/sources/annotations.js'; import { PlaySync, startPlayReporting } from '/lib/sources/play-sync.js';
 import { openTagEditor } from '/lib/tag-editor.js';
 import { TagFiles } from '/lib/tag-files.js';
 import { openTagReview } from '/lib/tag-files-ui.js';
@@ -33,7 +33,7 @@ import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
 import { MiniHost } from '/lib/mini-host.js';
 import { SHARE_DEFAULTS, openExternal } from '/lib/share.js';
 import { playActions, PLAY_DEFAULTS, PLAY_MODELS, ALBUM_CLICKS } from '/lib/play-actions.js';
-import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js';
+import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js'; import { TrackStats } from '/lib/play-stats.js'; import { initStatsUI } from '/lib/stats-ui.js';
 import { initOffline } from '/lib/offline-ui.js';
 import { filesFor } from '/lib/devices.js';
 import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadata.js';
@@ -73,7 +73,7 @@ function placeViz() {
 function setDrawer(open) { $('#vizDrawer').hidden = !open; $('#vizStage').classList.toggle('drawer', open); $('#vizGear').classList.toggle('on', open); }
 function show(v) {
   view = v; $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + v; }); $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === v)); placeViz();
-  syncViz(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
+  syncViz(); if (v === 'history') statsUI?.renderHistory(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
 }
 const navClick = b => { b.onclick = () => show(b.dataset.view); }; $$('.nav').forEach(navClick); $('#np').onclick = () => show('now');
 $('#vizGear').onclick = () => setDrawer($('#vizDrawer').hidden); $('#drawerClose').onclick = () => setDrawer(false);
@@ -93,18 +93,19 @@ async function loadDamaged(key) {
   repaintTrackRows();
 }
 const defectChip = t => { const d = damaged.get(trackKey(t)); return d ? h('span', { class: 'chip defchip', title: `Damaged: ${d.length} stretch${d.length === 1 ? '' : 'es'} did not read cleanly (${[...new Set(d.map(x => x.kind))].join(', ')}). See Now playing.` }, '⚠') : ''; };
+let statsUI = null;      // made once the notes and their history exist
 function trackRow(t, i) {
   return h('div', { class: 'row' + (player.item?.id === t.id ? ' playing' : ''), 'data-id': t.id, ondblclick: () => acts.activate(shown, i, true) },
     h('span', {}, h('span', { class: 'n' }, String(i + 1)), h('button', { class: 'pl', title: 'Play', onclick: () => acts.now(shown, i, true) }, '▶')),
     h('span', { class: 'tt' }, t.title, defectChip(t), videosUI?.chip(t), t.edited ? h('span', { class: 'chip', title: 'Tags edited in bootleg (the file/server is unchanged)' }, '✎') : '', t.kind === 'render' ? h('span', { class: 'chip stemchip', title: `A stem set: the mix plays instantly; ${t.stems.length} stems load on demand` }, `♫ ${t.stems.length} stems`) : ''), h('span', { class: 'muted' }, t.artist || ''), h('span', { class: 'muted' }, t.album || ''),
-    h('span', { class: 'tm' }, t.duration ? fmt(t.duration) : ''), h('span', { class: 'acts' }, t.kind === 'track' ? h('button', { class: 'mini', title: 'Edit tags (in bootleg)', onclick: () => editTags([t]) }, 'edit') : '', h('button', { class: 'mini', onclick: () => { player.enqueue([t], true); toast('Plays next'); } }, 'next'), h('button', { class: 'mini', onclick: () => { player.enqueue([t]); toast('Added to queue'); } }, '+ queue'), devices?.sendButton(() => [t]) || ''));
+    statsUI?.cell(t) || h('span'), h('span', { class: 'tm' }, t.duration ? fmt(t.duration) : ''), h('span', { class: 'acts' }, t.kind === 'track' ? h('button', { class: 'mini', title: 'Edit tags (in bootleg)', onclick: () => editTags([t]) }, 'edit') : '', h('button', { class: 'mini', onclick: () => { player.enqueue([t], true); toast('Plays next'); } }, 'next'), h('button', { class: 'mini', onclick: () => { player.enqueue([t]); toast('Added to queue'); } }, '+ queue'), devices?.sendButton(() => [t]) || ''));
 }
 const trackVL = new VirtualList({ scroller: $('#view-tracks'), container: $('#trackList'), rowH: 38, render: (t, i) => trackRow(t, i) });
 // for what a row shows besides the track itself (the ⚠ and 🎬 chips): schedule() alone redraws only after scrolling
 function repaintTrackRows() { if (trackVL.items.length) trackVL.paint(true); }
 function renderTracks() {
   const q = $('#search').value, hasDef = /(^|\s)has:defects(\s|$)/.test(q), base = hasDef ? lib.sortedTracks().filter(t => damaged.has(trackKey(t))) : lib.sortedTracks();
-  const next = lib.search(base, hasDef ? q.replace(/(^|\s)has:defects(\s|$)/, ' ').trim() : q); if (next !== shown) { shown = next; trackVL.setItems(shown); } else trackVL.schedule();
+  const found = lib.search(base, hasDef ? q.replace(/(^|\s)has:defects(\s|$)/, ' ').trim() : q), next = statsUI?.sorted(found) || found; if (next !== shown) { shown = next; trackVL.setItems(shown); } else trackVL.schedule();
   $('#emptyTracks').hidden = lib.visibleItems.length > 0; $('.thead').hidden = !lib.visibleItems.length; readShownFirst();
 }
 // While tags are still being read, the rows on screen (and what is playing) are read before the rest of the library.
@@ -710,14 +711,17 @@ async function saveText(name, text, mime, fullPath) {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove(); toast('Saved ' + name);
 }
 const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0) => acts.now(ts, i), shareOpts: () => settings, offline: () => offline });
+const trackStats = new TrackStats({ history: notes.history, notes: notes.store });
+statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
+trackStats.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } else if (view === 'history') statsUI.renderHistory(); });
 startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });      // what plays here, and when tracks appeared
-offline = initOffline({ h, lib, notes: notes.store, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
+offline = initOffline({ h, lib, notes: notes.store, stats: trackStats, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
 // server connections for devices that can reach a network (device format §5a): each with the names of its secret fields, which are read
 // from the keychain only when a sync sends them (sealed to the device: SAFE-BOOTLEG-016)
 const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ id: conn.id, plugin: conn.plugin, title: conn.title, config: conn.config, secrets: getSource(conn.plugin)?.secrets || [], kind: getSource(conn.plugin)?.name || conn.plugin })), secret: c => secrets.getJSON(connKey(c)).catch(() => null) };
-devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, history: notes.history, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers });     // players and SD cards (desktop)
+devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
@@ -759,7 +763,8 @@ setInterval(async () => {
   const due = (await tagFiles.pending()).filter(e => e.approved && !e.written); if (!due.length) return;
   const res = await tagFiles.apply(due).catch(() => []), ok = res.filter(r => r.ok && !r.skipped).length; if (ok) toast(`Wrote tag edits into ${plural(ok, 'file')}`); if (view === 'settings') paintSettings();
 }, 10 * 60000);
-const remoteAnn = new RemoteAnnotations({ notes: notes.store, kv: store, getPlugin: getSource, sessionOf, onError: m => toast('Server: ' + m, true) });
+const playSync = new PlaySync({ notes: notes.store, history: notes.history, getPlugin: getSource, sessionOf, enabledSince: () => settings.reportPlaysSince || 0, onError: m => console.warn(m) }), playReports = startPlayReporting(playSync, notes.history);
+const remoteAnn = new RemoteAnnotations({ notes: notes.store, kv: store, getPlugin: getSource, sessionOf, playSync, onError: m => toast('Server: ' + m, true) });
 
 // ------------------------------------------------------------------ desktop self-test (BOOTLEG_SELFTEST=<music dir> BOOTLEG_SELFTEST_OUT=<file>): proves the packaged app can scan, tag, stream and analyse real files
 // The CD plugin against its simulator (plugin spec §7.3): rip the scratched sample disc with the real native plugin, import

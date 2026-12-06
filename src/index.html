@@ -34,6 +34,7 @@
       <button class="nav" data-view="videos" hidden>Videos <span id="nVideos" class="count"></span></button>
       <button class="nav" data-view="shows" title="Live and studio recordings: setlists, sources, the story, sharing">Shows <span id="nShows" class="count"></span></button>
       <button class="nav" data-view="notes">Notes</button>
+      <button class="nav" data-view="history" title="What you have played">History</button>
       <button class="nav" data-view="playlists">Playlists</button>
       <button class="nav" data-view="now">Now playing</button>
       <button class="nav" data-view="viz">Visualizer</button>
@@ -43,8 +44,9 @@
     </nav>
 
     <main id="main">
+      <section id="view-history" class="view" hidden><div id="historyBody"></div></section>
       <section id="view-tracks" class="view">
-        <div class="thead"><span></span><span>Title</span><span>Artist</span><span>Album</span><span class="r">Time</span></div>
+        <div class="thead"><span></span><span class="thsort">Title <select id="trackSort" aria-label="Sort tracks"></select></span><span>Artist</span><span>Album</span><span class="r">Plays</span><span class="r">Time</span></div>
         <div id="trackList" class="rows"></div>
         <div id="emptyTracks" class="empty"><b>Add some music.</b><br>Choose a folder (or drop one here). Tags and cover art are read from the files.<br>A folder of stems (a <code>stems/</code> folder, with its mix) is one item in the list and also under <i>Stem sets</i>.</div>
       </section>

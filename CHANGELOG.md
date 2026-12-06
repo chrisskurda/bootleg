@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Your listening, on screen.** The track list has a Plays column and can sort by recently added, most played or recently played, or show what you have never played. A new History page lists what was played and can clear it. Offline copies and devices can follow "recently added" and "most played".
+- **Play counts from your servers** (Subsonic, Jellyfin, Plex) are read with each scan. *History → Report plays to your servers* (off by default) tells them what you play from now on. A play is never counted twice, including one a player streamed and reported itself.
 - **More is read from your files:** composer, comment and lyrics (now on the desktop too), disc totals, compilation, ISRC, MusicBrainz ids, ReplayGain, and sample rate, bit depth and bitrate. Now playing shows them. Files already in the library are read again in the background. ReplayGain is not applied to playback yet, and the built-in reader for the web version does not read the sample rate or bitrate of MP3 and M4A files.
 - **bootleg records what you play.** Every play and skip on this computer goes into the play history, with when, how much was heard and whether it ran to the end: a play is half the track or 4 minutes really heard. It also notes when each track first appeared in the library (tracks already there are dated by their file, marked as an estimate). Nothing shows these yet; *Export notes* includes them.
 - Connected bootleg-pod devices hand over plays made from their own folders, not only from storage they carry.

@@ -22,6 +22,7 @@
 //     async playlists(session)   → [{ id, name, owner, items: [itemId…] }]   // optional: shown (read-only) in Playlists
 //     async setRating(session, itemId, stars)          // optional, whole stars 0–5: bootleg ratings sync both ways
 //     async setStarred(session, itemId, on)            // optional: the server's favourite/star ↔ the bootleg tag "starred"
+//     async reportPlay(session, itemId, atMs)          // optional: tell the server of a play (only when the user turned that on)
 //     async rescan(session)                            // optional: ask the server to re-read its files (after bootleg wrote tags)
 //     cors: false                                        // optional: the server doesn't allow other origins (Plex). The desktop app
 //                                                         //   then plays its media through a loopback proxy (src-tauri/src/proxy.rs).
@@ -32,7 +33,7 @@
 //                                                         //   quality: 'original' | 'high' | 'saver' (MP3 320 / 128 when the service
 //                                                         //   can convert); return what you will actually send (`quality`, `ext`).
 //   }
-//   Item = { id, title, artist, album, albumArtist, year, track, disc, genre, duration, size, suffix, changed, coverId, bitrate, rating?, starred?, path? }
+//   Item = { id, title, artist, album, albumArtist, year, track, disc, genre, duration, size, suffix, changed, coverId, bitrate, rating?, starred?, playCount?, skipCount?, lastPlayed?, path? }
 //     `kind: 'video'`: a music video (title, artist, year, duration, coverId, suffix); it plays with its own sound and is
 //       linked to tracks by artist and title or by hand (src/lib/videos.js, docs/VIDEOS.md). streamUrl must give a URL a
 //       <video> element can play (MP4/H.264 + AAC is the safe choice; ask the server to convert when it can).

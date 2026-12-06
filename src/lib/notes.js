@@ -85,6 +85,14 @@ export class NotesStore extends EventTarget {
     const r = await this.get(key); r.plays = [...(r.plays || []).filter(p => p.source !== entry.source), cleanPlays(entry)];
     return this._save(r, { touch: false });      // listening is not an edit: `updated` decides whose rating is newer
   }
+  // The same for many records at once (a server's counts after a scan): one change notice for the lot.
+  async setPlaysMany(list) {
+    for (const { key, entry } of list) {
+      const r = await this.get(key); r.plays = [...(r.plays || []).filter(p => p.source !== entry.source), cleanPlays(entry)];
+      await this.b.put('t:' + key, r);
+    }
+    this.dispatchEvent(new CustomEvent('change', { detail: '*' }));
+  }
   async setFingerprint(key, fp) { const r = await this.get(key); r.fingerprint = fp; return this._save(r); }
   // A note with `at` (seconds) lives on the timeline; with `to` it covers a range; without either it is a note on the whole recording.
   async addNote(key, { text, at = null, to = null, kind = 'note' }) { const r = await this.get(key), n = { id: uid(), text, at, to, kind, created: Date.now() }; r.notes.push(n); await this._save(r); return n; }
@@ -130,7 +138,7 @@ export class NotesStore extends EventTarget {
   async deletePlaylist(id) { await this.b.del('p:' + id); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); }
 }
 
-for (const n of ['setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
+for (const n of ['setPlays', 'setPlaysMany', 'setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
 
 // ---- M3U / M3U8 (the interchange format every other player speaks)
 export function toM3U(name, tracks, { relativeTo = '' } = {}) {

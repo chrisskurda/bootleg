@@ -1,9 +1,13 @@
 // Fills the play history from this computer: what the player plays, and when each track first appeared in the library.
 import { ListenTracker, outcome } from './listening.js';
 import { historyEntry } from './play-history.js';
+import { offlineUrl } from './offline-hook.js';
 
 const PLAY_TICK_MS = 250;
 const ADDED_DELAY_MS = 2000;      // a scan reports many changes: one pass after they settle
+
+/** How a track was played: its own `file`, a `copy` of a server's, or a `stream` from the server (device format §6). */
+export const viaOf = (item, copyOf = offlineUrl) => (item.src?.kind !== 'remote' ? 'file' : copyOf(item.src.path) ? 'copy' : 'stream');
 
 /** What the history keeps about the track besides its key, so an entry still reads when the file is gone. */
 const described = item => ({ title: item.title || '', artist: item.artist || '', album: item.album || '' });
@@ -17,7 +21,7 @@ export class PlayRecorder {
     const player = this.player, item = player.video ? null : player.item;      // a music video's clock is not the track's
     const events = this.tracker.tick(item, item ? player.pos() : 0, !!item && player.playing, item ? player.dur() || item.duration : 0);
     if (events.ended) this._end(events.ended);
-    if (events.started) this._listens.set(events.started, { key: this.keyOf(events.started.item) });
+    if (events.started) this._listens.set(events.started, { key: this.keyOf(events.started.item), via: viaOf(events.started.item) });
     // a play is stored as soon as it counts, so closing the app afterwards doesn't lose it
     if (events.counted) this._store(events.counted, 'play', false);
   }
@@ -31,7 +35,7 @@ export class PlayRecorder {
     const kept = this._listens.get(listen); if (!kept) return;
     const first = !kept.entry, ts = kept.entry?.ts ?? this.now();
     kept.entry = historyEntry({
-      ...described(listen.item), key: kept.key, type, ts, startedAt: listen.startedAt,
+      ...described(listen.item), key: kept.key, via: kept.via, type, ts, startedAt: listen.startedAt,
       seconds: Math.round(listen.heard), duration: Math.round(listen.duration), complete,
     });
     const entry = kept.entry;

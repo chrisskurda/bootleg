@@ -61,7 +61,7 @@ export function plex(net, { open = () => {}, version = '0.1.0', clientId = null,
     const m = t.Media?.[0] || {}, p = m.Part?.[0] || {};
     return { id: String(t.ratingKey), title: t.title || 'Untitled', artist: t.originalTitle || t.grandparentTitle || '', albumArtist: t.grandparentTitle || '', album: t.parentTitle || '', track: t.index || 0, disc: t.parentIndex || 0,
       year: t.year || t.parentYear || '', genre: t.Genre?.[0]?.tag || '', duration: t.duration ? t.duration / 1000 : undefined, size: p.size || 0, suffix: (p.container || m.container || 'mp3').toLowerCase(), bitrate: m.bitrate || 0,
-      changed: t.updatedAt || t.addedAt || 0, coverId: t.parentThumb || t.thumb || '', rating: t.userRating ? t.userRating / 2 : 0, part: p.key || '', path: p.file || undefined, section };
+      changed: t.updatedAt || t.addedAt || 0, coverId: t.parentThumb || t.thumb || '', rating: t.userRating ? t.userRating / 2 : 0, playCount: t.viewCount || 0, skipCount: t.skipCount || 0, lastPlayed: (t.lastViewedAt || 0) * 1000, part: p.key || '', path: p.file || undefined, section };
   }
   function video(v, artist) {
     const m = v.Media?.[0] || {}, p = m.Part?.[0] || {}, container = String(p.container || m.container || '').toLowerCase();
@@ -126,6 +126,8 @@ export function plex(net, { open = () => {}, version = '0.1.0', clientId = null,
       return pool(list, 6, async p => ({ id: String(p.ratingKey), name: p.title || 'Playlist', owner: '', items: ((await listing(ses, `/playlists/${p.ratingKey}/items`)).Metadata || []).map(x => String(x.ratingKey)) }));      // 6 at a time
     },
     setRating: (ses, id, stars) => call(ses, '/:/rate', { method: 'PUT', query: { key: id, identifier: 'com.plexapp.plugins.library', rating: stars > 0 ? Math.round(stars * 2) : -1 } }),
+    // (Plex takes no time with it: a play is dated when it is reported)
+    reportPlay: (ses, id) => call(ses, '/:/scrobble', { query: { key: id, identifier: 'com.plexapp.plugins.library' } }),
     async rescan(ses) { for (const s of ((await call(ses, '/library/sections')).Directory || []).filter(d => d.type === 'artist')) await call(ses, `/library/sections/${s.key}/refresh`); },
     streamUrl: (ses, it) => media(ses, it.part),
     coverUrl: (ses, it, px = 512) => it.coverId ? media(ses, '/photo/:/transcode', { width: px, height: px, minSize: 1, upscale: 1, url: it.coverId }) : '',

@@ -19,7 +19,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, h, lib, notes, history, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
+export function initDevices({ root, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const known = () => store.get('devices.known', {});
@@ -98,7 +98,7 @@ export function initDevices({ root, h, lib, notes, history, keyOf, toast, store,
   async function selection(m) {
     const all = [...lib.tracks, ...lib.renders], byKey = new Map(all.map(t => [keyOf(t), t]));
     const doc = await notes.export(), playlists = await notes.playlists(), fetched = st(m.volume).fetched;
-    const sel = selectionFor(m, { playlists, byKey, records: doc.tracks });
+    const sel = selectionFor(m, { playlists, byKey, records: doc.tracks, stats: stats ? await stats.refresh() : new Map() });
     const localOf = src => fetched?.get(src.path) || offline?.keptPath(src, quality(m)) || null;
     const coverOf = t => { const p = t.src?.path; if (!p || t.src.kind === 'remote') return null; const im = lib.side?.get(p.slice(0, p.lastIndexOf('/')))?.images?.find(e => COVER_NAME.test(e.src.name)); return im?.src.path || null; };
     // a server track's album cover, once per album: a source the offline store fetches like the track (offline.js jobFor)
@@ -336,6 +336,8 @@ export function initDevices({ root, h, lib, notes, history, keyOf, toast, store,
     const wifiOld = m.volume.startsWith('link:') && !m.rev11;
     const where = m.owner ? `Belongs to ${ownerName(m, names)}${m.carrier && m.owner.player !== m.carrier.id ? `, carried by ${m.carrier.name}` : ''}` : '';
     const plBoxes = playlists.length ? plPicker(m, playlists) : h('span', { class: 'muted small' }, 'No playlists yet (Playlists → save the queue).');
+    const selectNumber = (field, choices) => h('select', { onchange: e => set(m, { select: { ...sel, [field]: +e.target.value } }) },
+      ...choices.map(([value, label]) => h('option', { value, selected: (+sel[field] || 0) === value }, label)));
     return h('div', { class: 'lib-card dv-card' + (m.error ? ' bad' : '') },
       h('div', { class: 'lib-head' }, h('input', { value: m.name, 'aria-label': 'Name', onchange: async e => { const old = { ...m }; await set(m, { name: e.target.value }); const r = await renamePlaylist(notes, old, m.name).catch(() => null); if (r) set(m, { playlists: (m.playlists || []).map(n => n === r.from ? r.to : n) }); } }), h('span', { class: 'chip' }, types.find(p => p.id === m.kind)?.name || (m.kind === 'generic' ? 'player' : m.kind)), h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free · bootleg: ${plural(m.files, 'file')} (${human(m.bytes)}) · synced ${ago(m.last_sync)}`)),
       bar(m),
@@ -348,6 +350,8 @@ export function initDevices({ root, h, lib, notes, history, keyOf, toast, store,
       h('div', { class: 'srow col' }, h('span', {}, h('b', {}, 'Playlists'), h('small', {}, `Copied in this order, first ones first when space runs out. Each is also written to the device as an .m3u8. “${forDevice(m).name}” and “${ALL.name}” are this device’s own: add artists, albums or tracks to them here or with → device in the library.`)), plBoxes),
       row('Also rated', 'Every track with at least this rating.', h('select', { onchange: e => set(m, { select: { ...sel, min_rating: +e.target.value } }) }, ...Object.entries(RATINGS).map(([k, l]) => h('option', { value: k, selected: +k === (+sel.min_rating || 0) }, l)))),
       row('Also starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: !!sel.starred, onchange: e => set(m, { select: { ...sel, starred: e.target.checked } }) })),
+      row('Also recently added', 'Tracks that appeared in the library lately.', selectNumber('recent_days', [[0, 'Off'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']])),
+      row('Also most played', 'By the play history and imported counts.', selectNumber('most_played', [[0, 'Off'], [50, 'Top 50'], [100, 'Top 100'], [500, 'Top 500']])),
       offline ? row('Server tracks', 'Quality of server tracks on this device. High and Space saver are converted by the server (MP3), so they fit more and play on any player.', h('select', { onchange: e => set(m, { select: { ...sel, quality: e.target.value || undefined } }) }, h('option', { value: '', selected: !sel.quality }, `Same as Offline (${QUALITIES[offline.config.quality]?.split(/[:(]/)[0].trim() || 'Original'})`), ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: sel.quality === k }, l)))) : '',
       wifiOld ? '' : row('Type', 'What plays this device. Choosing a type applies its settings (formats, converting, mode, folder, names); you can change each afterwards.',
         h('select', { onchange: async e => { const t = types.find(p => p.id === e.target.value); if (!t) return; await set(m, syncPatch(t)); toast(`${m.name}: ${t.name} settings applied`); } },

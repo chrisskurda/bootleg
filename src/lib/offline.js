@@ -6,9 +6,10 @@
 //   { on, dir, maxGB, quality: 'original'|'high'|'saver', stems, rules: [Rule…], auto, autoGB, cardFetch: 'keep'|'temp' }
 // Rule (in priority order: when space runs out, the last rules lose first):
 //   { type: 'playlist', id, name } · { type: 'album', key, name } · { type: 'track', key, name }
-//   · { type: 'rating', min } · { type: 'starred' }
+//   · { type: 'rating', min } · { type: 'starred' } · { type: 'recent', days } · { type: 'most-played', count }
 // What can be kept: server tracks whose plugin allows it (`offline: true`, src/lib/sources/plugin.js) and local files
 // (a library folder on a NAS share: the copy plays when the share isn't there).
+import { addedWithin, mostPlayed } from './play-stats.js';
 
 export const QUALITIES = {
   original: 'Original (the file as it is)',
@@ -27,6 +28,8 @@ export function ruleLabel(r) {
     case 'track': return `Track “${r.name || r.key}”`;
     case 'rating': return `Everything rated ${r.min}★ or more`;
     case 'starred': return 'Everything starred';
+    case 'recent': return `Added in the last ${r.days} days`;
+    case 'most-played': return `The ${r.count} most played`;
     default: return r.type;
   }
 }
@@ -40,13 +43,16 @@ export function moveRule(rules, r, by) {
 }
 
 /** The library items one rule asks for. ctx: { byKey, playlists, albums: Map(key → { tracks }), records } */
-export function ruleTracks(rule, { byKey, playlists = [], albums = new Map(), records = [] }) {
+export function ruleTracks(rule, { byKey, playlists = [], albums = new Map(), records = [], stats = new Map() }) {
   switch (rule.type) {
     case 'playlist': { const p = playlists.find(x => x.id === rule.id); return p ? p.items.map(k => byKey.get(typeof k === 'string' ? k : k?.key)).filter(Boolean) : []; }
     case 'album': return albums.get(rule.key)?.tracks || [];
     case 'track': { const t = byKey.get(rule.key); return t ? [t] : []; }
     case 'rating': return records.filter(r => (r.rating || 0) >= (+rule.min || 5)).map(r => byKey.get(r.key)).filter(Boolean);
     case 'starred': return records.filter(r => (r.tags || []).includes('starred')).map(r => byKey.get(r.key)).filter(Boolean);
+    case 'recent': return addedWithin(stats, +rule.days || 30).map(key => byKey.get(key)).filter(Boolean);
+    // (keys of tracks that are gone don't use up places)
+    case 'most-played': return mostPlayed(stats, Infinity).map(key => byKey.get(key)).filter(Boolean).slice(0, +rule.count || 100);
     default: return [];
   }
 }

@@ -3,9 +3,9 @@
 // It also holds the player events bootleg could not apply, because a player's copy is removed once it has been read.
 // Backends: memory (tests, self-test) or IndexedDB.
 
-export const EVENTS = 'events', HELD = 'held', ADDED = 'added', ROOTS = 'roots', META = 'meta';
-const STORES = [EVENTS, HELD, ADDED, ROOTS, META];
-const DB_NAME = 'bootleg-plays', DB_VERSION = 2;
+export const EVENTS = 'events', HELD = 'held', ADDED = 'added', ROOTS = 'roots', META = 'meta', REPORTED = 'reported';
+const STORES = [EVENTS, HELD, ADDED, ROOTS, META, REPORTED];
+const DB_NAME = 'bootleg-plays', DB_VERSION = 3;
 
 export class MemoryHistoryBackend {
   constructor() { this.stores = Object.fromEntries(STORES.map(store => [store, new Map()])); }
@@ -17,6 +17,7 @@ export class MemoryHistoryBackend {
   }
   async all(store) { return structuredClone([...this.stores[store].values()]); }
   async replace(store, item, oldId) { this.stores[store].delete(oldId); this.stores[store].set(item.id, structuredClone(item)); }
+  async clear(store) { this.stores[store].clear(); }
 }
 
 export class IdbHistoryBackend {
@@ -46,6 +47,7 @@ export class IdbHistoryBackend {
     });
   }
   all(store) { return this._run(store, 'readonly', objects => { const request = objects.getAll(); return () => request.result; }); }
+  clear(store) { return this._run(store, 'readwrite', objects => { objects.clear(); return () => undefined; }); }
   replace(store, item, oldId) { return this._run(store, 'readwrite', objects => { objects.delete(oldId); objects.put(item); return () => undefined; }); }
 }
 
@@ -128,11 +130,19 @@ export class PlayHistory extends EventTarget {
     }
     for (const entry of await this.backend.all(ADDED)) if (moves.has(entry.id)) await this._keepAdded({ ...entry, id: moves.get(entry.id) }, entry.id);
   }
+  /** Deletes every play, skip and held event. Dates added and this installation's id stay. */
+  async clear() { for (const store of [EVENTS, HELD, REPORTED]) await this.backend.clear(store); this.dispatchEvent(new CustomEvent('change')); }
+  /** Plays a server has been told of since they were recorded: `{ event, source, key, at }`. */
+  async reported() { return this.backend.all(REPORTED); }
+  async markReported({ event, source, key, at = Date.now() }) {
+    if (await this.backend.add(REPORTED, [{ id: source + '|' + event, event, source, key, at }])) this.dispatchEvent(new CustomEvent('change'));
+  }
   /** The history part of a notes file: an additive `history` field of bootleg-notes v1. */
   async export() {
+    const reported = (await this.reported()).map(({ event, source, key, at }) => ({ event, source, key, at }));
     const held = (await this.held()).map(({ player, event }) => ({ player, event }));
     const added = [...await this.added()].map(([key, value]) => ({ key, ...value }));
-    return { events: await this.all(), held, added };
+    return { events: await this.all(), held, added, reported };
   }
   async import(part) {
     const events = Array.isArray(part?.events) ? part.events : [], held = Array.isArray(part?.held) ? part.held : [];
@@ -140,6 +150,9 @@ export class PlayHistory extends EventTarget {
     await this._add(HELD, held.filter(h => h?.event && typeof h.event === 'object').map(h => heldEntry(h.event, text(h.player))));
     for (const e of Array.isArray(part?.added) ? part.added : []) {
       if (text(e?.key) && e.added > 0) await this._keepAdded({ id: e.key, added: e.added, estimated: !!e.estimated });
+    }
+    for (const mark of Array.isArray(part?.reported) ? part.reported : []) {
+      if (text(mark?.event) && text(mark.source) && text(mark.key)) await this.markReported(mark);
     }
     return { added };
   }

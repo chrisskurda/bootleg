@@ -5,7 +5,7 @@ import { OFFLINE_DEFAULTS, QUALITIES, ruleLabel, ruleId, addRule, removeRule, mo
 import { setOfflineResolver } from './offline-hook.js';
 import { human } from './devices.js';
 
-export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlugin, sessionOf, player, canReach = () => true }) {
+export function initOffline({ h, lib, stats = null, notes, keyOf, toast, store, plural, getPlugin, sessionOf, player, canReach = () => true }) {
   // the connection a server track's path names ("subsonic:c1k3/…" → "c1k3"); local files name none
   const connOf = key => /^[^/:]+:([^/]+)\//.exec(key || '')?.[1];
   const T = window.__TAURI__, invoke = T?.core?.invoke;
@@ -28,7 +28,7 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
 
   async function ctx() {
     const all = [...lib.tracks, ...lib.renders];
-    return { byKey: new Map(all.map(t => [keyOf(t), t])), playlists: await notes.playlists(), albums: new Map(lib.albums().map(a => [a.key, a])), records: (await notes.export()).tracks };
+    return { byKey: new Map(all.map(t => [keyOf(t), t])), playlists: await notes.playlists(), albums: new Map(lib.albums().map(a => [a.key, a])), records: (await notes.export()).tracks, stats: stats ? await stats.refresh() : new Map() };
   }
   async function plan() {
     const w = wantedBy(cfg.rules, await ctx(), { stems: cfg.stems, getPlugin });
@@ -140,6 +140,12 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
       h('button', { class: 'mini', title: 'Higher priority', onclick: () => set({ rules: moveRule(cfg.rules, r, -1) }) }, '↑'), h('button', { class: 'mini', title: 'Lower priority', onclick: () => set({ rules: moveRule(cfg.rules, r, 1) }) }, '↓'),
       h('button', { class: 'mini', onclick: () => set({ rules: removeRule(cfg.rules, r) }) }, 'remove')));
     const rating = cfg.rules.find(r => r.type === 'rating');
+    // a rule of one value, chosen from a list; 0 takes it off
+    const ruleSelect = (type, field, choices) => {
+      const held = cfg.rules.find(r => r.type === type);
+      return h('select', { onchange: e => { const value = +e.target.value, rest = removeRule(cfg.rules, { type }); set({ rules: value ? addRule(rest, { type, [field]: value }) : rest }); } },
+        ...choices.map(([value, label]) => h('option', { value, selected: (held?.[field] || 0) === value }, label)));
+    };
     box.replaceChildren(
       h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Kept on this computer'), h('small', {}, info ? `${human(used)} of ${gb(limit)} · ${plural(n, 'file')}${heldBytes ? ` · ${human(heldBytes)} for devices` : ''}${info.free != null ? ` · ${human(info.free)} free on that disk` : ''}` : 'Opening…')),
         h('span', { class: 'sbtns' }, busy ? h('button', { class: 'btn', onclick: () => { again = false; invoke('offline_cancel'); } }, 'Stop') : h('button', { class: 'btn', disabled: !cfg.on, onclick: () => sync() }, 'Sync now'))),
@@ -153,6 +159,8 @@ export function initOffline({ h, lib, notes, keyOf, toast, store, plural, getPlu
       row('Also everything rated', 'Tracks with at least this rating.', h('select', { onchange: e => { const min = +e.target.value; set({ rules: min ? addRule(removeRule(cfg.rules, { type: 'rating' }), { type: 'rating', min }) : removeRule(cfg.rules, { type: 'rating' }) }); } },
         ...[[0, 'no'], [3, '3★ or more'], [4, '4★ or more'], [4.5, '4½★ or more'], [5, '5★']].map(([v, l]) => h('option', { value: v, selected: (rating?.min || 0) === v }, l)))),
       row('Also everything starred', 'Tracks tagged “starred” (a server’s favourites).', h('input', { type: 'checkbox', checked: hasRule(cfg.rules, { type: 'starred' }), onchange: e => set({ rules: e.target.checked ? addRule(cfg.rules, { type: 'starred' }) : removeRule(cfg.rules, { type: 'starred' }) }) })),
+      row('Also recently added', 'Tracks that appeared in the library lately.', ruleSelect('recent', 'days', [[0, 'no'], [7, 'last 7 days'], [30, 'last 30 days'], [90, 'last 90 days']])),
+      row('Also most played', 'By the play history and imported counts.', ruleSelect('most-played', 'count', [[0, 'no'], [50, 'top 50'], [100, 'top 100'], [500, 'top 500']])),
       row('Space to use', 'At most this much (GB). Copies kept for devices count too.', h('input', { type: 'number', min: 0, step: 1, value: cfg.maxGB, style: 'width:90px', onchange: e => set({ maxGB: Math.max(0, +e.target.value || 0) }) })),
       row('Quality', 'Original keeps the file as it is. High and Space saver ask the server to convert (Subsonic servers can; files on shares and stem servers stay original).', h('select', { onchange: e => set({ quality: e.target.value }) }, ...Object.entries(QUALITIES).map(([k, l]) => h('option', { value: k, selected: k === cfg.quality }, l)))),
       row('Stem sets', 'Off: their mix and details (a few MB). On: their stems too, to mute and solo offline.', h('input', { type: 'checkbox', checked: cfg.stems, onchange: e => set({ stems: e.target.checked }) })),

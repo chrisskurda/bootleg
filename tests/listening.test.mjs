@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { ListenTracker, needed, outcome } from '../src/lib/listening.js';
-import { PlayRecorder, rootOf } from '../src/lib/listening-history.js';
+import { PlayRecorder, rootOf, viaOf } from '../src/lib/listening-history.js';
 import { PlayHistory } from '../src/lib/play-history.js';
 let bad = 0; const t = (name, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const dir = new URL('../vendor/bootleg-listening/', import.meta.url), read = name => fs.readFileSync(new URL(name, dir));
@@ -46,6 +46,7 @@ t('needed: half, at most four minutes', needed(200) === 100 && needed(3600) === 
   player.video = false; play(B, 0, 99); now += 1000; player.p = 100; player.playing = false; recorder.tick(); recorder.tick(); await recorder._chain;
   const last = (await history.all()).at(-1);
   t('the last track of a queue is finished when it stops, once', last.key === 'b' && last.complete && last.seconds === 100 && (await history.all()).length === count + 1, JSON.stringify(last));
+  t('how it was played: a file, a copy of a server track, or a stream', viaOf({ src: { path: '/m/a' } }) === 'file' && viaOf({ src: { kind: 'remote', path: 's:c/1' } }, () => 'x') === 'copy' && viaOf({ src: { kind: 'remote', path: 's:c/1' } }, () => '') === 'stream' && all[0].via === 'file');
   t('one device id for this installation', await history.deviceId() === all[0].player); }
 
 // date added

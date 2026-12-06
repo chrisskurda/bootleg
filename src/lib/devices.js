@@ -2,8 +2,9 @@
 // tested in Node; the card itself is only ever touched by the Rust side (src-tauri/src/devices.rs → vendor/bootleg-sync).
 //
 // A card's selection lives in its own .bootleg/device.toml (so it travels with the card): `playlists` (names) and
-// `select` ({ min_rating, starred }). Stem sets go as their mix + metadata unless `stems` is on.
+// `select` ({ min_rating, starred, recent_days, most_played }). Stem sets go as their mix + metadata unless `stems` is on.
 import { historyEntry, playerOfFile } from './play-history.js';
+import { addedWithin, mostPlayed, serverOfKey } from './play-stats.js';
 
 const META_FILES = ['manifest.json', 'clips.json', 'provenance.json', 'musicset.json'];
 const ext = p => { const m = /\.([^./]+)$/.exec(p || ''); return m ? m[1].toLowerCase() : ''; };
@@ -84,7 +85,7 @@ export function filesFor(tracks, { keyOf, stems = false, localOf = () => null, c
  * `playlists`: the app's saved playlists ({ name, items: track keys }); `byKey`: track key → library item;
  * `records`: notes records ({ key, rating, tags }).
  */
-export function selectionFor(medium, { playlists, byKey, records = [] }) {
+export function selectionFor(medium, { playlists, byKey, records = [], stats = new Map() }) {
   const out = [], have = new Set(), onCard = [], missing = [];
   const take = t => { if (t && !have.has(t.id)) { have.add(t.id); out.push(t); } };
   for (const name of medium.playlists || []) {
@@ -103,11 +104,13 @@ export function selectionFor(medium, { playlists, byKey, records = [] }) {
       if ((min && r.rating >= min) || (sel.starred && (r.tags || []).includes('starred'))) take(byKey.get(r.key));
     }
   }
+  if (+sel.recent_days) for (const key of addedWithin(stats, +sel.recent_days)) take(byKey.get(key));
+  if (+sel.most_played) for (const t of mostPlayed(stats, Infinity).map(key => byKey.get(key)).filter(Boolean).slice(0, +sel.most_played)) take(t);
   return { tracks: out, playlists: onCard, missing };
 }
 
 /** Whether a card has anything chosen at all (playlists, a rating floor or starred). */
-export const hasSelection = m => !!((m.playlists || []).length || +m.select?.min_rating || m.select?.starred);
+export const hasSelection = m => !!((m.playlists || []).length || +m.select?.min_rating || m.select?.starred || +m.select?.recent_days || +m.select?.most_played);
 
 const titleOfKey = k => { const p = String(k || '').replace(/^(file|render):/, '').replace(/#\d+$/, ''); return p.split('/').filter(Boolean).pop() || String(k); };
 
@@ -135,6 +138,8 @@ export async function mergeOutbox(store, files, { history, known = () => true })
       if (!isKnown) r.unknown++; else if (e.type === 'play') r.plays++; else r.skips++;
       continue;
     }
+    // a player reporting to a server itself has now done so for an earlier play (device format §6)
+    if (e.type === 'told' && serverOfKey(key) && e.of > 0) { await history.markReported({ event: `${e.of}|play|${key}`, source: serverOfKey(key), key, at: e.ts }); continue; }
     if (!isKnown) { await history.hold([e], player); r.unknown++; continue; }
     const rec = await store.get(key);
     switch (e.type) {

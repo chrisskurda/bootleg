@@ -33,3 +33,6 @@ Turning a plugin off takes its tracks and videos out of the library; the connect
 - `node plugins/plex/plex.test.mjs`: the PIN flow (opening plex.tv, polling, the server token rather than the account's, the address that answers, a missing server name, approval that never comes), an address without sign-in, the scan with paging and artist extras, ratings, playlists, covers, offline copies, the video setting. With `BOOTLEG_PLEX_URL` it also runs against a real server: scan, ranged streams, covers, a rating round trip.
 - The browser test connects Jellyfin (mock server) from Settings, plays a track, plays its music video for a Subsonic track, gets its playlist, and turns the plugin off and on.
 - The desktop self-test plays a Plex track and music video (mock server that allows only app.plex.tv) through the media proxy and checks they are heard.
+
+## Play counts (2026-12-05)
+All three servers' counts and last-played times are read with each scan (Jellyfin `UserData`, Plex `viewCount`/`skipCount`, Subsonic `playCount`/`played`). With *History → Report plays to your servers* on (off by default), plays made from then on are reported: Subsonic `scrobble`, Jellyfin `PlayedItems`, Plex `/:/scrobble` (which takes no time, so Plex dates the play when told). Checked against mocks only. See [PLAY-HISTORY.md](../PLAY-HISTORY.md).

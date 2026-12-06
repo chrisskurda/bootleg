@@ -35,7 +35,7 @@ export function jellyfin(net, { version = '0.1.0' } = {}) {
   function item(it) {
     const ms = it.MediaSources?.[0] || {}, streams = ms.MediaStreams || it.MediaStreams || [], formats = String(it.Container || ms.Container || '').toLowerCase().split(','),
       container = /\.([a-z0-9]{2,4})$/i.exec(it.Path || ms.Path || '')?.[1].toLowerCase() || (formats.includes('mp4') ? 'mp4' : formats[0]);      // ffprobe names an MP4 "mov,mp4,m4a,…"
-    const common = { id: it.Id, title: it.Name || 'Untitled', year: it.ProductionYear || '', duration: ticks(it.RunTimeTicks), size: ms.Size || 0, changed: hash(it.Etag || it.DateCreated), bitrate: ms.Bitrate ? Math.round(ms.Bitrate / 1000) : 0, starred: !!it.UserData?.IsFavorite, path: it.Path || ms.Path || undefined };
+    const common = { id: it.Id, title: it.Name || 'Untitled', year: it.ProductionYear || '', duration: ticks(it.RunTimeTicks), size: ms.Size || 0, changed: hash(it.Etag || it.DateCreated), bitrate: ms.Bitrate ? Math.round(ms.Bitrate / 1000) : 0, starred: !!it.UserData?.IsFavorite, playCount: it.UserData?.PlayCount || 0, lastPlayed: Date.parse(it.UserData?.LastPlayedDate) || 0, path: it.Path || ms.Path || undefined };
     if (it.Type === 'MusicVideo') {
       const v = streams.find(s => s.Type === 'Video')?.Codec?.toLowerCase(), a = streams.find(s => s.Type === 'Audio')?.Codec?.toLowerCase();
       const direct = WEB_CONTAINERS.has(container) && (!v || WEB_VIDEO.has(v)) && (!a || WEB_AUDIO.has(a));
@@ -77,6 +77,7 @@ export function jellyfin(net, { version = '0.1.0' } = {}) {
       return pool(found, 6, async p => ({ id: p.Id, name: p.Name || 'Playlist', owner: '', items: (await list(ses, `/Playlists/${p.Id}/Items`, { UserId: ses.config.userId })).Items.map(x => x.Id) }));      // 6 at a time, not one request per playlist at once
     },
     setStarred: (ses, id, on) => call(ses, `/Users/${ses.config.userId}/FavoriteItems/${id}`, { method: on ? 'POST' : 'DELETE' }),
+    reportPlay: (ses, id, at) => call(ses, `/Users/${ses.config.userId}/PlayedItems/${id}`, { method: 'POST', query: { DatePlayed: new Date(at).toISOString() } }),
     rescan: ses => call(ses, '/Library/Refresh', { method: 'POST' }),
     streamUrl: (ses, it) => it.kind === 'video'
       ? it.direct === false ? media(ses, `/Videos/${it.id}/stream.mp4`, { static: 'false', Container: 'mp4', VideoCodec: 'h264', AudioCodec: 'aac', MediaSourceId: it.id, DeviceId: ses.config.deviceId }) : media(ses, `/Videos/${it.id}/stream`, { static: 'true', MediaSourceId: it.id })
