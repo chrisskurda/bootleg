@@ -19,6 +19,7 @@ import { TagFiles } from '/lib/tag-files.js';
 import { openTagReview } from '/lib/tag-files-ui.js';
 import { Extensions, nativeApi } from '/lib/extensions.js';
 import * as HP from '/lib/headphones.js';
+import { createEqEngine } from '/lib/eq-engine.js'; import { initEqControl } from '/lib/eq-control.js';
 import { pluginLibrary } from '/lib/plugin-library.js';
 import { netFetch } from '/lib/sources/net.js';
 import { Outputs } from '/lib/outputs/manager.js';
@@ -726,7 +727,10 @@ const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
 // server connections for devices that can reach a network (device format §5a): each with the names of its secret fields, which are read
 // from the keychain only when a sync sends them (sealed to the device: SAFE-BOOTLEG-016)
 const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ id: conn.id, plugin: conn.plugin, title: conn.title, config: conn.config, secrets: getSource(conn.plugin)?.secrets || [], kind: getSource(conn.plugin)?.name || conn.plugin })), secret: c => secrets.getJSON(connKey(c)).catch(() => null) };
-devices = initDevices({ root: $('#view-devices'), root2: $('#view-devices2'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers,
+// EQ profiles (Devices → EQ profiles): off until switched on there, and never while the Equalizer extension is doing the same job
+const eqc = initEqControl({ store, engine: createEqEngine({ player }), outputName: () => TAURI ? TAURI.core.invoke('audio_output') : Promise.resolve(null), extensionOn: () => extensions.enabled('equalizer'), loadModels: () => HP.loadCatalog().then(c => c?.models || []) });
+extensions.addEventListener('change', () => eqc.refresh().catch(() => {})); eqc.start();
+devices = initDevices({ eqc, root: $('#view-devices'), root2: $('#view-devices2'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers,
   casts: { list: () => outputs.devices, active: () => outputs.active, scan: () => scanOutputs(), onChange: f => outputs.addEventListener('change', f) } });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, loves: notes.loves, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }

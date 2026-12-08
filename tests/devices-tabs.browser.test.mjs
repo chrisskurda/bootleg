@@ -10,10 +10,12 @@ const browser = await chromium.launch({ channel: 'chrome' }), pg = await (await 
 pg.on('pageerror', e => errs.push(e.message));
 await pg.goto(`http://127.0.0.1:${PORT}/`); await pg.waitForSelector('#trackList', { state: 'attached' });
 await pg.evaluate(async () => {
-  const { initDeviceTabs } = await import('/lib/devices-tabs.js'), { buildPlayers, buildOutputs, makeOutput } = await import('/lib/devices-model.js'), { h } = await import('/lib/controls.js');
+  const { eqStore } = await import('/lib/eq.js'), { initDeviceTabs } = await import('/lib/devices-tabs.js'), { buildPlayers, buildOutputs, makeOutput } = await import('/lib/devices-model.js'), { h } = await import('/lib/controls.js');
   const root = document.createElement('section'); root.id = 'dt-test'; root.style.padding = '12px'; document.querySelector('#main').append(root); document.querySelectorAll('.view').forEach(v => { v.hidden = true; });
   const kv = new Map(); const store = { get: (k, d) => kv.has(k) ? kv.get(k) : d, set: (k, v) => kv.set(k, v) };
-  const tabs = initDeviceTabs({ h, store, root });
+  const tabs = initDeviceTabs({ h, store, root }), previews = []; window.__previews = previews;
+  const eqKv = { get: (k, d) => kv.has('eq:' + k) ? JSON.parse(kv.get('eq:' + k)) : d, set: (k, v) => kv.set('eq:' + k, JSON.stringify(v)) }, eq = eqStore(eqKv);
+  const eqc = { eq, extensionOn: false, now: { output: 'WH-1000XM5', profile: null, applying: true }, refresh: async () => {}, setOn: async v => { eq.setOn(v); }, preview: p => previews.push(p ? p.gains[0] : null), onChange() {} };
   const saved = [makeOutput({ name: 'WH-1000XM5', kind: 'headphones', match: 'WH-1000XM5' }), makeOutput({ name: 'JBL Flip', kind: 'speaker', match: 'JBL Flip', playerKey: 'vol:s2' })];
   const media = [{ paired: true, id: 's1', name: 'Pod card', volume: '/a', total: 64e9, free: 20e9, bytes: 30e9, owner: { player: 'p1' }, players: [{ id: 'p1', last_seen: Date.now() / 1000 - 600 }] },
     { paired: true, id: 's2', name: 'JBL Flip', volume: '/b', total: 8e9, free: 6e9, bytes: 1e9, players: [] }, { paired: false, volume: '/c', label: 'CAMERA', total: 32e9, free: 1e9 }];
@@ -22,7 +24,7 @@ await pg.evaluate(async () => {
     const outputs = buildOutputs({ saved: kv.get('o') || saved, system: 'WH-1000XM5', cast: [] }); kv.set('o', outputs.outputs.map(({ connected, current, ...o }) => o));
     model.players.forEach(p => { p.outputs = outputs.outputs.filter(o => o.playerKey === p.key); });
     const pl = { data: () => ({ found: [], paired: [{ id: 'p1', name: 'Pocket Pod' }], rows: [], profiles: [], looking: false, pairing: null }), look() {}, pair() {}, forget() {}, detail: () => h('div', { class: 'device-detail' }, 'detail') };
-    tabs.paint(model, { outputs, players: pl, loading: false, refresh() {}, rescan() {}, addFolder() {}, human: n => n + 'B', ago: () => 'ago', pairedCard: m => h('div', { class: 'lib-card dv-card' }, 'card ' + m.name), looseCard: m => h('div', { class: 'lib-card' }, 'loose ' + m.label),
+    tabs.paint(model, { eqc, dropProfile: id => { eq.remove(id); paint(); }, mineHp: () => [], mineVariant: () => 0, outputs, players: pl, loading: false, refresh() {}, rescan() {}, addFolder() {}, human: n => n + 'B', ago: () => 'ago', pairedCard: m => h('div', { class: 'lib-card dv-card' }, 'card ' + m.name), looseCard: m => h('div', { class: 'lib-card' }, 'loose ' + m.label),
       forgetKnown() {}, advanced: () => h('div', {}, 'advanced'), hpPanel: h('div', {}, 'hp panel'), repaint: paint,
       addOutput: f => { const o = makeOutput(f, []); kv.set('o', [...(kv.get('o') || []), o]); paint(); return o; }, updateOutput: (id, p) => { kv.set('o', kv.get('o').map(o => o.id === id ? { ...o, ...p } : o)); paint(); }, removeOutput: id => { kv.set('o', kv.get('o').filter(o => o.id !== id)); paint(); } });
   };
@@ -54,5 +56,31 @@ await $('button:has-text("Remove")').click(); t('removing asks first', (await $(
 t('removed: back to the list without it', (await $('.dt-card:has-text("Desk speakers")').count()) === 0);
 await $('[role=tab]:has-text("Headphones & speakers")').focus(); await pg.keyboard.press('ArrowLeft');
 t('arrow keys move between tabs', (await $('[role=tab][aria-selected="true"]').first().innerText()).startsWith('Players'));
+await $('[role=tab]:has-text("EQ profiles")').click();
+t('EQ tab: the presets are there, built in', (await $('.dt-card:has-text("Bass boost"):has-text("built in")').count()) === 1);
+await $('button:has-text("New profile")').click();
+t('a new profile opens its editor, saved and flat', (await $('.dt-head .chip').innerText()) === 'Saved' && (await $('input[type=range]').count()) === 11);
+await $('input[aria-label="Profile name"]').fill('Warm tilt');
+await $('input[aria-label="31 Hz"]').fill('4');
+t('moving a slider marks it unsaved and is heard at once', (await $('.dt-head .chip').innerText()) === 'Unsaved changes' && (await pg.evaluate(() => window.__previews.at(-1))) === 4);
+if (shots) await pg.screenshot({ path: path.join(shots, 'eq-editor.png') });
+await $('button:has-text("Save profile")').click();
+t('saving keeps it', (await $('[role=tab]:has-text("Warm tilt")').count()) === 1);
+await $('[role=tab]:has-text("Warm tilt")').click(); t('and the edit is in it', (await $('input[aria-label="31 Hz"]').inputValue()) === '4');
+await $('button:has-text("Bass boost") >> nth=0').count();
+await $('[role=tab]:has-text("EQ profiles")').click(); await $('.dt-card:has-text("Bass boost")').click();
+t('a built-in profile is read only, with Save as new to copy it', (await $('input[aria-label="31 Hz"]').isDisabled()) && (await $('button:has-text("Save as new")').count()) === 1);
+await $('[role=tab]:has-text("Headphones & speakers")').click(); await $('.dt-card:has-text("WH-1000XM5")').click();
+await $('select[aria-label="EQ profile"]').selectOption({ label: 'Warm tilt' });
+await $('[role=tab]:has-text("EQ profiles")').click(); await $('[role=tab]:has-text("Warm tilt")').click();
+t('an output picks a profile and the profile says where it is applied', (await $('text=Applied to').locator('..').innerText()).includes('WH-1000XM5'));
+await $('text=Delete this profile').click(); await $('.dv-confirm button:has-text("Delete")').click();
+t('deleting a profile takes it out of the list', (await $('[role=tab]:has-text("Warm tilt")').count()) === 0);
+const eng = await pg.evaluate(async () => {
+  const { createEqEngine } = await import('/lib/eq-engine.js'), ctx = new AudioContext(), ins = []; const e = createEqEngine({ player: { ctx, insert: (a, b) => { ins.push(1); return () => { ins.pop(); }; } } });
+  const out = { start: e.active }; e.set({ name: 'x', gains: [3, 0, 0, 0, 0, 0, 0, 0, 0, -2], preamp: -1, hp: { id: 'm', name: 'M', src: 's', pre: -4, f: [['PK', 1000, 4, 1], ['LSC', 100, 2, 0.7]] } });
+  out.on = e.active; out.inserted = ins.length; e.set({ name: 'y', gains: [], hp: null }); out.still = e.active && ins.length === 1; e.set(null); out.off = !e.active && ins.length === 0; await ctx.close(); return out;
+});
+t('the engine puts its stage in only while a profile applies, and takes it out again', !eng.start && eng.on && eng.inserted === 1 && eng.still && eng.off, JSON.stringify(eng));
 t('no page errors', errs.length === 0, errs.join(' | ').slice(0, 200));
 await browser.close(); srv.kill(); console.log(bad ? bad + ' failed' : 'all devices tabs tests pass'); process.exit(bad ? 1 : 0);

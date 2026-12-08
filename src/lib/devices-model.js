@@ -3,10 +3,11 @@
 // device) are both "players" here. Plain data in, plain data out; the page (devices-tabs.js) draws it.
 import { belongsTo } from './owners.js';
 
-/// the roles a device page can have, in tab order; capture and EQ profiles follow
+/// the tabs, in order; capture follows
 export const TYPES = [
   { id: 'players', label: 'Players' },
   { id: 'outputs', label: 'Headphones & speakers' },
+  { id: 'eq', label: 'EQ profiles' },
 ];
 export const KINDS = { headphones: 'Headphones', earbuds: 'Earbuds', speaker: 'Speaker', other: 'Other' };
 

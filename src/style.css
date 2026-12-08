@@ -368,3 +368,8 @@ textarea { width: 100%; box-sizing: border-box; background: var(--well); color: 
 .dt-card { display: flex; flex-direction: column; gap: 8px; text-align: left; font: inherit; color: inherit; width: 100%; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(10px * var(--r, 1)); cursor: pointer; }
 .dt-card:hover { border-color: var(--accent); }
 .dt-row { display: flex; align-items: center; gap: 8px; } .dt-chips { display: flex; flex-wrap: wrap; gap: 4px; } .dt-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .dt-head h3 { margin: 0; }
+.dt-curve { width: 100%; height: 120px; display: block; background: var(--well); border-radius: calc(8px * var(--r, 1)); margin: 10px 0; }
+.dt-bands { display: grid; grid-template-columns: auto repeat(10, minmax(0, 1fr)); gap: 4px; text-align: center; overflow-x: auto; }
+.dt-band { display: flex; flex-direction: column; align-items: center; gap: 4px; } .dt-pre { padding-right: 12px; border-right: 1px solid var(--line); margin-right: 6px; }
+input[type=range].dt-vslider { writing-mode: vertical-lr; direction: rtl; height: 160px; width: 24px; accent-color: var(--accent2); }
+.dt-name { font-size: 16px; font-weight: 600; min-width: 220px; max-width: 420px; } .dt-hp { display: flex; flex-direction: column; gap: 6px; }

@@ -1,0 +1,41 @@
+import { BANDS, PRESETS, builtins, clean, makeProfile, differs, bandFilters, curveDb, hpGainDb, profileFor, usedBy, eqStore, fromExtension } from '../src/lib/eq.js';
+import { migrate, extensionSettings } from '../src/lib/eq-control.js';
+let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
+const kv = () => { const m = new Map(); return { get: (k, d) => m.has(k) ? JSON.parse(m.get(k)) : d, set: (k, v) => m.set(k, JSON.stringify(v)) }; };
+
+t('ten bands, shelves at the ends', BANDS.length === 10 && bandFilters(PRESETS.Flat).map(f => f[0]).join() === 'LSC,PK,PK,PK,PK,PK,PK,PK,PK,HSC');
+t('the presets are built-in profiles', builtins().length === 6 && builtins()[0].builtin && builtins()[1].id === 'builtin:bass-boost');
+const c = clean({ name: '  ', preamp: 99, gains: [20, -20, 'x', 0.3] });
+t('clean puts every value in range', c.name === 'Untitled' && c.preamp === 6 && c.gains.length === 10 && c.gains[0] === 12 && c.gains[1] === -12 && c.gains[2] === 0 && c.gains[3] === 0.5);
+t('ids are made from the name and unique', makeProfile({ name: 'Warm tilt' }).id === 'p-warm-tilt' && makeProfile({ name: 'Warm tilt' }, ['p-warm-tilt']).id === 'p-warm-tilt-2');
+t('dirty check ignores the id', !differs({ id: 'a', name: 'x', gains: PRESETS.Vocal }, { id: 'b', name: 'x', gains: PRESETS.Vocal }) && differs({ name: 'x' }, { name: 'y' }) && differs({ name: 'x', preamp: 1 }, { name: 'x' }));
+const flat = curveDb({ name: 'f' }), bass = curveDb({ name: 'b', gains: PRESETS['Bass boost'] }), pre = curveDb({ name: 'p', preamp: -6 });
+t('a flat profile is flat', flat.every(v => Math.abs(v) < 0.01));
+t('bass boost lifts the lows and leaves the highs', bass[0] > 3 && Math.abs(bass[119]) < 0.5);
+t('the preamp moves the whole curve', pre.every(v => Math.abs(v + 6) < 0.01));
+const hp = { id: 'm', name: 'M', src: 's', pre: -3, f: [['PK', 1000, 6, 1]] };
+t('headphone correction shapes the curve, and its headroom keeps the peak at 0 dB', (() => { const c = curveDb({ name: 'h', hp }); return Math.max(...c) - c[0] > 5 && Math.abs(Math.max(...c)) < 0.2; })() && hpGainDb(hp) < -5.5);
+const outs = [{ id: 'o1', via: 'system', match: 'WH-1000XM5', eq: 'p-a' }, { id: 'o2', via: 'system', match: 'Speakers', eq: 'off' }, { id: 'o3', via: 'system', match: 'Desk' }, { id: 'o4', via: 'cast', match: 'dlna:1', eq: 'p-a' }];
+t('an output uses its own profile', profileFor('wh-1000xm5 ', outs, 'p-def') === 'p-a');
+t('"off" is no EQ, none set is the default, an unknown output gets the default', profileFor('Speakers', outs, 'p-def') === null && profileFor('Desk', outs, 'p-def') === 'p-def' && profileFor('Else', outs, 'p-def') === 'p-def' && profileFor('Else', outs, '') === null);
+t('a cast output is not matched by a system name', profileFor('dlna:1', outs, '') === null);
+t('which outputs use a profile', usedBy('p-a', outs).length === 2);
+const s = eqStore(kv()), a = s.create({ name: 'Mine', gains: PRESETS.Vocal });
+t('the store has presets and what you make', s.all().length === 7 && s.get(a.id).name === 'Mine' && s.get('builtin:flat').builtin);
+s.save({ ...a, name: 'Mine 2', preamp: -2 }); t('saving replaces', s.get(a.id).name === 'Mine 2' && s.get(a.id).preamp === -2 && s.all().length === 7);
+s.setDefault(a.id); s.remove(a.id); t('removing a profile clears it as the default', s.all().length === 6 && s.defaultId() === '');
+const models = [{ id: 'hd600', name: 'HD 600', variants: [{ src: 'oratory1990', pre: -5, f: [['PK', 100, 3, 1]] }] }];
+const m = fromExtension({ gains: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], preamp: -1, on: true, hp: null, hpBind: { 'Moondrop': 'hd600', 'Desk': 'hd600', 'Old': 'gone', 'None': '' } }, models);
+t('the extension migrates to one default profile and one per remembered headphone', m.profiles.length === 2 && m.profiles[0].name === 'My EQ' && m.defaultId === m.profiles[0].id && m.profiles[1].hp.id === 'hd600');
+t('remembered outputs point at their profile (shared when the same headphones)', m.binds.length === 2 && m.binds[0].profile === m.binds[1].profile);
+t('an untouched extension migrates to nothing', fromExtension({ gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], preamp: 0, hp: null }).profiles.length === 0);
+t('an extension that was off does not become the default', fromExtension({ gains: [3], on: false }).defaultId === '');
+// the move from the extension, against a store
+const k = kv(); k.set('ext.equalizer.gains', [2, 0, 0, 0, 0, 0, 0, 0, 0, 0]); k.set('ext.equalizer.hpBind', { Moondrop: 'hd600', 'Old pair': 'hd600' });
+k.set('devices.outputs', [{ id: 'o-moondrop', name: 'Moondrop', kind: 'headphones', via: 'system', match: 'moondrop' }]);
+const r = migrate(k, models), e2 = eqStore(k), outs2 = k.get('devices.outputs', []);
+t('migration makes the profiles and the default', r.profiles === 2 && e2.defaultId() === e2.all().find(p => p.name === 'My EQ').id && k.get('eq.migrated', false));
+t('a remembered name that is already an output points it at the profile; one that is not becomes an output', outs2.length === 2 && outs2[0].eq && outs2[0].eq === outs2[1].eq && r.outputs === 1 && outs2[1].match === 'Old pair');
+t('migration runs once', migrate(k, models).profiles === 0 && eqStore(k).all().length === 8);
+t('the extension settings are read from the extension keys', extensionSettings(k).gains[0] === 2 && extensionSettings(kv()).on === true);
+if (bad) { console.log(bad + ' failed'); process.exit(1); }

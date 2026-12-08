@@ -22,7 +22,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null }) {
+export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null, eqc = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const headphones = initHeadphones({ h, store, toast, invoke });      // headphone profiles to send to devices (headphones-ui.js)
@@ -414,6 +414,8 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   const updateOutput = (id, patch) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? { ...o, ...patch } : o)); paint(); };
   const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };
   casts?.onChange(() => { if (active() === root2) paint(); });
+  eqc?.onChange(() => { if (active() === root2) paint(); });
+  const dropProfile = id => { eqc.eq.remove(id); store.set('devices.outputs', savedOutputs().map(o => o.eq === id ? (({ eq, ...rest }) => rest)(o) : o)); eqc.refresh(); paint(); };
   async function paintTabs() {
     if (!invoke) { root2.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists(), types = storageTypes(await loadProfiles()), hidden = hiddenMap(), showImages = store.get('devices.showImages', false);
@@ -422,7 +424,7 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
     const images = media.filter(m => !m.paired && m.volume_kind === 'image').length;
     const outputs = buildOutputs({ saved: savedOutputs(), system: systemName, cast: casts?.list() || [], active: casts?.active() || null });
     model.players.forEach(p => { p.outputs = outputs.outputs.filter(o => o.playerKey === p.key); });
-    tabs.paint(model, { outputs, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
+    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
       forgetKnown: id => { forget(id); paint(); }, advanced: () => advanced(hidden, showImages, images) });
   }
   async function paint() {
