@@ -74,7 +74,7 @@ function placeViz() {
 function setDrawer(open) { $('#vizDrawer').hidden = !open; $('#vizStage').classList.toggle('drawer', open); $('#vizGear').classList.toggle('on', open); }
 function show(v) {
   view = v; $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + v; }); $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === v)); placeViz();
-  syncViz(); if (v === 'history') statsUI?.renderHistory(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
+  syncViz(); if (v === 'history') statsUI?.renderHistory(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices' || v === 'devices2') devices?.shown(); renderAll();
 }
 const navClick = b => { b.onclick = () => show(b.dataset.view); }; $$('.nav').forEach(navClick); $('#np').onclick = () => show('now');
 $('#vizGear').onclick = () => setDrawer($('#vizDrawer').hidden); $('#drawerClose').onclick = () => setDrawer(false);
@@ -726,7 +726,7 @@ const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
 // server connections for devices that can reach a network (device format §5a): each with the names of its secret fields, which are read
 // from the keychain only when a sync sends them (sealed to the device: SAFE-BOOTLEG-016)
 const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ id: conn.id, plugin: conn.plugin, title: conn.title, config: conn.config, secrets: getSource(conn.plugin)?.secrets || [], kind: getSource(conn.plugin)?.name || conn.plugin })), secret: c => secrets.getJSON(connKey(c)).catch(() => null) };
-devices = initDevices({ root: $('#view-devices'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers });     // players and SD cards (desktop)
+devices = initDevices({ root: $('#view-devices'), root2: $('#view-devices2'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, loves: notes.loves, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',

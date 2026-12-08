@@ -68,7 +68,7 @@ try {
   t('with “Clicking an album: plays it”, one click plays', (await pl('p => p.queue.length')) === 1);
   await pg.click('.nav[data-view="settings"]'); await pg.selectOption('#set-albumClick', 'open'); await pg.selectOption('#set-playModel', 'queue');
   t('the play settings are remembered', (await ev(() => JSON.parse(localStorage.getItem('bootleg.settings')))).playModel === 'queue');
-  await pg.click('.nav[data-view="tracks"]'); await pg.locator('#trackList .row', { hasText: 'Second Quarter' }).dblclick(); await sleep(300);
+  await ev(() => document.querySelector('.nav[data-view="tracks"]').click()); await pg.locator('#trackList .row', { hasText: 'Second Quarter' }).dblclick(); await sleep(300);
   t('build-a-queue: a double-click adds the track to the end; the current track keeps playing', (await pl('p => p.queue.map(x => x.title).join()')) === 'Low Pressure,Second Quarter' && (await pl('p => p.item.title')) === 'Low Pressure');
   const caf = pg.locator('#trackList .row', { hasText: 'Café' }); await caf.hover(); await caf.locator('button.pl').click(); await pg.waitForFunction(() => window.__bootleg.player.item?.title === 'Café Ünïcødé');
   t('build-a-queue: ▶ plays now, inserted after the current track, and nothing is dropped', (await pl('p => p.queue.map(x => x.title).join()')) === 'Low Pressure,Café Ünïcødé,Second Quarter');
@@ -477,6 +477,7 @@ try {
   // ---- output plugins / casting (JS side, with a fake device; the DLNA protocol itself is covered by the desktop self-test)
   await ev(async () => { const { registerOutput } = await import('/lib/outputs/plugin.js'); window.__cast = []; const rec = n => async (...a) => { window.__cast.push([n, ...a.slice(1)]); };
     registerOutput({ id: 'fake', name: 'Fake', discover: async () => [{ id: 'dev1', name: 'Kitchen Speaker', plugin: 'fake' }], play: async (d, m) => { window.__cast.push(['play', m.url, m.title, m.artist, m.mime]); }, pause: rec('pause'), resume: rec('resume'), stop: rec('stop'), seek: rec('seek'), volume: rec('volume') }); await window.__bootleg.outputs.scan(); });
+  await ev(() => document.querySelector('.nav[data-view="devices2"]').click()); t('the tabbed Devices page opens (the web app says it needs the desktop app)', (await pg.locator('#view-devices2:not([hidden]) .empty').count()) === 1); await pg.click('.nav[data-view="tracks"]');
   await pg.click('#outBtn'); await pg.waitForSelector('#outMenu .orow:has-text("Kitchen Speaker")'); t('the output menu lists discovered devices', (await pg.locator('#outMenu .orow').count()) === 2);
   await pg.locator('#outMenu .orow:has-text("Kitchen Speaker")').click(); await pg.waitForFunction(() => window.__cast.some(c => c[0] === 'play'));
   const c1 = await ev(() => window.__cast.find(c => c[0] === 'play')); t('selecting a device sends it the current track (server stream URL, title, artist, mime)', /\/rest\/stream\.view/.test(c1[1]) && c1[2] === 'Remote One' && c1[3] === 'Server Band' && c1[4] === 'audio/flac', JSON.stringify(c1).slice(0, 140));

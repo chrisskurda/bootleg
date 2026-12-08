@@ -31,7 +31,9 @@ export function initPlayers({ h, toast, remotes = null, media = () => [] }) {
   }
   // a device's storage: what it owns (or, without an owner recorded, what it used); carried storage shows with its owner
   const storageOf = id => media().filter(m => m.paired && belongsTo(m, id)).map(m => m.name || m.label);
+  let change = () => {};
   function paint() {
+    change();
     if (!linkAvailable()) { el.replaceChildren(h('div', { class: 'muted small' }, 'Pairing devices needs the bootleg desktop app.')); return; }
     const fresh = found.filter(f => !paired.some(p => p.id === f.id));
     el.replaceChildren(
@@ -70,5 +72,7 @@ export function initPlayers({ h, toast, remotes = null, media = () => [] }) {
       store.length ? '' : h('div', { class: 'muted small' }, 'Its synced storage appears in the list below with Sync when it is connected.'));
   }
   paint();
-  return { el, shown: () => { if (!looking) look(); } };
+  // what the tabbed Devices page draws from (devices-tabs.js): the same data, its own layout
+  return { el, shown: () => { if (!looking) look(); }, look, pair, forget, detail, onChange: f => { change = f; },
+    data: () => ({ found, paired, rows, profiles, looking, pairing }) };
 }

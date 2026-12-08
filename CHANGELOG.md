@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added (Devices in tabs, new design)
+- **Devices (new)** in the left pane: the Devices page in tabs, beside the current one until it does everything. Players come first: a card for each paired device or storage with its state and space, and one page for each (what it reports about itself, its profile, its storage with Sync). Pairing, unpaired storage, devices seen before and Advanced are on its *Pair & sync* tab. Headphones, speakers, EQ profiles and capture devices follow.
+
 ### Changed
 - **Starring is now loving, with a heart**, so stars only mean ratings. Tracks and stem sets (in the list and the player bar), albums, artists and playlists can be loved; the track list can show only loved tracks, and Notes can filter to them. Stars given before are loves. A love you take back stays taken back when notes are merged. Servers' favourites (Subsonic, Jellyfin, the stem server) stay in step for tracks; loving an album or artist is not sent to them.
 

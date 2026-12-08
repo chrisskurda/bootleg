@@ -354,3 +354,17 @@ textarea { width: 100%; box-sizing: border-box; background: var(--well); color: 
 .dv-plan pre.err { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, monospace; margin: 4px 0; max-height: 160px; overflow: auto; }
 .dv-send { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .permdlg p { margin: 8px 0; line-height: 1.45; } .permothers { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); } .permothers ul { margin: 6px 0 8px; padding-left: 18px; } .permothers li { margin: 3px 0; }
+/* Devices, tabbed (devices-tabs.js) */
+.dt-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: 10px 0 0; overflow-x: auto; }
+.dt-tab { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 2px 9px; margin-bottom: -1px; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.dt-tab:hover, .dt-sub:hover { color: var(--ink); } .dt-tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+.dt-subs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.dt-sub { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 12px; background: none; border: 1px solid transparent; border-radius: calc(8px * var(--r, 1)); color: var(--muted); font: inherit; cursor: pointer; }
+.dt-sub.on { background: var(--sel); border-color: var(--faint); color: var(--ink); } .dt-sub.home { color: var(--ink); font-weight: 600; margin-right: 8px; }
+.dt-tab:focus-visible, .dt-sub:focus-visible, .dt-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dt-crumb { padding: 10px 0 4px; } .dt-page { display: flex; flex-direction: column; gap: 12px; }
+.dt-dot { width: 8px; height: 8px; border-radius: calc(99px * var(--r, 1)); flex: none; background: var(--faint); } .dt-dot.ok { background: var(--ok); } .dt-dot.bad { background: var(--bad); } .dt-dot.off { background: var(--faint); }
+.dt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.dt-card { display: flex; flex-direction: column; gap: 8px; text-align: left; font: inherit; color: inherit; width: 100%; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(10px * var(--r, 1)); cursor: pointer; }
+.dt-card:hover { border-color: var(--accent); }
+.dt-row { display: flex; align-items: center; gap: 8px; } .dt-chips { display: flex; flex-wrap: wrap; gap: 4px; } .dt-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .dt-head h3 { margin: 0; }
