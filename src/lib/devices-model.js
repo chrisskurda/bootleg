@@ -97,14 +97,47 @@ const HP_KIND = { 'over-ear': 'headphones', 'in-ear': 'earbuds', earbud: 'earbud
 /// a catalog model's specs for a device page: what the measurement is, how many filters, the preamp it asks for
 export function specOf(model, variant = 0) {
   const v = model.variants[variant] || model.variants[0] || { f: [], pre: 0 };
-  return { id: model.id, variant: model.variants[variant] ? variant : 0, name: model.name, form: model.kind, src: v.src || '', rig: v.rig || '', filters: v.f.length, pre: v.pre ?? 0, variants: model.variants.length };
+  return { id: model.id, variant: model.variants[variant] ? variant : 0, name: model.name, label: variantLabel(model.name), form: model.kind, src: v.src || '', rig: v.rig || '', filters: v.f.length, pre: v.pre ?? 0, variants: model.variants.length };
+}
+/// "Moondrop Golden Ages (basshead)" → the headphones "Moondrop Golden Ages" and the profile "basshead"
+export const baseName = n => String(n).replace(/\s*\([^)]*\)\s*$/, '').trim() || String(n);
+export const variantLabel = n => (String(n).match(/\(([^)]*)\)\s*$/) || [])[1] || 'Standard';
+/// a device's profiles (one, or several that are the same headphones), the one it prefers, and the one a given player gets
+export const profilesOf = o => o.hps?.length ? o.hps : o.hp ? [o.hp] : [];
+export const preferredOf = (o, playerKey = '') => { const ps = profilesOf(o), id = (playerKey && o.overrides?.[playerKey]) || o.prefer; return ps.find(p => p.id === id) || ps[0] || null; };
+/// models grouped by the headphones they are profiles of: [[base, [model…]]], in order
+export function groupProfiles(models) { const g = new Map(); for (const m of models) { const b = baseName(m.name); g.set(b, [...(g.get(b) || []), m]); } return [...g]; }
+/// one device for several profiles of the same headphones (`variantOf(model)` picks each one's measurement)
+export function outputFromProfiles(models, variantOf = () => 0, taken = []) {
+  if (models.length === 1) return outputFromProfile(models[0], variantOf(models[0]), taken);
+  const hps = models.map(m => specOf(m, variantOf(m)) ), name = baseName(models[0].name);
+  return { ...makeOutput({ name, kind: HP_KIND[models[0].kind] || 'headphones', via: 'system', match: name, hp: hps[0] }, taken), hps, prefer: hps[0].id };
+}
+/// several devices that are the same headphones, as one: the first one's page and choices, every profile, the preferred of the first
+export function mergeRecords(outs) {
+  const [a, ...rest] = outs, hps = []; for (const o of outs) for (const p of profilesOf(o)) if (!hps.some(x => x.id === p.id)) hps.push(p);
+  const pick = k => outs.find(o => o[k])?.[k], pref = preferredOf(a), name = hps.length > 1 ? baseName(a.name) : a.name;
+  return { ...a, name, match: hps.length > 1 ? name : a.match, hps, hp: pref || hps[0], prefer: (pref || hps[0])?.id, overrides: Object.assign({}, ...outs.map(o => o.overrides || {})), ...(pick('playerKey') ? { playerKey: pick('playerKey') } : {}), ...(pick('eq') ? { eq: pick('eq') } : {}) };
+}
+/// a device without one of its profiles (the device keeps at least one)
+export function dropProfileFrom(o, id) {
+  const hps = profilesOf(o).filter(p => p.id !== id); if (!hps.length) return o;
+  const pref = hps.find(p => p.id === o.prefer) || hps[0], overrides = Object.fromEntries(Object.entries(o.overrides || {}).filter(([, v]) => v !== id));
+  return { ...o, hps, hp: pref, prefer: pref.id, overrides };
+}
+/// what a player is sent of "My headphones": the chosen ones, but of a device with several profiles only the one it (or this player's override) prefers
+export function idsToSend(outputs, mineIds, playerKey = '') {
+  const several = outputs.filter(o => profilesOf(o).length > 1), drop = new Set(several.flatMap(o => profilesOf(o).map(p => p.id)));
+  const ids = mineIds.filter(id => !drop.has(id)), variants = {};
+  for (const o of several) { const p = preferredOf(o, playerKey); if (p && !ids.includes(p.id)) { ids.push(p.id); variants[p.id] = p.variant | 0; } }
+  return { ids, variants };
 }
 /// an output record for a profile: named for the model, matched by its name, kind from its form
 export function outputFromProfile(model, variant = 0, taken = []) {
   return makeOutput({ name: model.name, kind: HP_KIND[model.kind] || 'headphones', via: 'system', match: model.name, hp: specOf(model, variant) }, taken);
 }
 /// the chosen models (`ids`) that are not yet a device
-export const profilesToOffer = (ids = [], saved = []) => ids.filter(id => !saved.some(o => o.hp?.id === id));
+export const profilesToOffer = (ids = [], saved = []) => ids.filter(id => !saved.some(o => profilesOf(o).some(p => p.id === id)));
 /// which players carry a profile: `modeOf(storage)` is 'off' | 'mine' | 'all' (headphones-ui.js); [{ player, mode }]
 export function syncedTo(hpId, players, mine, modeOf) {
   const out = [];

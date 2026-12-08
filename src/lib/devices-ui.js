@@ -12,7 +12,7 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 import { initPlayers } from './players-ui.js';
 import { loadProfiles, storageTypes, syncPatch } from './device-profiles.js';
 import { initHeadphones } from './headphones-ui.js';
-import { buildPlayers, buildOutputs, makeOutput, outputFromProfile, profilesToOffer, syncedTo, capturedBy, fromDevice } from './devices-model.js';
+import { buildPlayers, buildOutputs, makeOutput, outputFromProfile, outputFromProfiles, profilesToOffer, profilesOf, mergeRecords, dropProfileFrom, idsToSend, syncedTo, capturedBy, fromDevice } from './devices-model.js';
 import { detect as detectHp } from './headphones.js';
 import { initDeviceTabs } from './devices-tabs.js';
 
@@ -414,7 +414,13 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   const addOutput = f => { const all = savedOutputs(), o = makeOutput(f, all.map(x => x.id)); store.set('devices.outputs', [...all, o]); paint(); return o; };
   const updateOutput = (id, patch) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? { ...o, ...patch } : o)); paint(); };
   // a headphone profile made a device: the output carries the model's specs; the model joins "My headphones" so it syncs too
-  const addProfileOutput = (id, variant = 0) => { const m = headphones.model(id); if (!m || savedOutputs().some(o => o.hp?.id === id)) return null; headphones.choose(id, variant); return addOutput(outputFromProfile(m, variant)); };
+  const addProfileOutput = (id, variant = 0) => { const m = headphones.model(id); if (!m || savedOutputs().some(o => profilesOf(o).some(p => p.id === id))) return null; headphones.choose(id, variant); return addOutput(outputFromProfile(m, variant)); };
+  // several profiles of the same headphones as one device; and devices that are the same headphones merged into one
+  const addProfilesOutput = ids => { const ms = ids.map(headphones.model).filter(Boolean); if (!ms.length) return null; for (const m of ms) headphones.choose(m.id, headphones.mine().variants[m.id] | 0); return addOutput(outputFromProfiles(ms, m => headphones.mine().variants[m.id] | 0, savedOutputs().map(x => x.id))); };
+  const mergeOutputs = ids => { const all = savedOutputs(), outs = ids.map(id => all.find(o => o.id === id)).filter(Boolean); if (outs.length < 2) return null; const m = mergeRecords(outs); store.set('devices.outputs', all.filter(o => o.id === m.id || !ids.includes(o.id)).map(o => o.id === m.id ? m : o)); paint(); return m; };
+  const dropProfileOf = (id, hpId) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? dropProfileFrom(o, hpId) : o)); paint(); };
+  let lastModel = null;      // the players as last drawn: which player a storage belongs to, for the profile each one is sent
+  headphones.setResolver((m, mine) => { const pl = lastModel?.players.find(p => p.storage.some(x => x.volume === m.volume)), r = idsToSend(savedOutputs(), mine.ids, pl?.key || ''); return { ids: r.ids, variants: { ...mine.variants, ...r.variants } }; });
   const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };
   casts?.onChange(() => { if (active() === root2) paint(); });
   eqc?.onChange(() => { if (active() === root2) paint(); });
@@ -425,13 +431,14 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
     const pd = players.data();
     const model = buildPlayers({ paired: pd.paired, found: pd.found, media, known: known(), hidden: m => !!hidden[hideKey(m)], showImages });
     const images = media.filter(m => !m.paired && m.volume_kind === 'image').length;
-    const fits = (o, system) => { const m = headphones.model(o.hp.id); return !!m && detectHp(system, [m]).auto === m; };
+    const fits = (o, system) => profilesOf(o).some(p => { const m = headphones.model(p.id); return !!m && detectHp(system, [m]).auto === m; });
+    lastModel = model;
     const outputs = buildOutputs({ saved: savedOutputs(), system: systemName, cast: casts?.list() || [], active: casts?.active() || null, fits });
     const records = (await notes.export()).tracks, made = capturedBy(records), sources = capture ? await capture.sources().catch(() => []) : [];
     const profilesLeft = profilesToOffer(headphones.mine().ids, savedOutputs()).map(id => headphones.model(id)).filter(Boolean);
-    const synced = o => o.hp ? syncedTo(o.hp.id, model.players, headphones.mine().ids, headphones.modeOf) : [];
+    const synced = o => { const seen = new Map(); for (const p of profilesOf(o)) for (const x of syncedTo(p.id, model.players, headphones.mine().ids, headphones.modeOf)) if (!seen.has(x.key)) seen.set(x.key, x); return [...seen.values()]; };
     model.players.forEach(p => { p.outputs = outputs.outputs.filter(o => o.playerKey === p.key); });
-    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addProfileOutput, chooseHp: headphones.choose, profilesLeft, synced, hpModel: headphones.model, nav, capture, sources, made, madeBy: name => fromDevice(records, name), keyOf, lib, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
+    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addProfileOutput, addProfilesOutput, mergeOutputs, dropProfileOf, chooseHp: headphones.choose, profilesLeft, synced, hpModel: headphones.model, nav, capture, sources, made, madeBy: name => fromDevice(records, name), keyOf, lib, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
       forgetKnown: id => { forget(id); paint(); }, advanced: () => advanced(hidden, showImages, images) });
   }
   async function paint() {

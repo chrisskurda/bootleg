@@ -1,4 +1,4 @@
-import { buildPlayers, spaceParts, statusOf, buildOutputs, makeOutput, likelyPlayer, castKey, specOf, outputFromProfile, profilesToOffer, syncedTo, capturedBy, fromDevice, TYPES } from '../src/lib/devices-model.js';
+import { buildPlayers, spaceParts, statusOf, buildOutputs, makeOutput, likelyPlayer, castKey, specOf, outputFromProfile, profilesToOffer, syncedTo, capturedBy, fromDevice, TYPES, baseName, variantLabel, profilesOf, preferredOf, groupProfiles, outputFromProfiles, mergeRecords, dropProfileFrom, idsToSend } from '../src/lib/devices-model.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 
 const card = { paired: true, id: 's1', name: 'Card', volume: '/Volumes/A', total: 100, free: 40, bytes: 30, owner: { player: 'p1' }, players: [{ id: 'p1', last_seen: 50 }] };
@@ -46,4 +46,20 @@ const recs = [{ key: 'a', provenance: { kind: 'vinyl-rip', device: 'Focusrite Sc
 const cb = capturedBy(recs);
 t('captured: counts the rips, records and live recordings only, newest first', cb.total === 3 && cb.counts['cd-rip'] === 1 && cb.recent[0].key === 'b');
 t('made by a device: matched by its name either way round, never by a short name', fromDevice(recs, 'Focusrite Scarlett 2i2 USB').length === 1 && fromDevice(recs, 'Zoom').length === 1 && fromDevice(recs, 'ab').length === 0 && fromDevice(recs, 'Other').length === 0);
+// the same headphones, several profiles: one device, one preferred, a different one for a player
+const mk = (id, name) => ({ id, name, kind: 'in-ear', variants: [{ src: 's', pre: -1, f: [] }] });
+const gb = mk('b', 'Moondrop Golden Ages (basshead)'), gm = mk('m', 'Moondrop Golden Ages (monitor eq)'), gs = mk('s', 'Moondrop Golden Ages (secret)'), hd = mk('h', 'Sennheiser HD 600');
+t('names split into the headphones and the profile', baseName(gb.name) === 'Moondrop Golden Ages' && variantLabel(gb.name) === 'basshead' && variantLabel(hd.name) === 'Standard' && baseName(hd.name) === 'Sennheiser HD 600');
+t('profiles are grouped by headphones, in order', JSON.stringify(groupProfiles([gb, hd, gm]).map(([b, ms]) => [b, ms.length])) === '[["Moondrop Golden Ages",2],["Sennheiser HD 600",1]]');
+const dev = outputFromProfiles([gb, gm], () => 0, []);
+t('several profiles make one device named for the headphones, the first preferred', dev.name === 'Moondrop Golden Ages' && profilesOf(dev).length === 2 && preferredOf(dev).id === 'b' && outputFromProfiles([hd]).hps === undefined);
+const dev2 = { ...dev, prefer: 'm', overrides: { 'link:p1': 'b' } };
+t('a player’s own choice beats the device’s', preferredOf(dev2).id === 'm' && preferredOf(dev2, 'link:p1').id === 'b' && preferredOf(dev2, 'vol:x').id === 'm');
+const sent = idsToSend([dev2, outputFromProfile(hd)], ['b', 'm', 'h', 'x'], 'link:p1'), sent2 = idsToSend([dev2], ['b', 'm', 'x'], 'vol:x');
+t('only the preferred profile of the same headphones is sent, others are untouched', JSON.stringify(sent.ids) === '["h","x","b"]' && JSON.stringify(sent2.ids) === '["x","m"]' && idsToSend([outputFromProfile(hd)], ['h']).ids.join() === 'h');
+const one = outputFromProfile(gs), merged = mergeRecords([dev2, one]);
+t('devices of the same headphones merge: every profile once, the first one’s choices', profilesOf(merged).length === 3 && merged.name === 'Moondrop Golden Ages' && merged.prefer === 'm' && merged.overrides['link:p1'] === 'b' && merged.id === dev2.id);
+const less = dropProfileFrom(merged, 'm');
+t('a profile can be taken off a device, which then prefers another; the last one stays', profilesOf(less).length === 2 && less.prefer !== 'm' && !Object.values(less.overrides).includes('m') && profilesOf(dropProfileFrom(outputFromProfile(hd), 'h')).length === 1);
+t('a merged device is connected if any of its profiles fits', buildOutputs({ saved: [dev], system: 'GA', fits: (o, s) => s === 'GA' }).outputs[0].connected);
 if (bad) { console.log(bad + ' failed'); process.exit(1); }

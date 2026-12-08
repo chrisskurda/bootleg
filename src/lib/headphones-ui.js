@@ -49,12 +49,15 @@ export function initHeadphones({ h, store, toast, invoke }) {
   fill();
 
   // ---- for each device ----
-  const bytesFor = mode => !cat ? 0 : docBytes(selectionDoc(cat, mode, mine()));
+  // what a device is sent of "My headphones" can differ by device (several profiles of the same headphones: which one each gets)
+  let resolve = null;
+  const mineFor = m => resolve ? resolve(m, mine()) : mine();
+  const bytesFor = (mode, m) => !cat ? 0 : docBytes(selectionDoc(cat, mode, mineFor(m)));
   async function send(m, quiet = false) {
     const mode = modeOf(m);
     if (mode === 'off') return 0;
     if (!cat) throw new Error('the headphone list isn’t loaded');
-    const doc = selectionDoc(cat, mode, mine());
+    const doc = selectionDoc(cat, mode, mineFor(m));
     if (mode === 'mine' && !doc.models.length) { if (!quiet) toast('Choose some headphones first (Headphone profiles, above)', true); return 0; }
     if (docBytes(doc) > 3 << 20) throw new Error('the list is too big to send in one piece');
     const n = await invoke('device_write_eq', { volume: m.volume, doc });
@@ -62,14 +65,14 @@ export function initHeadphones({ h, store, toast, invoke }) {
     return n;
   }
   function deviceRow(m, row, repaint) {
-    const mode = modeOf(m), n = mine().ids.length;
+    const mode = modeOf(m), n = mineFor(m).ids.length;
     const sel = h('select', { 'aria-label': 'Headphone profiles for this device', onchange: e => { const x = modes(); x[m.id] = e.target.value; store.set('devices.eq', x); repaint(); } },
-      ...Object.entries(MODES).map(([k, l]) => h('option', { value: k, selected: k === mode }, k === 'mine' ? `${l} (${n})` : k === 'all' && cat ? `${l} (${cat.models.length.toLocaleString()}, ${mb(bytesFor('all'))})` : l)));
+      ...Object.entries(MODES).map(([k, l]) => h('option', { value: k, selected: k === mode }, k === 'mine' ? `${l} (${n})` : k === 'all' && cat ? `${l} (${cat.models.length.toLocaleString()}, ${mb(bytesFor('all', m))})` : l)));
     const btn = h('button', { class: 'btn', disabled: mode === 'off', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await send(m); } catch (err) { toast(`${m.name}: ${err.message || err}`, true); } b.disabled = false; } }, 'Send now');
     return row('Headphone profiles', 'The corrections this device can apply to your headphones (Settings → Headphones on it). Sent with every sync, or now. The whole list is a few MB and needs a player with room for it.', h('span', { class: 'dv-pls' }, sel, btn));
   }
   // a model by id (null until the catalog is in), and "My headphones" gaining one with its measurement: a device made of a profile syncs like one ticked here
   const model = id => byId.get(id) || null;
   const choose = (id, variant = null) => { const m = mine(); if (!m.ids.includes(id)) m.ids.push(id); if (variant != null) m.variants[id] = variant; saveMine(m); fill(); };
-  return { panel: box, deviceRow, send, modeOf, mine, model, choose, models: () => cat?.models || [], onChange: f => { onChange = f; } };
+  return { panel: box, deviceRow, send, modeOf, mine, setResolver: f => { resolve = f; }, model, choose, models: () => cat?.models || [], onChange: f => { onChange = f; } };
 }

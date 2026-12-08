@@ -1,7 +1,7 @@
 // The Devices page, tabbed: a row of device types, then for the type its setup tab and one tab per device. One page per
 // device however it is reached (docs/PLAN.md, Devices redesign). Drawing only: the data comes from devices-model.js and the
 // sync logic, cards and forms from devices-ui.js, which hands them over in `parts`. Desktop app only, like the page it grows from.
-import { TYPES, KINDS, CAPTURE_KINDS, specOf, statusOf, spaceParts, likelyPlayer } from '/lib/devices-model.js';
+import { TYPES, KINDS, CAPTURE_KINDS, specOf, baseName, groupProfiles, profilesOf, preferredOf, statusOf, spaceParts, likelyPlayer } from '/lib/devices-model.js';
 import { SUPPORT_LABEL, matchProfile } from '/lib/device-profiles.js';
 import { BANDS, PRESETS, GAIN, PREAMP, clean, differs, curveDb, usedBy } from '/lib/eq.js';
 import { loadCatalog, search as searchHp } from '/lib/headphones.js';
@@ -67,7 +67,7 @@ export function initDeviceTabs({ h, store, root }) {
           prof ? h('span', { class: 'chip' }, SUPPORT_LABEL[prof.support] || prof.support) : '', prof ? h('span', {}, `Profile: ${prof.name}`) : '')),
         p.linked ? h('button', { class: 'btn', onclick: async () => { await pl.forget(p.id, p.name); go('players', 'home'); } }, 'Forget') : ''),
       p.linked ? pl.detail(p.linked, row, names) : '',
-      alsoOutput(p, parts),
+      alsoOutput(p, parts), playerProfiles(p, parts),
       ...p.storage.map(m => parts.pairedCard(m)),
       p.linked && !p.storage.length ? h('div', { class: 'muted small' }, 'No synced storage yet. Its storage appears here, with Sync, when it is connected.') : '');
   }
@@ -96,33 +96,44 @@ export function initDeviceTabs({ h, store, root }) {
       h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Your headphones & speakers'), h('button', { class: 'btn', onclick: parts.rescan }, 'Look again')),
       h('div', { class: 'muted small' }, 'Name what you listen on. bootleg tells which one is playing from the name the system gives it (Bluetooth, USB, the computer’s speakers) or from a cast target. EQ for each comes with its own profile.'),
       outputs.length ? h('div', { class: 'dt-grid' }, ...outputs.map(o => outputCard(o, parts))) : h('div', { class: 'empty' }, h('b', {}, 'No outputs yet.'), h('br'), 'Add the headphones or speaker you are using now from what is detected below.'),
-      offerProfiles(parts),
+      mergeOffer(parts), offerProfiles(parts),
       detected.length ? h('div', { class: 'lib-card' }, h('b', {}, 'Detected now'), ...detected.map(d => h('div', { class: 'player-row' }, h('b', {}, d.name), h('span', { class: 'muted small' }, d.via === 'cast' ? ' cast target' : ' the output in use'), h('span', { class: 'grow' }),
         h('button', { class: 'btn', onclick: () => { form = { name: d.name, kind: d.via === 'cast' ? 'speaker' : 'headphones', via: d.via, match: d.match, playerKey: likelyPlayer(d.name, parts.model.players)?.key || '' }; parts.repaint(); } }, 'Add…')))) : '',
       draft ? outputForm(draft, parts) : h('div', {}, h('button', { class: 'btn', onclick: () => { form = { name: '', kind: 'headphones', via: 'system', match: '', playerKey: '' }; parts.repaint(); } }, 'Add by hand…')),
-      h('div', { class: 'lib-card' }, h('b', {}, 'Headphone profiles'), h('div', { class: 'muted small' }, 'The AutoEq list and the ones you chose. Sent to players with a sync.'), parts.hpPanel),
-      leftPane(parts, ['equalizer'], 'Equalizer'));
+      h('div', { class: 'lib-card' }, h('b', {}, 'Headphone profiles'), h('div', { class: 'muted small' }, 'The AutoEq list and the ones you chose. Sent to players with a sync.'), parts.hpPanel));
   }
 
   // headphone profiles you chose that are not devices yet: one button makes each (or all) a device
   function offerProfiles(parts) {
     const left = parts.profilesLeft || []; if (!left.length) return '';
-    return h('div', { class: 'lib-card' }, h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, h('b', {}, 'Your headphone profiles'), h('div', { class: 'muted small' }, 'Make a profile a device: it keeps its specs, what is synced and its sound on one page, connected or not.')),
-      left.length > 1 ? h('button', { class: 'btn', onclick: () => { for (const m of left) parts.addProfileOutput(m.id, parts.mineVariant(m.id) | 0); } }, `Make all ${left.length} devices`) : ''),
-      ...left.map(m => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, h('b', {}, m.name), h('span', { class: 'muted small' }, ` ${specLine(specOf(m, parts.mineVariant(m.id) | 0))}`)),
-        h('button', { class: 'btn', onclick: () => { const o = parts.addProfileOutput(m.id, parts.mineVariant(m.id) | 0); if (o) go('outputs', 'out:' + o.id); } }, 'Make a device'))));
+    const groups = groupProfiles(left), make = ms => { const o = parts.addProfilesOutput(ms.map(m => m.id)); return o; };
+    return h('div', { class: 'lib-card' }, h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, h('b', {}, 'Your headphone profiles'), h('div', { class: 'muted small' }, 'Make a profile a device: it keeps its specs, what is synced and its sound on one page, connected or not. Profiles of the same headphones become one device, with the one to use chosen on its page.')),
+      groups.length > 1 ? h('button', { class: 'btn', onclick: () => { for (const [, ms] of groups) make(ms); } }, `Make all ${groups.length} devices`) : ''),
+      ...groups.map(([base, ms]) => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, h('b', {}, ms.length > 1 ? base : ms[0].name), h('span', { class: 'muted small' }, ms.length > 1 ? ` ${ms.length} profiles: ${ms.map(m => specOf(m).label).join(', ')}` : ` ${specLine(specOf(ms[0], parts.mineVariant(ms[0].id) | 0))}`)),
+        h('button', { class: 'btn', onclick: () => { const o = make(ms); if (o) go('outputs', 'out:' + o.id); } }, ms.length > 1 ? `Make a device (${ms.length} profiles)` : 'Make a device'))));
+  }
+  // devices that are the same headphones (the same name before any brackets) can be merged into one
+  function mergeOffer(parts) {
+    const by = new Map(); for (const o of parts.outputs.outputs.filter(o => o.hp)) by.set(baseName(o.name), [...(by.get(baseName(o.name)) || []), o]);
+    const dup = [...by].filter(([, os]) => os.length > 1); if (!dup.length) return '';
+    return h('div', { class: 'lib-card' }, h('b', {}, 'The same headphones, more than once'), ...dup.map(([base, os]) => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, `${os.length} devices for ${base}`),
+      h('button', { class: 'btn', onclick: () => { const m = parts.mergeOutputs(os.map(o => o.id)); if (m) go('outputs', 'out:' + m.id); } }, 'Merge into one'))));
   }
   const specLine = sp => [{ 'over-ear': 'Over-ear', 'in-ear': 'In-ear', earbud: 'Earbud' }[sp.form] || sp.form, sp.src && `${sp.src}${sp.rig ? ` (${sp.rig})` : ''}`, `${sp.filters} filters`, `preamp ${sp.pre} dB`].filter(Boolean).join(' · ');
 
-  // the left pane: a switch for each page a plugin or extension adds there (CD, Record, Equalizer), and a button to open it
-  function leftPane(parts, extIds, what) {
-    const nav = parts.nav; if (!nav) return '';
-    const mine = nav.list().filter(v => extIds.includes(v.extId));
-    return h('div', { class: 'lib-card dt-left' }, h('b', {}, 'In the left pane'),
-      mine.length ? h('div', {}, ...mine.map(v => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, h('b', {}, v.title), h('span', { class: 'muted small' }, nav.hidden(v.id) ? ' hidden from the left pane' : ' in the left pane')),
-        h('button', { class: 'link', onclick: () => nav.open(v.id) }, 'Open'),
-        h('label', { class: 'small' }, h('input', { type: 'checkbox', checked: !nav.hidden(v.id), 'aria-label': `Show ${v.title} in the left pane`, onchange: e => { nav.setHidden(v.id, !e.target.checked); parts.repaint(); } }), ' Show'))))
-        : h('div', { class: 'muted small' }, `${what} is off. Turn it on in Settings → Extensions and its page shows here, with a switch for the left pane.`));
+  // the left pane, once for the whole page: a switch for each page a plugin or extension adds there (CD, Record, Equalizer)
+  function leftBar(parts) {
+    const nav = parts.nav, mine = nav ? nav.list().filter(v => ['cd', 'capture', 'equalizer'].includes(v.extId)) : []; if (!mine.length) return '';
+    return h('div', { class: 'dt-left dt-row muted small' }, h('span', {}, 'In the left pane:'), ...mine.map(v => h('label', { class: 'dt-row' }, h('input', { type: 'checkbox', checked: !nav.hidden(v.id), 'aria-label': `Show ${v.title} in the left pane`, onchange: e => { nav.setHidden(v.id, !e.target.checked); parts.repaint(); } }), v.title,
+      h('button', { class: 'link small', onclick: e => { e.preventDefault(); nav.open(v.id); } }, 'Open'))));
+  }
+  // the plugins' own choices that are not one device's: which drive rips and which input records
+  function defaults(parts) {
+    const cap = parts.capture; if (!cap) return '';
+    const pick = (kind, plugin, key, label) => { const xs = parts.sources.filter(x => x.kind === kind); if (!xs.length) return '';
+      return h('label', { class: 'srow' }, h('span', {}, h('b', {}, label), h('small', {}, `The ${PAGE[kind]} page starts with this one.`)), h('select', { 'aria-label': label, onchange: e => { cap.set(plugin, key, e.target.value); parts.repaint(); } }, ...xs.map(x => h('option', { value: x.id, selected: x.id === cap.setting(plugin, key, '') }, x.name)))); };
+    const rows = [pick('cd', 'cd', 'drive', 'Rip with'), pick('record', 'capture', 'device', 'Record with')].filter(Boolean);
+    return rows.length ? h('div', { class: 'lib-card' }, h('b', {}, 'Defaults'), ...rows) : '';
   }
 
   // what an output can do, said plainly: where it plays, what shapes its sound, what it carries
@@ -134,15 +145,34 @@ export function initDeviceTabs({ h, store, root }) {
       ['Player', pl ? `Yes: ${pl.name}` : 'No: only an output']];
     return h('div', { class: 'lib-card' }, h('b', {}, 'What it can do'), ...rows.map(([k, v]) => h('div', { class: 'dt-row' }, h('span', { class: 'muted small dt-k' }, k), h('span', { class: 'grow' }, v))));
   }
-  // a headphone profile's page part: its specs (kept with the device, so they show with nothing connected), the measurement, what is synced
+  // a headphone device's profiles: the specs of each (kept with the device, so they show with nothing connected), the one to use, the
+  // measurement, which players get which, and merging with another device of the same headphones
   function profileCard(o, parts) {
-    const m = parts.hpModel?.(o.hp.id), sp = m ? specOf(m, o.hp.variant | 0) : o.hp, sync = parts.synced?.(o) || [];
-    return h('div', { class: 'lib-card' }, h('b', {}, 'Headphone profile'),
-      h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, specLine(sp)), o.connected ? '' : h('span', { class: 'chip' }, 'Saved specs')),
-      m && m.variants.length > 1 ? h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Measurement'), h('small', {}, 'Which measurement the correction comes from. Players get the one chosen here.')),
-        h('select', { 'aria-label': 'Measurement', onchange: e => { const i = +e.target.value; parts.chooseHp(o.hp.id, i); parts.updateOutput(o.id, { hp: specOf(m, i) }); } },
-          ...m.variants.map((v, i) => h('option', { value: i, selected: i === (o.hp.variant | 0) }, `${v.src}${v.rig ? ` (${v.rig})` : ''}`)))) : '',
-      h('div', { class: 'dt-row' }, h('span', { class: 'muted small dt-k' }, 'Synced to'), h('span', { class: 'grow' }, sync.length ? sync.map(s => `${s.player} (${s.mode === 'all' ? 'the whole list' : 'my headphones'})`).join(', ') : 'No player yet: pick “My headphones” on a player’s page')));
+    const ps = profilesOf(o), pref = preferredOf(o), sync = parts.synced?.(o) || [], many = ps.length > 1;
+    const row = p => { const m = parts.hpModel?.(p.id), sp = m ? specOf(m, p.variant | 0) : p;
+      return h('div', { class: 'dt-prof' }, h('div', { class: 'dt-row' },
+        many ? h('input', { type: 'radio', name: 'pref-' + o.id, checked: p.id === pref?.id, 'aria-label': `Use ${p.label || p.name}`, onchange: () => parts.updateOutput(o.id, { prefer: p.id, hp: p }) }) : '',
+        h('span', { class: 'grow' }, many ? h('b', {}, p.label || 'Standard') : '', many ? ' ' : '', h('span', { class: many ? 'muted small' : '' }, specLine(sp))),
+        o.connected ? '' : h('span', { class: 'chip' }, 'Saved specs'),
+        many ? h('button', { class: 'link small', onclick: () => parts.dropProfileOf(o.id, p.id) }, 'Remove') : ''),
+        m && m.variants.length > 1 ? h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Measurement'), h('small', {}, 'Which measurement the correction comes from.')),
+          h('select', { 'aria-label': many ? `Measurement for ${p.label}` : 'Measurement', onchange: e => { const i = +e.target.value, np = specOf(m, i); parts.chooseHp(p.id, i); parts.updateOutput(o.id, { hps: ps.map(x => x.id === p.id ? np : x), ...(p.id === pref?.id ? { hp: np } : {}) }); } },
+            ...m.variants.map((v, i) => h('option', { value: i, selected: i === (p.variant | 0) }, `${v.src}${v.rig ? ` (${v.rig})` : ''}`)))) : ''); };
+    const others = parts.outputs.outputs.filter(x => x.hp && x.id !== o.id);
+    return h('div', { class: 'lib-card' }, h('b', {}, many ? `Headphone profiles · ${ps.length}` : 'Headphone profile'), many ? h('div', { class: 'muted small' }, 'The chosen one is what players are sent and what the correction uses. A player can use another (below, or on its own page).') : '', ...ps.map(row),
+      sync.length ? h('div', {}, h('div', { class: 'muted small' }, 'Synced to'), ...sync.map(s => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, `${s.player} (${s.mode === 'all' ? 'the whole list' : 'my headphones'})`), many ? profileFor(o, s.key, parts) : '')))
+        : h('div', { class: 'dt-row muted small' }, 'Not synced to a player yet: pick “My headphones” on a player’s page.'),
+      others.length ? h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Merge with'), h('small', {}, 'Another device that is these same headphones: its profiles join this one.')),
+        h('select', { 'aria-label': 'Merge with', onchange: e => { if (e.target.value) { parts.mergeOutputs([o.id, e.target.value]); } } }, h('option', { value: '' }, 'Choose…'), ...others.map(x => h('option', { value: x.id }, x.name)))) : '');
+  }
+  // which profile one player is sent for a device with several: its own choice, else the device's
+  const profileFor = (o, playerKey, parts) => h('select', { 'aria-label': 'Profile for this player', onchange: e => { const ov = { ...(o.overrides || {}) }; if (e.target.value) ov[playerKey] = e.target.value; else delete ov[playerKey]; parts.updateOutput(o.id, { overrides: ov }); } },
+    h('option', { value: '' }, `Same as the device (${preferredOf(o)?.label || 'first'})`), ...profilesOf(o).map(p => h('option', { value: p.id, selected: o.overrides?.[playerKey] === p.id }, p.label || p.name)));
+  // on a player's page: the headphones with several profiles that it carries, and which each one is sent
+  function playerProfiles(p, parts) {
+    const mine = parts.outputs.outputs.filter(o => profilesOf(o).length > 1 && (parts.synced?.(o) || []).some(s => s.key === p.key)); if (!mine.length) return '';
+    return h('div', { class: 'lib-card' }, h('b', {}, 'Headphone profiles it gets'), h('div', { class: 'muted small' }, 'Headphones with several profiles: pick which one this player is sent (the others stay on the computer).'),
+      ...mine.map(o => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, o.name), profileFor(o, p.key, parts))));
   }
 
   let form = null;      // the add form: a draft output
@@ -171,7 +201,7 @@ export function initDeviceTabs({ h, store, root }) {
         h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Also a player'), h('small', {}, 'A speaker with a card or its own player: its sync and its sound share this page.')), link)),
       pl ? h('div', { class: 'lib-card' }, h('div', { class: 'dt-row' }, h('b', { class: 'grow' }, `Player: ${pl.name}`), h('button', { class: 'link', onclick: () => go('players', pl.key) }, 'Open its player page')), ...pl.storage.map(m => parts.pairedCard(m))) : '',
       o.hp ? profileCard(o, parts) : '', capabilities(o, parts),
-      sound(o, parts), leftPane(parts, ['equalizer'], 'Equalizer'));
+      sound(o, parts));
   }
   let confirmRemove = '';
   // the output's sound: which EQ profile plays through it
@@ -209,8 +239,7 @@ export function initDeviceTabs({ h, store, root }) {
       h('div', { class: 'dt-grid' }, ...all.map(p => h('button', { class: 'dt-card', onclick: () => go('eq', 'eq:' + p.id) },
         h('div', { class: 'dt-row' }, h('b', { class: 'grow' }, p.name), p.builtin ? h('span', { class: 'chip' }, 'built in') : ''),
         h('div', { class: 'muted small' }, p.hp ? `${p.hp.name} correction${p.gains.some(g => g) ? ' + bands' : ''}` : p.gains.some(g => g) ? 'Ten bands' : 'Flat'),
-        h('div', { class: 'muted small' }, appliedText(p, outs, c))))),
-      leftPane(parts, ['equalizer'], 'Equalizer'));
+        h('div', { class: 'muted small' }, appliedText(p, outs, c))))));
   }
   const appliedText = (p, outs, c) => { const u = usedBy(p.id, outs).map(o => o.name); if (c.eq.defaultId() === p.id) u.push('default'); return u.length ? 'Used by ' + u.join(', ') : 'Not used yet'; };
 
@@ -272,17 +301,14 @@ export function initDeviceTabs({ h, store, root }) {
         : h('div', { class: 'empty' }, h('b', {}, 'No capture devices.'), h('br'), 'Turn on the CD or Record plugin in Settings → Extensions, with a drive or an input connected.'),
       h('div', { class: 'lib-card' }, h('b', {}, `Captured so far · ${made.total}`), made.total ? h('div', { class: 'dt-chips' }, ...Object.entries(made.counts).map(([k, n]) => h('span', { class: 'chip' }, `${n} ${CAPTURE_KINDS[k]}`))) : '',
         madeList(made.recent, parts), enginesRow(parts)),
-      leftPane(parts, ['cd', 'capture'], 'The CD and Record plugins'));
+      defaults(parts));
   }
   function capturePage(x, parts) {
-    const cap = parts.capture, view = parts.nav?.list().find(v => v.extId === x.plugin), isDefault = cap.setting(x.plugin, x.kind === 'cd' ? 'drive' : 'device', '') === x.id, mine = parts.madeBy(x.name);
+    const view = parts.nav?.list().find(v => v.extId === x.plugin), mine = parts.madeBy(x.name);
     return h('div', { class: 'dt-page' },
       h('div', { class: 'dt-head' }, h('div', { class: 'grow' }, h('h3', {}, x.name), h('div', { class: 'dt-row muted small' }, dot('ok'), h('span', {}, `${KIND_WORD[x.kind]}${x.detail ? ' · ' + x.detail : ''}`))),
         view ? h('button', { class: 'btn primary', onclick: () => parts.nav.open(view.id) }, `Open ${PAGE[x.kind]}`) : ''),
-      h('div', { class: 'lib-card' }, h('label', { class: 'srow' }, h('span', {}, h('b', {}, x.kind === 'cd' ? 'The drive to rip with' : 'The input to record with'), h('small', {}, `The ${PAGE[x.kind]} page starts with this one.`)),
-        h('input', { type: 'checkbox', checked: isDefault, 'aria-label': 'Use this one', onchange: e => { if (e.target.checked) cap.set(x.plugin, x.kind === 'cd' ? 'drive' : 'device', x.id); parts.repaint(); } }))),
-      h('div', { class: 'lib-card' }, h('b', {}, `Made with it · ${mine.length}`), h('div', { class: 'muted small' }, 'Found by the device’s name in each recording’s provenance (set when a rip, a recording or a show is imported).'), madeList(mine, parts), enginesRow(parts)),
-      leftPane(parts, [x.plugin], PAGE[x.kind]));
+      h('div', { class: 'lib-card' }, h('b', {}, `Made with it · ${mine.length}`), h('div', { class: 'muted small' }, 'Found by the device’s name in each recording’s provenance (set when a rip, a recording or a show is imported).'), madeList(mine, parts), enginesRow(parts)));
   }
 
   function tabs(model, parts) {
@@ -297,6 +323,7 @@ export function initDeviceTabs({ h, store, root }) {
     const stateOf = x => isCap ? 'ok' : isOut ? (x.connected ? 'ok' : 'off') : isEq ? (c.now.profile === x.id ? 'ok' : 'off') : statusOf(x).dot;
     return h('div', { class: 'devices dt' },
       h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Devices'), h('span', { class: 'muted small' }, 'Players you sync to, and what you listen on; EQ profiles and capture follow.')),
+      leftBar(parts),
       h('div', { class: 'dt-tabs', role: 'tablist', 'aria-label': 'Device types', onkeydown: keys },
         ...types.map(t => h('button', { class: 'dt-tab' + (t.id === top ? ' on' : ''), role: 'tab', 'aria-selected': String(t.id === top), tabindex: t.id === top ? 0 : -1, onclick: () => go(t.id, 'home') }, t.label, h('span', { class: 'chip' }, String(count(t)))))),
       h('div', { class: 'dt-subs', role: 'tablist', 'aria-label': type.label, onkeydown: keys },
