@@ -3,10 +3,12 @@
 // device) are both "players" here. Plain data in, plain data out; the page (devices-tabs.js) draws it.
 import { belongsTo } from './owners.js';
 
-/// the roles a device page can have, in tab order; only `players` is built so far
+/// the roles a device page can have, in tab order; capture and EQ profiles follow
 export const TYPES = [
   { id: 'players', label: 'Players' },
+  { id: 'outputs', label: 'Headphones & speakers' },
 ];
+export const KINDS = { headphones: 'Headphones', earbuds: 'Earbuds', speaker: 'Speaker', other: 'Other' };
 
 /**
  * @param {{paired: object[], found: object[], media: object[], known: object, hidden: (m: object) => boolean, showImages: boolean}} x
@@ -51,4 +53,40 @@ export function statusOf(p) {
   if (p.error) return { dot: 'bad', text: 'Needs attention' };
   if (p.linked) return p.online ? { dot: 'ok', text: p.usb ? 'On a cable' : 'On the network' } : { dot: 'off', text: 'Not on the network' };
   return p.storage.length ? { dot: 'ok', text: 'Connected' } : { dot: 'off', text: 'Not connected' };
+}
+
+// ---- headphones & speakers: what you listen on --------------------------------------------------------------------
+// An output is something audio goes to: this computer's current output (a Bluetooth or USB device, its speakers; matched by the
+// name the system gives it) or a cast target (DLNA …). The person names the ones they use and picks a kind; `playerKey` is the
+// crossover: the same thing is also a player (a speaker with a card slot), so it has one page, not two.
+const same = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+export const castKey = d => d.plugin + ':' + d.id;
+
+/**
+ * @param {{saved: object[], system: string, cast: object[], active: object|null}} x
+ *   saved: [{id, name, kind, via: 'system'|'cast', match, playerKey?}]; system: the name of the output in use ('' if unknown);
+ *   cast: cast targets found now ({plugin, id, name}); active: the cast target in use, or null
+ * @returns {{outputs: object[], detected: object[]}} outputs: saved ones with `connected` and `current`; detected: not saved yet
+ */
+export function buildOutputs({ saved = [], system = '', cast = [], active = null } = {}) {
+  const outputs = saved.map(o => o.via === 'cast'
+    ? { ...o, connected: cast.some(c => castKey(c) === o.match), current: !!active && castKey(active) === o.match }
+    : { ...o, connected: same(o.match, system), current: !active && same(o.match, system) });
+  const detected = [];
+  if (system && !saved.some(o => o.via !== 'cast' && same(o.match, system))) detected.push({ via: 'system', name: system, match: system });
+  for (const c of cast) if (!saved.some(o => o.via === 'cast' && o.match === castKey(c))) detected.push({ via: 'cast', name: c.name, match: castKey(c) });
+  return { outputs, detected };
+}
+
+/// a new output record; the id is made from the name and made unique among `taken`
+export function makeOutput({ name, kind = 'headphones', via = 'system', match = '', playerKey = '' }, taken = []) {
+  const base = 'o-' + (String(name || 'output').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'output');
+  let id = base, n = 2; while (taken.includes(id)) id = base + '-' + n++;
+  return { id, name: String(name || '').trim() || 'Output', kind: KINDS[kind] ? kind : 'other', via: via === 'cast' ? 'cast' : 'system', match: match || '', ...(playerKey ? { playerKey } : {}) };
+}
+
+/// the player a name probably belongs to (a card called "JBL Flip" and an output called "JBL Flip 6"): offered, never done on its own
+export function likelyPlayer(name, players) {
+  const n = String(name || '').trim().toLowerCase(); if (n.length < 3) return null;
+  return players.find(p => { const q = String(p.name || '').trim().toLowerCase(); return q.length >= 3 && (q.includes(n) || n.includes(q)); }) || null;
 }

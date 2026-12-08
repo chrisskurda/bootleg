@@ -12,7 +12,7 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 import { initPlayers } from './players-ui.js';
 import { loadProfiles, storageTypes, syncPatch } from './device-profiles.js';
 import { initHeadphones } from './headphones-ui.js';
-import { buildPlayers } from './devices-model.js';
+import { buildPlayers, buildOutputs, makeOutput } from './devices-model.js';
 import { initDeviceTabs } from './devices-tabs.js';
 
 // formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
@@ -22,7 +22,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
+export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const headphones = initHeadphones({ h, store, toast, invoke });      // headphone profiles to send to devices (headphones-ui.js)
@@ -45,11 +45,12 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   const forget = id => { const k = known(); delete k[id]; store.set('devices.known', k); knownList = null; };
   const state = new Map();                                       // volume → { plan, busy, progress, confirm, msg }
   const st = v => { if (!state.has(v)) state.set(v, {}); return state.get(v); };
-  let media = [], loading = false, timer = 0;
+  let media = [], loading = false, timer = 0, systemName = '';      // systemName: the output the computer plays through now
 
   async function refresh() {
     if (!invoke || loading) return; loading = true;
     // cards and drives on this computer, plus the storage of paired devices on the network (Wi-Fi sync: link_sync.rs)
+    systemName = (await invoke('audio_output').catch(() => null)) || '';
     try { const [local, wifi] = await Promise.all([invoke('devices_list', { known: Object.values(known()).map(k => k.volume).filter(v => !v.startsWith('link:')) }), invoke('link_media').catch(() => [])]); media = [...local, ...wifi];
       names = Object.fromEntries((await invoke('link_peers').catch(() => [])).map(p => [p.id, p.name]));
       media.filter(m => m.paired && m.id).forEach(remember); }
@@ -407,13 +408,21 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   const tabs = root2 ? initDeviceTabs({ h, store, root: root2 }) : null;
   if (root2) { root2.addEventListener('devices-tab', () => paint()); players.onChange(() => { if (active() === root2) paint(); }); }
   const addFolder = async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); };
+  // headphones and speakers the person named (devices-model.js): kept in the app's store; a card is never touched by removing one
+  const savedOutputs = () => store.get('devices.outputs', []);
+  const addOutput = f => { const all = savedOutputs(), o = makeOutput(f, all.map(x => x.id)); store.set('devices.outputs', [...all, o]); paint(); return o; };
+  const updateOutput = (id, patch) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? { ...o, ...patch } : o)); paint(); };
+  const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };
+  casts?.onChange(() => { if (active() === root2) paint(); });
   async function paintTabs() {
     if (!invoke) { root2.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists(), types = storageTypes(await loadProfiles()), hidden = hiddenMap(), showImages = store.get('devices.showImages', false);
     const pd = players.data();
     const model = buildPlayers({ paired: pd.paired, found: pd.found, media, known: known(), hidden: m => !!hidden[hideKey(m)], showImages });
     const images = media.filter(m => !m.paired && m.volume_kind === 'image').length;
-    tabs.paint(model, { players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
+    const outputs = buildOutputs({ saved: savedOutputs(), system: systemName, cast: casts?.list() || [], active: casts?.active() || null });
+    model.players.forEach(p => { p.outputs = outputs.outputs.filter(o => o.playerKey === p.key); });
+    tabs.paint(model, { outputs, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
       forgetKnown: id => { forget(id); paint(); }, advanced: () => advanced(hidden, showImages, images) });
   }
   async function paint() {

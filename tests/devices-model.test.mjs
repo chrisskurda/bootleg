@@ -1,4 +1,4 @@
-import { buildPlayers, spaceParts, statusOf } from '../src/lib/devices-model.js';
+import { buildPlayers, spaceParts, statusOf, buildOutputs, makeOutput, likelyPlayer, castKey } from '../src/lib/devices-model.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 
 const card = { paired: true, id: 's1', name: 'Card', volume: '/Volumes/A', total: 100, free: 40, bytes: 30, owner: { player: 'p1' }, players: [{ id: 'p1', last_seen: 50 }] };
@@ -19,4 +19,14 @@ const sp = spaceParts(x.players[0]);
 t('space bar parts', Math.round(sp.other) === 30 && Math.round(sp.ours) === 30 && spaceParts({ total: 0 }) === null);
 t('status: online linked', statusOf(x.players[0]).dot === 'ok' && statusOf(buildPlayers({ paired: [{ id: 'q', name: 'Q' }] }).players[0]).dot === 'off');
 t('status: error', statusOf({ error: 'x', storage: [] }).dot === 'bad');
+const sv = [makeOutput({ name: 'WH-1000XM5', kind: 'headphones', match: 'WH-1000XM5' }), makeOutput({ name: 'Kitchen', kind: 'speaker', via: 'cast', match: 'dlna:k1' })];
+const o1 = buildOutputs({ saved: sv, system: 'wh-1000xm5 ', cast: [{ plugin: 'dlna', id: 'k1', name: 'Kitchen' }, { plugin: 'dlna', id: 'z', name: 'Den' }], active: null });
+t('a saved output is connected when the system output has its name (case and spaces ignored)', o1.outputs[0].connected && o1.outputs[0].current);
+t('a cast output is connected when the target is found', o1.outputs[1].connected && !o1.outputs[1].current);
+t('while casting, the cast target is the current one', buildOutputs({ saved: sv, system: 'WH-1000XM5', cast: [{ plugin: 'dlna', id: 'k1', name: 'K' }], active: { plugin: 'dlna', id: 'k1' } }).outputs.map(o => o.current).join() === 'false,true');
+t('what is not saved yet is offered', o1.detected.length === 1 && o1.detected[0].match === 'dlna:z' && castKey({ plugin: 'dlna', id: 'z' }) === 'dlna:z');
+t('the system output is offered when nobody saved it', buildOutputs({ system: 'MacBook Pro Speakers' }).detected[0].via === 'system');
+t('a saved output that is not here reads as not connected', !buildOutputs({ saved: sv, system: 'Other' }).outputs[0].connected);
+t('output ids are unique', makeOutput({ name: 'A b' }, ['o-a-b']).id === 'o-a-b-2' && makeOutput({ name: '' }).name === 'Output' && makeOutput({ name: 'x', kind: 'nope' }).kind === 'other');
+t('crossover: a likely player is offered by name', likelyPlayer('JBL Flip 6', [{ name: 'JBL Flip' }, { name: 'Pod' }])?.name === 'JBL Flip' && likelyPlayer('xx', [{ name: 'xx' }]) === null);
 if (bad) { console.log(bad + ' failed'); process.exit(1); }
