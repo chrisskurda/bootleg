@@ -342,6 +342,11 @@ try {
   await pg.click('#extNav .nav:has-text("Equalizer")'); await pg.waitForSelector('[id^="view-ext-"] input[type=range]');
   t('the equalizer page has ten bands and a preamp', (await pg.locator('[id^="view-ext-"]:not([hidden]) input[type=range]').count()) === 11);
   t('…and sits between the player and the speakers', (await ev(() => window.__bootleg.player.inserts.length)) === 1);
+  // the left pane's switch (Devices pages): hiding the page's button leaves the page working, and showing it brings the button back
+  await ev(() => window.__bootleg.navLinks.setHidden('ext-equalizer', true));
+  t('a page can be hidden from the left pane (its extension keeps running)', (await pg.locator('#extNav .nav:has-text("Equalizer")').isHidden()) && (await pg.locator('#extNav').isHidden()) && (await ev(() => window.__bootleg.extensions.running.has('equalizer'))) && (await ev(() => window.__bootleg.navLinks.hidden('ext-equalizer'))));
+  await ev(() => window.__bootleg.navLinks.setHidden('ext-equalizer', false));
+  t('…and shown again', await pg.locator('#extNav .nav:has-text("Equalizer")').isVisible());
   await pg.click('.nav[data-view="settings"]'); await eqRow().locator('input').uncheck(); await pg.waitForFunction(() => !window.__bootleg.extensions.running.has('equalizer'));
   t('turning it off removes its page and its processing', (await pg.locator('#extNav .nav').count()) === 0 && (await pg.locator('#extNav').isHidden()) && (await ev(() => window.__bootleg.player.inserts.length)) === 0);
   // ---- a spec 2 plugin with a secret setting: the scrobbler (the services are mocked; nothing leaves the machine)

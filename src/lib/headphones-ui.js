@@ -68,5 +68,8 @@ export function initHeadphones({ h, store, toast, invoke }) {
     const btn = h('button', { class: 'btn', disabled: mode === 'off', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await send(m); } catch (err) { toast(`${m.name}: ${err.message || err}`, true); } b.disabled = false; } }, 'Send now');
     return row('Headphone profiles', 'The corrections this device can apply to your headphones (Settings → Headphones on it). Sent with every sync, or now. The whole list is a few MB and needs a player with room for it.', h('span', { class: 'dv-pls' }, sel, btn));
   }
-  return { panel: box, deviceRow, send, modeOf, mine, onChange: f => { onChange = f; } };
+  // a model by id (null until the catalog is in), and "My headphones" gaining one with its measurement: a device made of a profile syncs like one ticked here
+  const model = id => byId.get(id) || null;
+  const choose = (id, variant = null) => { const m = mine(); if (!m.ids.includes(id)) m.ids.push(id); if (variant != null) m.variants[id] = variant; saveMine(m); fill(); };
+  return { panel: box, deviceRow, send, modeOf, mine, model, choose, models: () => cat?.models || [], onChange: f => { onChange = f; } };
 }

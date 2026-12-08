@@ -466,12 +466,25 @@ addEventListener('keydown', e => {
 // ------------------------------------------------------------------ extensions (optional add-ons; none ship enabled)
 // A view an extension adds: a button under "Extensions" in the left pane and a page in the main area. Removed with the extension.
 const extViews = new Map();
+// Which of those buttons show in the left pane is the person's choice, made on the Devices pages (CD, Record, Equalizer: a switch each)
+const navHidden = () => new Set(store.get('nav.hidden', []));
+function syncExtNav() { const off = navHidden(); for (const [v, r] of extViews) r.btn.hidden = off.has(v); $('#extNav').hidden = ![...extViews.values()].some(r => !r.btn.hidden); }
+const navLinks = { list: () => [...extViews].map(([id, r]) => ({ id, extId: r.extId, title: r.title })), hidden: id => navHidden().has(id),
+  setHidden(id, on) { const off = navHidden(); on ? off.add(id) : off.delete(id); store.set('nav.hidden', [...off]); syncExtNav(); },
+  open: id => show(id), shown: () => view };
+// What the Capture tab lists: the CD drives and recording inputs the plugins can see (only while a plugin is on and has its native part)
+const captureApi = { navLinks, sources: async () => { const out = [];
+  for (const [id, kind, cmd] of [['cd', 'cd', 'drives'], ['capture', 'record', 'devices']]) {
+    if (!TAURI || !extensions.enabled(id) || !pluginRuntime.native.includes(id)) continue;
+    try { for (const d of await nativeApi(TAURI, id).invoke(cmd)) out.push({ kind, plugin: id, id: d.id, name: kind === 'cd' ? `${d.vendor || ''} ${d.model || ''}`.trim() || d.id : d.name || d.id, detail: kind === 'cd' ? (d.has_disc ? 'disc in' : 'no disc') : d.default ? 'default input' : '' }); } catch { /* the plugin can't see devices now */ }
+  } return out; },
+  setting: (plugin, key, d) => store.get(`ext.${plugin}.${key}`, d), set: (plugin, key, v) => store.set(`ext.${plugin}.${key}`, v) };
 function addExtView(extId, { id = extId, title, mount }) {
   const v = 'ext-' + id.replace(/[^\w-]/g, ''), btn = h('button', { class: 'nav', 'data-view': v }, title || id), sec = h('section', { id: 'view-' + v, class: 'view', hidden: true });
-  navClick(btn); $('#extNav').append(btn); $('#extNav').hidden = false; $('#extViews').append(sec);
+  navClick(btn); $('#extNav').append(btn); $('#extViews').append(sec);
   let un = null; try { un = mount?.(sec) || null; } catch (e) { sec.append(h('div', { class: 'err' }, String(e.message || e))); }
-  const rec = { extId, shown: () => {}, remove: () => { try { typeof un === 'function' ? un() : un?.stop?.(); } catch { /* going away */ } btn.remove(); sec.remove(); extViews.delete(v); $('#extNav').hidden = !extViews.size; if (view === v) show('now'); } };
-  extViews.set(v, rec); return rec.remove;
+  const rec = { extId, title: title || id, btn, shown: () => {}, remove: () => { try { typeof un === 'function' ? un() : un?.stop?.(); } catch { /* going away */ } btn.remove(); sec.remove(); extViews.delete(v); syncExtNav(); if (view === v) show('now'); } };
+  extViews.set(v, rec); syncExtNav(); return rec.remove;
 }
 
 // Plugins (spec 2, docs/PLUGIN-SPEC.md §6) also get the platform, their native commands, a folder picker, the mounted
@@ -731,7 +744,7 @@ const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ i
 const eqc = initEqControl({ store, engine: createEqEngine({ player }), outputName: () => TAURI ? TAURI.core.invoke('audio_output') : Promise.resolve(null), extensionOn: () => extensions.enabled('equalizer'), loadModels: () => HP.loadCatalog().then(c => c?.models || []) });
 extensions.addEventListener('change', () => eqc.refresh().catch(() => {})); eqc.start();
 devices = initDevices({ eqc, root: $('#view-devices'), root2: $('#view-devices2'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers,
-  casts: { list: () => outputs.devices, active: () => outputs.active, scan: () => scanOutputs(), onChange: f => outputs.addEventListener('change', f) } });     // players and SD cards (desktop)
+  nav: navLinks, capture: captureApi, casts: { list: () => outputs.devices, active: () => outputs.active, scan: () => scanOutputs(), onChange: f => outputs.addEventListener('change', f) } });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, loves: notes.loves, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
 const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
@@ -979,5 +992,5 @@ notes.store.addEventListener('change', () => repaintSplitPane());
     if (TAURI) openFromOS().catch(e => toast(String(e), true));        // launched by opening a file: it plays before the library finishes loading
     startLibrary().catch(e => toast(String(e), true));      // and, in every case, the library: from the cache at once, then a look for changes
   }
-  window.__bootleg = { videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
+  window.__bootleg = { navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
 })();

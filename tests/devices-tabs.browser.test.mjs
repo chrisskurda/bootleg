@@ -10,12 +10,13 @@ const browser = await chromium.launch({ channel: 'chrome' }), pg = await (await 
 pg.on('pageerror', e => errs.push(e.message));
 await pg.goto(`http://127.0.0.1:${PORT}/`); await pg.waitForSelector('#trackList', { state: 'attached' });
 await pg.evaluate(async () => {
-  const { eqStore } = await import('/lib/eq.js'), { initDeviceTabs } = await import('/lib/devices-tabs.js'), { buildPlayers, buildOutputs, makeOutput } = await import('/lib/devices-model.js'), { h } = await import('/lib/controls.js');
+  const { eqStore } = await import('/lib/eq.js'), { initDeviceTabs } = await import('/lib/devices-tabs.js'), { buildPlayers, buildOutputs, makeOutput, outputFromProfile, specOf } = await import('/lib/devices-model.js'), { h } = await import('/lib/controls.js');
   const root = document.createElement('section'); root.id = 'dt-test'; root.style.padding = '12px'; document.querySelector('#main').append(root); document.querySelectorAll('.view').forEach(v => { v.hidden = true; });
   const kv = new Map(); const store = { get: (k, d) => kv.has(k) ? kv.get(k) : d, set: (k, v) => kv.set(k, v) };
   const tabs = initDeviceTabs({ h, store, root }), previews = []; window.__previews = previews;
   const eqKv = { get: (k, d) => kv.has('eq:' + k) ? JSON.parse(kv.get('eq:' + k)) : d, set: (k, v) => kv.set('eq:' + k, JSON.stringify(v)) }, eq = eqStore(eqKv);
   const eqc = { eq, extensionOn: false, now: { output: 'WH-1000XM5', profile: null, applying: true }, refresh: async () => {}, setOn: async v => { eq.setOn(v); }, preview: p => previews.push(p ? p.gains[0] : null), onChange() {} };
+  const hpModels = [{ id: 'sony-xm4', name: 'Sony WH-1000XM4', kind: 'over-ear', variants: [{ src: 'oratory1990', rig: 'GRAS', pre: -4, f: [['PK', 100, 2, 1]] }, { src: 'Rtings', pre: -3, f: [] }] }];
   const saved = [makeOutput({ name: 'WH-1000XM5', kind: 'headphones', match: 'WH-1000XM5' }), makeOutput({ name: 'JBL Flip', kind: 'speaker', match: 'JBL Flip', playerKey: 'vol:s2' })];
   const media = [{ paired: true, id: 's1', name: 'Pod card', volume: '/a', total: 64e9, free: 20e9, bytes: 30e9, owner: { player: 'p1' }, players: [{ id: 'p1', last_seen: Date.now() / 1000 - 600 }] },
     { paired: true, id: 's2', name: 'JBL Flip', volume: '/b', total: 8e9, free: 6e9, bytes: 1e9, players: [] }, { paired: false, volume: '/c', label: 'CAMERA', total: 32e9, free: 1e9 }];
@@ -26,6 +27,13 @@ await pg.evaluate(async () => {
     const pl = { data: () => ({ found: [], paired: [{ id: 'p1', name: 'Pocket Pod' }], rows: [], profiles: [], looking: false, pairing: null }), look() {}, pair() {}, forget() {}, detail: () => h('div', { class: 'device-detail' }, 'detail') };
     tabs.paint(model, { eqc, dropProfile: id => { eq.remove(id); paint(); }, mineHp: () => [], mineVariant: () => 0, outputs, players: pl, loading: false, refresh() {}, rescan() {}, addFolder() {}, human: n => n + 'B', ago: () => 'ago', pairedCard: m => h('div', { class: 'lib-card dv-card' }, 'card ' + m.name), looseCard: m => h('div', { class: 'lib-card' }, 'loose ' + m.label),
       forgetKnown() {}, advanced: () => h('div', {}, 'advanced'), hpPanel: h('div', {}, 'hp panel'), repaint: paint,
+      // headphone profiles as devices, the left pane switches and the capture devices (made-up data)
+      hpModel: id => hpModels.find(m => m.id === id), chooseHp: (id, v) => kv.set('hpv', v), mineVariant: () => 0, synced: o => o.hp ? [{ player: 'Pocket Pod', mode: 'mine' }] : [],
+      profilesLeft: hpModels.filter(m => !(kv.get('o') || saved).some(o => o.hp?.id === m.id)), addProfileOutput: (id, v) => { const o = outputFromProfile(hpModels.find(m => m.id === id), v, []); kv.set('o', [...(kv.get('o') || []), o]); paint(); return o; },
+      nav: { list: () => [{ id: 'ext-cd', extId: 'cd', title: 'CD' }, { id: 'ext-capture', extId: 'capture', title: 'Record' }, { id: 'ext-equalizer', extId: 'equalizer', title: 'Equalizer' }], hidden: id => (kv.get('hidden') || []).includes(id), setHidden: (id, on) => kv.set('hidden', on ? [id] : []), open: id => { window.__opened = id; } },
+      capture: { setting: (pl, k, d) => kv.get('cap:' + pl + k) ?? d, set: (pl, k, v) => kv.set('cap:' + pl + k, v) },
+      sources: [{ kind: 'cd', plugin: 'cd', id: 'd1', name: 'ASUS SDRW', detail: 'disc in' }, { kind: 'record', plugin: 'capture', id: 'i1', name: 'Scarlett 2i2', detail: 'default input' }],
+      made: { total: 2, counts: { 'cd-rip': 1, 'vinyl-rip': 1 }, recent: [{ key: 'k1', provenance: { kind: 'cd-rip', date: '2026-05-02' } }] }, madeBy: n => n.startsWith('ASUS') ? [{ key: 'k1', provenance: { kind: 'cd-rip', date: '2026-05-02' } }] : [], keyOf: x => x.key, lib: { tracks: [] },
       addOutput: f => { const o = makeOutput(f, []); kv.set('o', [...(kv.get('o') || []), o]); paint(); return o; }, updateOutput: (id, p) => { kv.set('o', kv.get('o').map(o => o.id === id ? { ...o, ...p } : o)); paint(); }, removeOutput: id => { kv.set('o', kv.get('o').filter(o => o.id !== id)); paint(); } });
   };
   root.addEventListener('devices-tab', paint); window.__dtPaint = paint; paint();
@@ -76,6 +84,28 @@ await $('[role=tab]:has-text("EQ profiles")').click(); await $('[role=tab]:has-t
 t('an output picks a profile and the profile says where it is applied', (await $('text=Applied to').locator('..').innerText()).includes('WH-1000XM5'));
 await $('text=Delete this profile').click(); await $('.dv-confirm button:has-text("Delete")').click();
 t('deleting a profile takes it out of the list', (await $('[role=tab]:has-text("Warm tilt")').count()) === 0);
+
+// headphone profiles become devices; capture devices and the left pane
+await $('[role=tab]:has-text("Headphones & speakers")').click();
+t('a chosen headphone profile is offered as a device', (await $('text=Your headphone profiles').count()) === 1 && (await $('button:has-text("Make a device")').count()) === 1);
+await $('button:has-text("Make a device")').click();
+t('making one opens its page with the specs, the sync and what it can do', (await $('.dt-head h3').innerText()) === 'Sony WH-1000XM4' && (await $('text=oratory1990').count()) >= 1 && (await $('text=Pocket Pod (my headphones)').count()) === 1 && (await $('text=What it can do').count()) === 1 && (await $('text=Saved specs').count()) === 1);
+await $('select[aria-label=Measurement]').selectOption({ label: 'Rtings' });
+t('another measurement can be chosen and the profile follows', (await pg.evaluate(() => 1)) && (await $('text=Rtings').count()) >= 1);
+await $('[role=tab]:has-text("Headphones & speakers")').click();
+t('the profile device is a card, no longer offered', (await $('.dt-card:has-text("Sony WH-1000XM4"):has-text("Headphone profile")').count()) === 1 && (await $('text=Your headphone profiles').count()) === 0);
+t('the Equalizer link is shown with its left pane switch', (await $('.dt-left:has-text("Equalizer") input[type=checkbox]').isChecked()));
+await $('.dt-left:has-text("Equalizer") input[type=checkbox]').uncheck();
+t('turning it off hides it from the left pane', (await $('.dt-left:has-text("hidden from the left pane")').count()) === 1);
+await $('.dt-left:has-text("Equalizer") button:has-text("Open")').click(); t('and Open goes to its page', (await pg.evaluate(() => window.__opened)) === 'ext-equalizer');
+await $('[role=tab]:has-text("Capture")').click();
+t('Capture tab: a card for the drive and the input, what was captured, and the CD and Record switches', (await $('.dt-card').count()) === 2 && (await $('text=Captured so far · 2').count()) === 1 && (await $('.dt-left input[type=checkbox]').count()) === 2);
+await $('button.link:has-text("Shows")').click(); t('the way into Shows is here', (await pg.evaluate(() => window.__opened)) === 'shows');
+await $('.dt-card:has-text("ASUS SDRW")').click();
+t('a drive’s page lists what it made and opens the CD page', (await $('text=Made with it · 1').count()) === 1 && (await $('text=CD rips').count()) >= 1);
+await $('button:has-text("Open CD")').click(); t('Open CD goes to the plugin page', (await pg.evaluate(() => window.__opened)) === 'ext-cd');
+await $('input[aria-label="Use this one"]').check(); t('the drive can be made the default one', (await pg.evaluate(() => 1)) && (await $('input[aria-label="Use this one"]').isChecked()));
+if (shots) await pg.screenshot({ path: path.join(shots, 'capture-page.png') });
 const eng = await pg.evaluate(async () => {
   const { createEqEngine } = await import('/lib/eq-engine.js'), ctx = new AudioContext(), ins = []; const e = createEqEngine({ player: { ctx, insert: (a, b) => { ins.push(1); return () => { ins.pop(); }; } } });
   const out = { start: e.active }; e.set({ name: 'x', gains: [3, 0, 0, 0, 0, 0, 0, 0, 0, -2], preamp: -1, hp: { id: 'm', name: 'M', src: 's', pre: -4, f: [['PK', 1000, 4, 1], ['LSC', 100, 2, 0.7]] } });

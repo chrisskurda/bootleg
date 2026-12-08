@@ -12,7 +12,8 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 import { initPlayers } from './players-ui.js';
 import { loadProfiles, storageTypes, syncPatch } from './device-profiles.js';
 import { initHeadphones } from './headphones-ui.js';
-import { buildPlayers, buildOutputs, makeOutput } from './devices-model.js';
+import { buildPlayers, buildOutputs, makeOutput, outputFromProfile, profilesToOffer, syncedTo, capturedBy, fromDevice } from './devices-model.js';
+import { detect as detectHp } from './headphones.js';
 import { initDeviceTabs } from './devices-tabs.js';
 
 // formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
@@ -22,7 +23,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null, eqc = null }) {
+export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null, eqc = null, nav = null, capture = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const headphones = initHeadphones({ h, store, toast, invoke });      // headphone profiles to send to devices (headphones-ui.js)
@@ -412,6 +413,8 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   const savedOutputs = () => store.get('devices.outputs', []);
   const addOutput = f => { const all = savedOutputs(), o = makeOutput(f, all.map(x => x.id)); store.set('devices.outputs', [...all, o]); paint(); return o; };
   const updateOutput = (id, patch) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? { ...o, ...patch } : o)); paint(); };
+  // a headphone profile made a device: the output carries the model's specs; the model joins "My headphones" so it syncs too
+  const addProfileOutput = (id, variant = 0) => { const m = headphones.model(id); if (!m || savedOutputs().some(o => o.hp?.id === id)) return null; headphones.choose(id, variant); return addOutput(outputFromProfile(m, variant)); };
   const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };
   casts?.onChange(() => { if (active() === root2) paint(); });
   eqc?.onChange(() => { if (active() === root2) paint(); });
@@ -422,9 +425,13 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
     const pd = players.data();
     const model = buildPlayers({ paired: pd.paired, found: pd.found, media, known: known(), hidden: m => !!hidden[hideKey(m)], showImages });
     const images = media.filter(m => !m.paired && m.volume_kind === 'image').length;
-    const outputs = buildOutputs({ saved: savedOutputs(), system: systemName, cast: casts?.list() || [], active: casts?.active() || null });
+    const fits = (o, system) => { const m = headphones.model(o.hp.id); return !!m && detectHp(system, [m]).auto === m; };
+    const outputs = buildOutputs({ saved: savedOutputs(), system: systemName, cast: casts?.list() || [], active: casts?.active() || null, fits });
+    const records = (await notes.export()).tracks, made = capturedBy(records), sources = capture ? await capture.sources().catch(() => []) : [];
+    const profilesLeft = profilesToOffer(headphones.mine().ids, savedOutputs()).map(id => headphones.model(id)).filter(Boolean);
+    const synced = o => o.hp ? syncedTo(o.hp.id, model.players, headphones.mine().ids, headphones.modeOf) : [];
     model.players.forEach(p => { p.outputs = outputs.outputs.filter(o => o.playerKey === p.key); });
-    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
+    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addProfileOutput, chooseHp: headphones.choose, profilesLeft, synced, hpModel: headphones.model, nav, capture, sources, made, madeBy: name => fromDevice(records, name), keyOf, lib, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
       forgetKnown: id => { forget(id); paint(); }, advanced: () => advanced(hidden, showImages, images) });
   }
   async function paint() {

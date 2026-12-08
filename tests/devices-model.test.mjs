@@ -1,4 +1,4 @@
-import { buildPlayers, spaceParts, statusOf, buildOutputs, makeOutput, likelyPlayer, castKey } from '../src/lib/devices-model.js';
+import { buildPlayers, spaceParts, statusOf, buildOutputs, makeOutput, likelyPlayer, castKey, specOf, outputFromProfile, profilesToOffer, syncedTo, capturedBy, fromDevice, TYPES } from '../src/lib/devices-model.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 
 const card = { paired: true, id: 's1', name: 'Card', volume: '/Volumes/A', total: 100, free: 40, bytes: 30, owner: { player: 'p1' }, players: [{ id: 'p1', last_seen: 50 }] };
@@ -29,4 +29,21 @@ t('the system output is offered when nobody saved it', buildOutputs({ system: 'M
 t('a saved output that is not here reads as not connected', !buildOutputs({ saved: sv, system: 'Other' }).outputs[0].connected);
 t('output ids are unique', makeOutput({ name: 'A b' }, ['o-a-b']).id === 'o-a-b-2' && makeOutput({ name: '' }).name === 'Output' && makeOutput({ name: 'x', kind: 'nope' }).kind === 'other');
 t('crossover: a likely player is offered by name', likelyPlayer('JBL Flip 6', [{ name: 'JBL Flip' }, { name: 'Pod' }])?.name === 'JBL Flip' && likelyPlayer('xx', [{ name: 'xx' }]) === null);
+// headphone profiles as devices
+const hpm = { id: 'sony-wh1000xm4', name: 'Sony WH-1000XM4', kind: 'over-ear', variants: [{ src: 'oratory1990', rig: 'GRAS 43AG', pre: -4.1, f: [['PK', 100, 2, 1], ['PK', 1000, -1, 1]] }, { src: 'Rtings', pre: -3, f: [['PK', 200, 1, 1]] }] };
+const hs = specOf(hpm, 1);
+t('specs: the chosen measurement, its filters and preamp', hs.src === 'Rtings' && hs.filters === 1 && hs.pre === -3 && hs.variants === 2 && specOf(hpm, 9).variant === 0);
+const po = outputFromProfile(hpm, 0, []);
+t('a profile becomes an output named for the model, matched by name, with its specs kept', po.name === 'Sony WH-1000XM4' && po.kind === 'headphones' && po.match === po.name && po.hp.id === hpm.id && po.hp.filters === 2 && outputFromProfile({ ...hpm, kind: 'in-ear' }).kind === 'earbuds');
+t('only profiles that are not devices yet are offered', JSON.stringify(profilesToOffer(['a', hpm.id, 'b'], [po])) === '["a","b"]');
+const fits = (o, sys) => sys === 'WH-1000XM4';
+t('a profile output is connected when the system name fits the model, even though the names differ', buildOutputs({ saved: [po], system: 'WH-1000XM4', fits }).outputs[0].connected && !buildOutputs({ saved: [po], system: 'Other', fits }).outputs[0].connected && !buildOutputs({ saved: [{ ...po, hp: undefined }], system: 'WH-1000XM4', fits }).outputs[0].connected);
+const pls = [{ name: 'Pod', key: 'link:p1', storage: [{ id: 's1' }] }, { name: 'Card', key: 'vol:s2', storage: [{ id: 's2' }] }, { name: 'Bare', key: 'vol:s3', storage: [] }];
+const modes = { s1: 'mine', s2: 'all' }, sy = syncedTo(hpm.id, pls, [hpm.id], m => modes[m.id] || 'off');
+t('synced to: a player with my headphones that include it, and one with the whole list', sy.length === 2 && sy[0].mode === 'mine' && sy[1].mode === 'all' && syncedTo(hpm.id, pls, [], m => modes[m.id] || 'off').length === 1);
+t('Capture is a tab', TYPES.some(x => x.id === 'capture'));
+const recs = [{ key: 'a', provenance: { kind: 'vinyl-rip', device: 'Focusrite Scarlett 2i2', date: '2026-03-01' } }, { key: 'b', provenance: { kind: 'cd-rip', device: 'ASUS SDRW-08D2S-U', date: '2026-05-02' } }, { key: 'c', provenance: { kind: 'live-recording', device: 'Zoom H5' } }, { key: 'd', provenance: { kind: 'digital-purchase' } }, { key: 'e' }];
+const cb = capturedBy(recs);
+t('captured: counts the rips, records and live recordings only, newest first', cb.total === 3 && cb.counts['cd-rip'] === 1 && cb.recent[0].key === 'b');
+t('made by a device: matched by its name either way round, never by a short name', fromDevice(recs, 'Focusrite Scarlett 2i2 USB').length === 1 && fromDevice(recs, 'Zoom').length === 1 && fromDevice(recs, 'ab').length === 0 && fromDevice(recs, 'Other').length === 0);
 if (bad) { console.log(bad + ' failed'); process.exit(1); }
