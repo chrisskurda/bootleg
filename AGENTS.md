@@ -116,11 +116,12 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Plugin spec | 2.0 | `PLUGIN_SPEC` in `src/lib/extensions.js`; `SPEC` in `src-tauri/plugin-api/src/lib.rs` | `docs/PLUGIN-SPEC.md` §1 | none |
 | Nine plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
-| Extension `equalizer` | 0.1.0 | `extensions/equalizer/extension.json` | none | none yet |
+| Extension `equalizer` | 0.2.0 | `extensions/equalizer/extension.json` | none | none yet |
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
 | Vendored theme and skin formats, standard themes and skins | each format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js`, `SKIN_VERSION` in `src/lib/skins.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
 | Vendored play-rule test cases | listening cases format 1 | `vendor/bootleg-listening/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
+| Vendored headphone EQ profiles | headphone EQ format 1 (draft) | `vendor/bootleg-headphones/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored device profiles | device profile format 1 | `vendor/bootleg-devices/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-link | 0.1.0 (link protocol 1) | `vendor/bootleg-link/Cargo.toml` | bootleg-pod's | upstream has no tags; source commit in the vendoring commit message |
 

@@ -1,0 +1,26 @@
+{
+  "format": "bootleg-headphone-match-cases", "version": 1,
+  "catalog": ["Apple AirPods Pro", "Apple AirPods Pro 2", "Apple AirPods", "Sennheiser HD 600", "Sennheiser HD 650", "Sony WH-1000XM4", "Sony WH-1000XM5", "Bose QuietComfort 45", "Moondrop Aria", "Samsung Galaxy Buds2 Pro"],
+  "cases": [
+    { "device": "AirPods Pro", "auto": "Apple AirPods Pro" },
+    { "device": "Chris’s AirPods Pro", "auto": "Apple AirPods Pro" },
+    { "device": "Christopher's AirPods Pro 2", "auto": "Apple AirPods Pro 2" },
+    { "device": "Apple AirPods Pro", "auto": "Apple AirPods Pro" },
+    { "device": "WH-1000XM4", "auto": "Sony WH-1000XM4" },
+    { "device": "Sony WH1000XM5 Wireless Headphones", "auto": "Sony WH-1000XM5" },
+    { "device": "SONY WH-1000XM4 (Hands-Free)", "auto": "Sony WH-1000XM4" },
+    { "device": "Sennheiser HD 600", "auto": "Sennheiser HD 600" },
+    { "device": "HD 650 USB Audio", "auto": "Sennheiser HD 650" },
+    { "device": "Moondrop Aria", "auto": "Moondrop Aria" },
+    { "device": "Galaxy Buds2 Pro", "auto": "Samsung Galaxy Buds2 Pro" },
+    { "device": "AirPods", "auto": "Apple AirPods" },
+    { "device": "Bose QC45", "auto": null, "suggest": [] },
+    { "device": "Bose QuietComfort", "auto": null, "suggest": ["Bose QuietComfort 45"] },
+    { "device": "Sennheiser", "auto": null, "suggest": [] },
+    { "device": "HD", "auto": null, "suggest": [] },
+    { "device": "MacBook Pro Speakers", "auto": null, "suggest": [] },
+    { "device": "External Headphones", "auto": null, "suggest": [] },
+    { "device": "Chris’s iPhone", "auto": null, "suggest": [] },
+    { "device": "Sony WH-1000XM", "auto": null, "suggest": ["Sony WH-1000XM4", "Sony WH-1000XM5"] }
+  ]
+}

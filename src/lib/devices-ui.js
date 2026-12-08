@@ -11,6 +11,7 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 
 import { initPlayers } from './players-ui.js';
 import { loadProfiles, storageTypes, syncPatch } from './device-profiles.js';
+import { initHeadphones } from './headphones-ui.js';
 
 // formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
 const CODECS = ['mp3', 'flac', 'm4a', 'ogg', 'opus', 'wav'];
@@ -22,6 +23,8 @@ const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i
 export function initDevices({ root, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
+  const headphones = initHeadphones({ h, store, toast, invoke });      // headphone profiles to send to devices (headphones-ui.js)
+  headphones.onChange(() => paint());
   const known = () => store.get('devices.known', {});
   let knownList = null;                                          // known() as a list, for the many → device buttons (cleared when it changes)          // paired media this computer has seen, by id
   const remember = m => { const k = known(); k[m.id] = { id: m.id, name: m.name, volume: m.volume, lastSeen: Date.now(), player: ownerName(m, names) || k[m.id]?.player || '', carrier: m.carrier?.name || '' }; store.set('devices.known', k); knownList = null; };
@@ -210,6 +213,7 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
       const r = await invoke('device_apply', { planId: s.plan.id, onProgress: ch });
       await invoke('device_write_notes', { volume: m.volume, doc: await notesFor(notes, s.keys || []) }).catch(() => {});
       await sendServers(m).catch(e => toast(`${m.name}: servers not sent: ${e.message || e}`, true));
+      await headphones.send(m, true).catch(e => toast(`${m.name}: headphone profiles not sent: ${e.message || e}`, true));
       toast(r.cancelled ? `Stopped. ${plural(r.copied, 'file')} copied so far.` : `${m.name}: ${plural(r.copied, 'file')} copied (${human(r.bytes)}), ${r.deleted} removed${r.failed.length ? `, ${r.failed.length} failed` : ''}`, !!r.failed.length);
       s.msg = [r.rewritten ? `${plural(r.rewritten, 'file')} read back wrong from ${m.name} and had to be written again. Every file was checked, so what's there is right — but a device that does this may be failing: test it (f3 on a Mac or Linux, H2testw on Windows).` : '', ...r.failed.slice(0, 5).map(([p, e]) => `${p}: ${e}`)].filter(Boolean).join('\n');
     } catch (e) { toast(String(e.message || e), true); }
@@ -362,6 +366,7 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
           h('label', { class: 'small', title: 'Names without accents or other characters simple players can’t show' }, h('input', { type: 'checkbox', checked: !!m.ascii, onchange: e => set(m, { ascii: e.target.checked }) }), ' plain names'),
           wifiOld ? '' : h('select', { 'aria-label': 'Convert others to', title: 'What tracks in other formats become', onchange: e => set(m, { transcode_to: e.target.value }) }, ...Object.entries(CONVERT).map(([k, l]) => h('option', { value: k, selected: k === (m.transcode_to ?? 'mp3-v0') }, k ? `others → ${l}` : l))))),
       serversRow(m),
+      headphones.deviceRow(m, row, paint),
       row('Stems', 'Stem sets go as their mix and details by default (a few MB). With this on, their stems go too.', h('input', { type: 'checkbox', checked: m.stems, onchange: e => set(m, { stems: e.target.checked }) })),
       row('Keep free', 'Space to leave free on the device (e.g. 2GB). Fill and Add stop there.', h('input', { value: m.keep_free, placeholder: '0', style: 'width:90px', onchange: e => set(m, { keep_free: e.target.value }) })),
       m.outbox ? h('div', { class: 'dv-out' }, h('span', {}, `${m.outbox.toLocaleString()} ${m.outbox === 1 ? 'play, rating or note' : 'plays, ratings and notes'} from the player waiting.`), h('button', { class: 'btn', onclick: async () => { await bringBack(m).catch(e => toast(String(e), true)); refresh(); } }, 'Bring them in')) : '',
@@ -404,6 +409,7 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
         h('button', { class: 'btn', title: 'Pair a folder that isn’t listed (a player mounted somewhere else)', onclick: async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); } }, 'Use a folder…')),
       h('div', { class: 'muted small' }, 'bootleg only ever replaces or removes files it put on a device itself (it keeps a list in a hidden .bootleg folder there). Your own files are never touched.'),
       players.el,
+      headphones.panel,
       ...paired.map(m => pairedCard(m, playlists, types)),
       others.length ? h('h3', {}, 'Not paired') : '',
       ...others.map(m => h('div', { class: 'lib-card' }, h('div', { class: 'lib-head' }, h('b', {}, m.label), m.volume_kind === 'image' ? h('span', { class: 'chip' }, 'disk image') : '', h('span', { class: 'muted small' }, m.volume), h('span', { class: 'grow' }), h('span', { class: 'small muted' }, `${human(m.free)} free of ${human(m.total)}${m.fat32 ? ' · FAT32' : ''}`), h('button', { class: 'link small', title: 'Don’t show this storage or offer to sync it (Devices → Advanced shows it again)', onclick: () => hide(m) }, 'Hide')),

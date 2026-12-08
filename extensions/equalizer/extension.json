@@ -1,7 +1,7 @@
 {
   "id": "equalizer",
   "name": "Equalizer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entry": "index.js",
-  "description": "A 10-band equalizer with presets, on its own page in the left pane. Shapes what you hear; the visualizer still sees the music as it is."
+  "description": "A 10-band equalizer with presets and headphone correction profiles (AutoEq), picked by hand or by the output’s name, on its own page in the left pane. Shapes what you hear; the visualizer still sees the music as it is."
 }

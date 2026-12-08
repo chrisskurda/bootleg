@@ -18,6 +18,7 @@ import { openTagEditor } from '/lib/tag-editor.js';
 import { TagFiles } from '/lib/tag-files.js';
 import { openTagReview } from '/lib/tag-files-ui.js';
 import { Extensions, nativeApi } from '/lib/extensions.js';
+import * as HP from '/lib/headphones.js';
 import { pluginLibrary } from '/lib/plugin-library.js';
 import { netFetch } from '/lib/sources/net.js';
 import { Outputs } from '/lib/outputs/manager.js';
@@ -482,6 +483,9 @@ const extApi = (id, meta = {}) => ({
   secrets: secrets.scoped(id),       // every extension and plugin: passwords, tokens, keys, in the OS keychain (docs/SECRETS.md)
   ui: { addView: v => addExtView(id, v), openExternal: url => openExternal(url) },      // openExternal: https links, in the user's browser
   audio: { get context() { return feed.ctx; }, insert: (node, out) => player.insert(node, out) },
+  // headphone EQ profiles (docs/EXTENSIONS.md): the catalog, the name of the output in use (desktop app), the matching, the filters, and "My headphones" (Devices page)
+  headphones: { catalog: HP.loadCatalog, output: () => (TAURI ? TAURI.core.invoke('audio_output').catch(() => null) : Promise.resolve(null)), detect: HP.detect, search: HP.search, vendorOf: HP.vendorOf, coeffs: HP.coeffs, peakDb: HP.peakDb, describe: HP.describe, kinds: HP.KINDS,
+    mine: { get: () => ({ ids: [], variants: {}, ...store.get('headphones.mine', {}) }), set: v => store.set('headphones.mine', v) } },
   ...(meta.kind === 'plugin' ? {
     platform: { ...pluginRuntime, appVersion: pluginRuntime.appVersion || build?.version || '', status: extensions.availability(id).status },
     net: { fetch: netFetch },

@@ -263,6 +263,12 @@ pub async fn sources(app: AppHandle, id: String, path: String, sources: Vec<crat
         Ok(crate::devices::SourcesOut { sources: r["sources"].as_u64().unwrap_or(0) as usize, sealed: r["sealed"].as_u64().unwrap_or(0) as usize, players: serde_json::from_value(r["players"].clone()).unwrap_or_default() })
     }).await.map_err(|e| e.to_string())?
 }
+/// The headphone profiles chosen for this player (link protocol 1.2): they belong to the player, not to one storage. A player
+/// from before that answers with an unknown-message error, which says so.
+pub fn eq(app: &AppHandle, id: &str, doc: Value) -> Result<usize, String> {
+    let r = Session::open(app, id)?.ask(json!({ "type": "sync.eq", "doc": doc }), "sync.eq").map_err(|e| if e.contains("unknown message") { "this player is too old for headphone profiles: update bootleg-pod on it".to_string() } else { e })?;
+    Ok(r["models"].as_u64().unwrap_or(0) as usize)
+}
 pub fn notes(app: &AppHandle, id: &str, path: &str, doc: Value) -> Result<(), String> {
     Session::open(app, id)?.ask(json!({ "type": "sync.notes", "volume": path, "doc": doc }), "sync.notes").map(|_| ())
 }

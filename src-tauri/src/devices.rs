@@ -528,6 +528,27 @@ pub fn device_write_notes(app: tauri::AppHandle, volume: String, doc: Value) -> 
     std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
 }
 
+/// The headphone profiles for a player (contracts/audio/headphone_eq.md): over the link they go to the player itself; for storage
+/// in this computer they are written to `.bootleg/eq.json`, for players that read it from the card. Returns how many models.
+#[tauri::command(async)]
+pub fn device_write_eq(app: tauri::AppHandle, volume: String, doc: Value) -> Result<usize, String> {
+    if doc["format"] != "bootleg-headphone-eq" || doc["version"] != 1 || !doc["models"].is_array() { return Err("not a headphone profile list".into()) }
+    if let Some((id, _)) = crate::link_sync::split(&volume) { return crate::link_sync::eq(&app, &id, doc) }
+    eq_local(&volume, &doc)
+}
+
+/// `.bootleg/eq.json` on paired storage in this computer
+pub(crate) fn eq_local(volume: &str, doc: &Value) -> Result<usize, String> {
+    let v = PathBuf::from(volume);
+    let _one = one_change();
+    if !Device::is_paired(&v) { return Err("not paired".into()) }
+    let file = Device::meta_dir_of(&v).join("eq.json");
+    let tmp = file.with_extension("json.bootleg-tmp");
+    std::fs::write(&tmp, serde_json::to_vec(doc).map_err(|e| e.to_string())?).and_then(|_| crate::flush_to_disk(&tmp)).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+    Ok(doc["models"].as_array().map(|m| m.len()).unwrap_or(0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,6 +603,21 @@ mod tests {
         let mp3 = std::fs::read(vol.join("Music/Art/Alb/01 a.mp3")).unwrap();
         assert!(mp3.len() > 1000 && (mp3.starts_with(b"ID3") || mp3[0] == 0xff), "an MP3 is on the drive");
         assert!(vol.join("Music/Art/Alb/cover.jpg").is_file(), "the cover went as it is");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn headphone_profiles_are_written_only_to_paired_storage() {
+        let d = std::env::temp_dir().join(format!("bootleg-devices-eq-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap();
+        let v = d.display().to_string();
+        let doc = serde_json::json!({ "format": "bootleg-headphone-eq", "version": 1, "models": [{ "id": "a", "name": "A", "variants": [] }, { "id": "b", "name": "B", "variants": [] }] });
+        assert!(eq_local(&v, &doc).is_err(), "nothing is written before the device is paired (SAFE-BOOTLEG-002)");
+        assert!(!d.join(".bootleg/eq.json").exists());
+        pair_local(v.clone(), "Handheld".into(), "add".into(), "Music/bootleg".into(), None).unwrap();
+        assert_eq!(eq_local(&v, &doc).unwrap(), 2);
+        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(d.join(".bootleg/eq.json")).unwrap()).unwrap()["models"].as_array().unwrap().len(), 2);
+        assert!(!d.join(".bootleg/eq.json.bootleg-tmp").exists() && !d.join(".bootleg/eq.json.json.bootleg-tmp").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

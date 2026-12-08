@@ -21,12 +21,13 @@ extensions/<id>/
 | `api.settings` | `{ get(key, default), set(key, value) }`, stored per extension |
 | `api.ui.addView({ title, mount(el) → cleanup? })` | adds a page: a button under *Extensions* in the left pane, and `el` (an empty page) for you to fill. Returns a function that removes it; it is also removed when the extension stops |
 | `api.audio` | `{ context, insert(input, output = input) → remove }` — puts your nodes between the player and the speakers (in order of insertion). The visualizer and meters listen before them, so they see the music as it is |
+| `api.headphones` | headphone EQ profiles: `catalog()` (the AutoEq list, `{ models }`), `output()` (the name of the audio output in use; desktop app, macOS and Linux, else null), `detect(name, models) → { auto, suggest }`, `search(models, text)`, `coeffs(filter, rate) → { b, a }` (an `IIRFilterNode`'s coefficients), `peakDb(filters, rate)`, `mine.get() / mine.set(v)` (the list chosen on the Devices page) |
 | `api.toast(msg, bad?)` | show a message |
 | `api.id` | this extension's id |
 Return `stop()` to release everything (listeners, timers, sockets, `onFrame` subscriptions): it runs when the user turns the extension off or changes one of its settings (the extension restarts with the new value). `status()` is a short string shown under the extension in Settings.
 
 ## Included: Equalizer (`extensions/equalizer`)
-Ten filters (shelves at 31 Hz and 16 kHz, peaking bands between) and a preamp, inserted with `api.audio.insert`, on a page added with `api.ui.addView`. Presets: Flat, Bass boost, Treble boost, Vocal, Loudness, Night. The curve is kept in the extension's settings.
+Ten filters (shelves at 31 Hz and 16 kHz, peaking bands between) and a preamp, inserted with `api.audio.insert`, on a page added with `api.ui.addView`. Presets: Flat, Bass boost, Treble boost, Vocal, Loudness, Night. The curve is kept in the extension's settings. Since 0.2.0 a **headphone profile** (`api.headphones`) runs ahead of the bands as IIR filters, with the profile's preamp as a ceiling and the measured peak of the filters as the limit; it is picked by hand (search, or the headphones chosen on the Devices page) or by the output's name, and remembered per output. The name is read every 15 seconds in the desktop app.
 
 ## Included: Car Thing bridge (`extensions/bridge-thing`)
 Connects out to the **bootleg-bridge-thing** desktop app (`ws://127.0.0.1:8899/bootleg`) so a Spotify Car Thing can control playback and show the visualizer: publishes state and cover art, executes the commands the device relays back, and streams spectrum frames while the device is watching. Protocol and tests are in that folder (`node extensions/bridge-thing/bridge.test.mjs`). It is a candidate to live in the bridge repo and be vendored here, the way the visualizer is.

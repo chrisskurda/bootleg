@@ -1,0 +1,13 @@
+{
+  "note": "A copy. Never edit these files here: change them in the source repository and run scripts/vendor-ui.mjs.",
+  "repository": "bootleg-pod",
+  "path": "contracts/audio",
+  "commit": "2bd8ab32b9dc0784c1ae060a91a9fda5623b4673",
+  "date": "2026-12-08",
+  "files": {
+    "LICENSE-AutoEq": "a6e96e96a51b5bd7df0b926c325f7cef267064bc4b3c013a61a7565521a6a77a",
+    "headphone_eq.md": "c7add9bd571780ae04bf1bf838631fb04bdd4441ba1e668232f7a9ff936f56f6",
+    "headphone_match_cases.json": "e4ab8b38bf9725ef611823889fa8d3c16621465e4141885127c92d952a35c2f5",
+    "headphones.json": "8a34eaaedd99901faa3936dc0aaf9bcd7bac21626686a50d923f670ae9d43dda"
+  }
+}
