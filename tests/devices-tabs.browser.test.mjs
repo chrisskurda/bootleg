@@ -65,25 +65,25 @@ await $('button:has-text("Remove")').click(); t('removing asks first', (await $(
 t('removed: back to the list without it', (await $('.dt-card:has-text("Desk speakers")').count()) === 0);
 await $('[role=tab]:has-text("Headphones & speakers")').focus(); await pg.keyboard.press('ArrowLeft');
 t('arrow keys move between tabs', (await $('[role=tab][aria-selected="true"]').first().innerText()).startsWith('Players'));
-await $('[role=tab]:has-text("EQ profiles")').click();
-t('EQ tab: the presets are there, built in', (await $('.dt-card:has-text("Bass boost"):has-text("built in")').count()) === 1);
-await $('button:has-text("New profile")').click();
-t('a new profile opens its editor, saved and flat', (await $('.dt-head .chip').innerText()) === 'Saved' && (await $('input[type=range]').count()) === 11);
-await $('input[aria-label="Profile name"]').fill('Warm tilt');
+await $('[role=tab]:has-text("EQ")').click();
+t('EQ tab: the systemwide EQ and the presets, built in ones marked', (await $('select[aria-label="Systemwide EQ"]').count()) === 1 && (await $('text=Apply EQ profiles').count()) === 0 && (await $('.dt-card:has-text("Bass boost"):has-text("built in")').count()) === 1);
+await $('button:has-text("New preset")').click();
+t('a new preset opens its editor, saved and flat', (await $('.dt-head .chip').innerText()) === 'Saved' && (await $('input[type=range]').count()) === 11);
+await $('input[aria-label="Preset name"]').fill('Warm tilt');
 await $('input[aria-label="31 Hz"]').fill('4');
 t('moving a slider marks it unsaved and is heard at once', (await $('.dt-head .chip').innerText()) === 'Unsaved changes' && (await pg.evaluate(() => window.__previews.at(-1))) === 4);
 if (shots) await pg.screenshot({ path: path.join(shots, 'eq-editor.png') });
-await $('button:has-text("Save profile")').click();
+await $('button:has-text("Save preset")').click();
 t('saving keeps it', (await $('[role=tab]:has-text("Warm tilt")').count()) === 1);
 await $('[role=tab]:has-text("Warm tilt")').click(); t('and the edit is in it', (await $('input[aria-label="31 Hz"]').inputValue()) === '4');
 await $('button:has-text("Bass boost") >> nth=0').count();
-await $('[role=tab]:has-text("EQ profiles")').click(); await $('.dt-card:has-text("Bass boost")').click();
-t('a built-in profile is read only, with Save as new to copy it', (await $('input[aria-label="31 Hz"]').isDisabled()) && (await $('button:has-text("Save as new")').count()) === 1);
+await $('[role=tab]:has-text("EQ")').click(); await $('.dt-card:has-text("Bass boost")').click();
+t('a built-in preset is read only, with Save as new to copy it', (await $('input[aria-label="31 Hz"]').isDisabled()) && (await $('button:has-text("Save as new")').count()) === 1);
 await $('[role=tab]:has-text("Headphones & speakers")').click(); await $('.dt-card:has-text("WH-1000XM5")').click();
-await $('select[aria-label="EQ profile"]').selectOption({ label: 'Warm tilt' });
-await $('[role=tab]:has-text("EQ profiles")').click(); await $('[role=tab]:has-text("Warm tilt")').click();
+await $('select[aria-label="EQ for this output"]').selectOption({ label: 'Warm tilt' });
+await $('[role=tab]:has-text("EQ")').click(); await $('[role=tab]:has-text("Warm tilt")').click();
 t('an output picks a profile and the profile says where it is applied', (await $('text=Applied to').locator('..').innerText()).includes('WH-1000XM5'));
-await $('text=Delete this profile').click(); await $('.dv-confirm button:has-text("Delete")').click();
+await $('text=Delete this preset').click(); await $('.dv-confirm button:has-text("Delete")').click();
 t('deleting a profile takes it out of the list', (await $('[role=tab]:has-text("Warm tilt")').count()) === 0);
 
 // headphone profiles become devices; several profiles of the same headphones are one device; capture devices; the left pane

@@ -47,11 +47,14 @@ export function curveDb(profile, rate = 48000, n = 120) {
 // An output (devices-model.js) may carry `eq`: a profile id, 'off' (no EQ for it), or nothing (the default profile).
 const same = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 /// the profile id for the output in use, by its name; null means no EQ
-export function profileFor(name, outputs, defaultId = '') {
-  const o = outputs.find(x => x.via !== 'cast' && same(x.match, name));
+export function profileFor(name, outputs, defaultId = '', fits = null) {
+  // an output is the one in use when its name is the system's, or (a headphone device) when `fits` says the system's name is one of its models
+  const o = outputs.find(x => x.via !== 'cast' && (same(x.match, name) || (!!x.hp && !!name && !!fits?.(x, name))));
   const id = !o || !o.eq ? defaultId : o.eq === 'off' ? '' : o.eq;
   return id || null;
 }
+/// an EQ preset made of a headphone model's AutoEq correction, as the model's `variant` measures it
+export const presetFromModel = (m, variant = 0) => { const v = m.variants[variant] || m.variants[0]; return { name: m.name, gains: [], hp: { id: m.id, name: m.name, src: v.src, pre: v.pre, f: v.f } }; };
 /// the outputs that use a profile (by name), for its "Applied to" line
 export const usedBy = (id, outputs) => outputs.filter(o => o.eq === id);
 
@@ -66,7 +69,7 @@ export function eqStore(store) {
     remove(id) { store.set('eq.profiles', user().filter(p => p.id !== id)); if (api.defaultId() === id) api.setDefault(''); },
     defaultId: () => store.get('eq.default', ''),
     setDefault: id => store.set('eq.default', id || ''),
-    on: () => !!store.get('eq.on', false),
+    on: () => !!store.get('eq.on', true),      // always on unless someone turned it off before this was the way it works
     setOn: v => store.set('eq.on', !!v),
     migrated: () => !!store.get('eq.migrated', false),
   };

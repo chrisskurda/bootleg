@@ -3,9 +3,11 @@
 // for it, checked every 15 s and on change) and a profile being edited is heard live.
 //
 // The Equalizer extension and this are two engines for the same job, so this applies nothing while the extension is on, and while
-// its own switch ("Apply EQ profiles") is off: turning this on never doubles the EQ.
+// its own switch is off (it is on unless turned off before): it never doubles the EQ. The systemwide EQ is the default preset; an output with an
+// EQ of its own (a headphone's correction, say) uses that instead while it is the one in use.
 import { eqStore, fromExtension, profileFor } from './eq.js';
-import { makeOutput } from './devices-model.js';
+import { makeOutput, profilesOf } from './devices-model.js';
+import { detect } from './headphones.js';
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
@@ -33,12 +35,13 @@ export function migrate(store, models = []) {
 }
 
 export function initEqControl({ store, engine, outputName, extensionOn = () => false, loadModels = async () => [] }) {
-  const eq = eqStore(store); let name = '', activeId = null, draft = null, listeners = [], timer = 0, sig = '';
+  const eq = eqStore(store); let name = '', models = [], activeId = null, draft = null, listeners = [], timer = 0, sig = '';
   const emit = () => { const now = [eq.on(), extensionOn(), name, activeId].join('|'); if (now === sig) return; sig = now; listeners.forEach(f => f()); };
+  const fits = (o, n) => profilesOf(o).some(p => { const m = models.find(x => x.id === p.id); return !!m && detect(n, [m]).auto === m; });
   async function refresh() {
     if (!eq.on() || extensionOn()) { engine.set(null); activeId = null; emit(); return; }
     name = (await outputName().catch(() => null)) || '';
-    activeId = profileFor(name, store.get('devices.outputs', []), eq.defaultId());
+    activeId = profileFor(name, store.get('devices.outputs', []), eq.defaultId(), fits);
     const p = activeId ? eq.get(activeId) : null;
     engine.set(draft && draft.id === activeId ? draft : p); emit();
   }
@@ -50,7 +53,7 @@ export function initEqControl({ store, engine, outputName, extensionOn = () => f
     setOn: async v => { eq.setOn(v); if (v) { await loadModels().then(ms => migrate(store, ms)).catch(() => migrate(store, [])); } await refresh(); },
     /** a profile being edited is heard at once when it is the one playing; null when editing ends */
     preview: p => { draft = p; if (activeId && p && p.id === activeId) engine.set(p); else if (!p) refresh(); },
-    start() { clearInterval(timer); timer = setInterval(() => refresh().catch(() => {}), 15000); refresh().catch(() => {}); },
+    start() { clearInterval(timer); timer = setInterval(() => refresh().catch(() => {}), 15000); loadModels().catch(() => []).then(ms => { models = ms; migrate(store, ms); }).then(() => refresh()).catch(() => {}); },
     onChange: f => { listeners.push(f); },
   };
 }

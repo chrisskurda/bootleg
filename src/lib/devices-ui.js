@@ -12,8 +12,9 @@ const ago = s => { if (!s) return 'never'; const d = Date.now() / 1000 - s; retu
 import { initPlayers } from './players-ui.js';
 import { loadProfiles, storageTypes, syncPatch } from './device-profiles.js';
 import { initHeadphones } from './headphones-ui.js';
-import { buildPlayers, buildOutputs, makeOutput, outputFromProfile, outputFromProfiles, profilesToOffer, profilesOf, mergeRecords, dropProfileFrom, idsToSend, syncedTo, capturedBy, fromDevice } from './devices-model.js';
+import { buildPlayers, buildOutputs, makeOutput, outputFromProfile, outputFromProfiles, profilesToOffer, profilesOf, preferredOf, mergeRecords, dropProfileFrom, idsToSend, syncedTo, capturedBy, fromDevice } from './devices-model.js';
 import { detect as detectHp } from './headphones.js';
+import { presetFromModel } from './eq.js';
 import { initDeviceTabs } from './devices-tabs.js';
 
 // formats a device can be set to play (device format 1's default list), and what a simple player gets when paired
@@ -411,14 +412,19 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   const addFolder = async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); };
   // headphones and speakers the person named (devices-model.js): kept in the app's store; a card is never touched by removing one
   const savedOutputs = () => store.get('devices.outputs', []);
-  const addOutput = f => { const all = savedOutputs(), o = makeOutput(f, all.map(x => x.id)); store.set('devices.outputs', [...all, o]); paint(); return o; };
-  const updateOutput = (id, patch) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? { ...o, ...patch } : o)); paint(); };
+  // a headphone device's EQ is its correction as an ordinary EQ preset: made once (an unedited one is reused), and followed while the
+  // device's EQ is left on "headphone correction" (`eqAuto`); an EQ the person picked for the device is never replaced
+  const hpPreset = o => { const p = preferredOf(o), m = p && headphones.model(p.id); if (!m || !eqc) return null; const want = presetFromModel(m, p.variant | 0);
+    const have = eqc.eq.all().find(x => !x.builtin && x.hp?.id === want.hp.id && x.hp.src === want.hp.src && !x.preamp && !x.gains.some(g => g)); return (have || eqc.eq.create(want)).id; };
+  const withEq = o => { if (!o.hp || o.eqAuto === false || (o.eq && !o.eqAuto)) return o; const id = hpPreset(o); return id ? { ...o, eq: id, eqAuto: true } : o; };
+  const addOutput = f => { const all = savedOutputs(), o = withEq(makeOutput(f, all.map(x => x.id))); store.set('devices.outputs', [...all, o]); paint(); return o; };
+  const updateOutput = (id, patch) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? withEq({ ...o, ...patch }) : o)); eqc?.refresh().catch(() => {}); paint(); };
   // a headphone profile made a device: the output carries the model's specs; the model joins "My headphones" so it syncs too
   const addProfileOutput = (id, variant = 0) => { const m = headphones.model(id); if (!m || savedOutputs().some(o => profilesOf(o).some(p => p.id === id))) return null; headphones.choose(id, variant); return addOutput(outputFromProfile(m, variant)); };
   // several profiles of the same headphones as one device; and devices that are the same headphones merged into one
   const addProfilesOutput = ids => { const ms = ids.map(headphones.model).filter(Boolean); if (!ms.length) return null; for (const m of ms) headphones.choose(m.id, headphones.mine().variants[m.id] | 0); return addOutput(outputFromProfiles(ms, m => headphones.mine().variants[m.id] | 0, savedOutputs().map(x => x.id))); };
-  const mergeOutputs = ids => { const all = savedOutputs(), outs = ids.map(id => all.find(o => o.id === id)).filter(Boolean); if (outs.length < 2) return null; const m = mergeRecords(outs); store.set('devices.outputs', all.filter(o => o.id === m.id || !ids.includes(o.id)).map(o => o.id === m.id ? m : o)); paint(); return m; };
-  const dropProfileOf = (id, hpId) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? dropProfileFrom(o, hpId) : o)); paint(); };
+  const mergeOutputs = ids => { const all = savedOutputs(), outs = ids.map(id => all.find(o => o.id === id)).filter(Boolean); if (outs.length < 2) return null; const m = withEq(mergeRecords(outs)); store.set('devices.outputs', all.filter(o => o.id === m.id || !ids.includes(o.id)).map(o => o.id === m.id ? m : o)); paint(); return m; };
+  const dropProfileOf = (id, hpId) => { store.set('devices.outputs', savedOutputs().map(o => o.id === id ? withEq(dropProfileFrom(o, hpId)) : o)); eqc?.refresh().catch(() => {}); paint(); };
   let lastModel = null;      // the players as last drawn: which player a storage belongs to, for the profile each one is sent
   headphones.setResolver((m, mine) => { const pl = lastModel?.players.find(p => p.storage.some(x => x.volume === m.volume)), r = idsToSend(savedOutputs(), mine.ids, pl?.key || ''); return { ids: r.ids, variants: { ...mine.variants, ...r.variants } }; });
   const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };

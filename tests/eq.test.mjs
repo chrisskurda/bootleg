@@ -1,4 +1,4 @@
-import { BANDS, PRESETS, builtins, clean, makeProfile, differs, bandFilters, curveDb, hpGainDb, profileFor, usedBy, eqStore, fromExtension } from '../src/lib/eq.js';
+import { BANDS, PRESETS, builtins, clean, makeProfile, differs, bandFilters, curveDb, hpGainDb, profileFor, usedBy, eqStore, fromExtension, presetFromModel } from '../src/lib/eq.js';
 import { migrate, extensionSettings } from '../src/lib/eq-control.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const kv = () => { const m = new Map(); return { get: (k, d) => m.has(k) ? JSON.parse(m.get(k)) : d, set: (k, v) => m.set(k, JSON.stringify(v)) }; };
@@ -38,4 +38,10 @@ t('migration makes the profiles and the default', r.profiles === 2 && e2.default
 t('a remembered name that is already an output points it at the profile; one that is not becomes an output', outs2.length === 2 && outs2[0].eq && outs2[0].eq === outs2[1].eq && r.outputs === 1 && outs2[1].match === 'Old pair');
 t('migration runs once', migrate(k, models).profiles === 0 && eqStore(k).all().length === 8);
 t('the extension settings are read from the extension keys', extensionSettings(k).gains[0] === 2 && extensionSettings(kv()).on === true);
+const hpm = { id: 'hp1', name: 'Sony X (basshead)', variants: [{ src: 'a', pre: -3, f: [['PK', 100, 2, 1]] }, { src: 'b', pre: -2, f: [['PK', 200, 1, 1]] }] };
+const ps = presetFromModel(hpm, 1);
+t('a headphone model is an ordinary preset: flat bands with its correction', ps.name === 'Sony X (basshead)' && ps.gains.length === 0 && ps.hp.src === 'b' && ps.hp.pre === -2 && clean(ps).hp.id === 'hp1');
+const hpo = { via: 'system', match: 'Sony X (basshead)', hp: { id: 'hp1' }, eq: 'p-x' };
+t('an output is the one in use when its headphone model fits the system name, and its EQ beats the systemwide one', profileFor('WH', [hpo], 'p-sys', (o, n) => n === 'WH') === 'p-x' && profileFor('WH', [hpo], 'p-sys') === 'p-sys' && profileFor('Other', [hpo], 'p-sys', () => false) === 'p-sys');
+t('EQ is on unless it was turned off', eqStore({ get: (k, d) => d, set() {} }).on() === true && eqStore({ get: (k, d) => k === 'eq.on' ? false : d, set() {} }).on() === false);
 if (bad) { console.log(bad + ' failed'); process.exit(1); }

@@ -7,7 +7,7 @@ import { belongsTo } from './owners.js';
 export const TYPES = [
   { id: 'players', label: 'Players' },
   { id: 'outputs', label: 'Headphones & speakers' },
-  { id: 'eq', label: 'EQ profiles' },
+  { id: 'eq', label: 'EQ' },
   { id: 'capture', label: 'Capture' },
 ];
 export const KINDS = { headphones: 'Headphones', earbuds: 'Earbuds', speaker: 'Speaker', other: 'Other' };

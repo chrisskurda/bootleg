@@ -140,8 +140,8 @@ export function initDeviceTabs({ h, store, root }) {
   function capabilities(o, parts) {
     const c = parts.eqc, pl = o.playerKey && parts.model.players.find(p => p.key === o.playerKey), prof = o.eq && o.eq !== 'off' && c ? c.eq.get(o.eq) : null;
     const rows = [['Plays', o.via === 'cast' ? 'Over the network: the target plays the music itself' : 'Through this computer’s output'],
-      ['EQ', o.via === 'cast' ? 'Not applied (the target plays it)' : o.eq === 'off' ? 'Off for this output' : prof ? `Profile “${prof.name}”` : 'The default profile'],
-      ['Headphone correction', o.hp ? 'From the AutoEq list (below)' : 'None: tick a model in Headphone profiles to add one'],
+      ['EQ', o.via === 'cast' ? 'Not applied (the target plays it)' : o.eq === 'off' ? 'Off for this output' : prof ? `Preset “${prof.name}”${o.eqAuto ? ' (its headphone correction)' : ''}` : 'The systemwide EQ'],
+      ['Headphone profile', o.hp ? 'From the AutoEq list (below); its correction is an EQ preset' : 'None: tick a model in Headphone profiles to add one'],
       ['Player', pl ? `Yes: ${pl.name}` : 'No: only an output']];
     return h('div', { class: 'lib-card' }, h('b', {}, 'What it can do'), ...rows.map(([k, v]) => h('div', { class: 'dt-row' }, h('span', { class: 'muted small dt-k' }, k), h('span', { class: 'grow' }, v))));
   }
@@ -159,7 +159,7 @@ export function initDeviceTabs({ h, store, root }) {
           h('select', { 'aria-label': many ? `Measurement for ${p.label}` : 'Measurement', onchange: e => { const i = +e.target.value, np = specOf(m, i); parts.chooseHp(p.id, i); parts.updateOutput(o.id, { hps: ps.map(x => x.id === p.id ? np : x), ...(p.id === pref?.id ? { hp: np } : {}) }); } },
             ...m.variants.map((v, i) => h('option', { value: i, selected: i === (p.variant | 0) }, `${v.src}${v.rig ? ` (${v.rig})` : ''}`)))) : ''); };
     const others = parts.outputs.outputs.filter(x => x.hp && x.id !== o.id);
-    return h('div', { class: 'lib-card' }, h('b', {}, many ? `Headphone profiles · ${ps.length}` : 'Headphone profile'), many ? h('div', { class: 'muted small' }, 'The chosen one is what players are sent and what the correction uses. A player can use another (below, or on its own page).') : '', ...ps.map(row),
+    return h('div', { class: 'lib-card' }, h('b', {}, many ? `Headphone profiles · ${ps.length}` : 'Headphone profile'), h('div', { class: 'muted small' }, (many ? 'The chosen one is what players are sent and what this computer’s EQ uses. A player can use another (below, or on its own page). ' : '') + 'On this computer its correction is an ordinary EQ preset: see “EQ for this output”, below.'), ...ps.map(row),
       sync.length ? h('div', {}, h('div', { class: 'muted small' }, 'Synced to'), ...sync.map(s => h('div', { class: 'dt-row' }, h('span', { class: 'grow' }, `${s.player} (${s.mode === 'all' ? 'the whole list' : 'my headphones'})`), many ? profileFor(o, s.key, parts) : '')))
         : h('div', { class: 'dt-row muted small' }, 'Not synced to a player yet: pick “My headphones” on a player’s page.'),
       others.length ? h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Merge with'), h('small', {}, 'Another device that is these same headphones: its profiles join this one.')),
@@ -204,16 +204,17 @@ export function initDeviceTabs({ h, store, root }) {
       sound(o, parts));
   }
   let confirmRemove = '';
-  // the output's sound: which EQ profile plays through it
+  // the output's sound: the systemwide EQ unless it has one of its own (an ordinary EQ preset; a headphone device's is its correction)
   function sound(o, parts) {
-    const c = parts.eqc; if (!c) return h('div', { class: 'lib-card' }, h('b', {}, 'Sound'), h('div', { class: 'muted small' }, 'EQ profiles are not available here.'));
-    const all = c.eq.all(), def = c.eq.get(c.eq.defaultId()), cur = o.eq && o.eq !== 'off' ? c.eq.get(o.eq) : null;
+    const c = parts.eqc; if (!c) return h('div', { class: 'lib-card' }, h('b', {}, 'Sound'), h('div', { class: 'muted small' }, 'EQ is not available here.'));
+    const all = c.eq.all(), def = c.eq.get(c.eq.defaultId()), auto = o.hp && o.eqAuto, own = o.eq && o.eq !== 'off' ? c.eq.get(o.eq) : null, pref = o.hp ? preferredOf(o) : null;
+    const value = auto ? '__hp' : o.eq === 'off' ? 'off' : o.eq || '';
     return h('div', { class: 'lib-card' }, h('b', {}, 'Sound'),
       o.via === 'cast' ? h('div', { class: 'muted small' }, 'A cast target plays the music itself, so bootleg’s EQ does not reach it.') : h('div', {},
-        h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'EQ profile'), h('small', {}, c.eq.on() ? 'Applied whenever this output is the one in use.' : 'Applied when EQ profiles are on (EQ profiles tab).')),
-          h('select', { 'aria-label': 'EQ profile', onchange: async e => { parts.updateOutput(o.id, { eq: e.target.value }); await c.refresh(); } },
-            h('option', { value: '', selected: !o.eq }, `Same as other outputs (${def ? def.name : 'no EQ'})`), h('option', { value: 'off', selected: o.eq === 'off' }, 'No EQ'), ...all.map(p => h('option', { value: p.id, selected: p.id === o.eq }, p.name)))),
-        cur ? h('div', { class: 'dt-row' }, h('span', { class: 'chip' }, cur.name), h('button', { class: 'link', onclick: () => go('eq', 'eq:' + cur.id) }, 'Edit this profile')) : ''));
+        h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'EQ for this output'), h('small', {}, 'Used while this is the output playing. Otherwise the systemwide EQ applies (EQ tab).')),
+          h('select', { 'aria-label': 'EQ for this output', onchange: async e => { const v = e.target.value; parts.updateOutput(o.id, v === '__hp' ? { eqAuto: true, eq: '' } : { eq: v, eqAuto: false }); await c.refresh(); } },
+            h('option', { value: '' }, `Systemwide EQ (${def ? def.name : 'flat'})`), ...(o.hp ? [h('option', { value: '__hp' }, `Headphone correction (${pref?.label && pref.label !== 'Standard' ? pref.label : pref?.name || ''})`)] : []), h('option', { value: 'off' }, 'No EQ'), ...all.map(p => h('option', { value: p.id, selected: p.id === o.eq && !auto }, p.name)))),
+        own ? h('div', { class: 'dt-row' }, h('span', { class: 'chip' }, own.name), h('button', { class: 'link', onclick: () => go('eq', 'eq:' + own.id) }, 'Edit this preset')) : ''));
   }
 
   // ---- EQ profiles: the library, and the editor for one ----
@@ -229,26 +230,25 @@ export function initDeviceTabs({ h, store, root }) {
   function eqHome(parts) {
     const c = parts.eqc, all = c.eq.all(), outs = parts.outputs.outputs, now = c.now, nowProfile = now.profile && c.eq.get(now.profile);
     return h('div', { class: 'dt-page' },
-      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'EQ profiles'), h('button', { class: 'btn primary', onclick: () => { const p = c.eq.create({ name: 'New profile' }); go('eq', 'eq:' + p.id); } }, 'New profile')),
+      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'EQ'), h('button', { class: 'btn primary', onclick: () => { const p = c.eq.create({ name: 'New preset' }); go('eq', 'eq:' + p.id); } }, 'New preset')),
       h('div', { class: 'lib-card' },
-        h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Apply EQ profiles'), h('small', {}, c.extensionOn ? 'The Equalizer extension is on and is doing the EQ. Turn it off in Settings → Extensions to use profiles here; its curve and remembered headphones move over the first time you turn this on.' : 'Off by default. On: the profile of the output you are using shapes what you hear. The visualizer and meters still see the music as it is.')),
-          h('input', { type: 'checkbox', checked: c.eq.on(), disabled: c.extensionOn, onchange: async e => { await c.setOn(e.target.checked); parts.repaint(); } })),
-        h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'For outputs without a profile'), h('small', {}, 'Used when the output in use has none of its own.')),
-          h('select', { 'aria-label': 'Default profile', onchange: async e => { c.eq.setDefault(e.target.value); await c.refresh(); parts.repaint(); } }, h('option', { value: '' }, 'No EQ'), ...all.map(p => h('option', { value: p.id, selected: p.id === c.eq.defaultId() }, p.name)))),
-        h('div', { class: 'muted small' }, now.applying ? (now.output ? `Now: ${now.output} → ${nowProfile ? nowProfile.name : 'no EQ'}` : 'Now: the output in use is not known (the desktop app reads it).') : c.eq.on() ? 'Not applying: the Equalizer extension is on.' : 'Not applying: off.')),
+        h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'Systemwide EQ'), h('small', {}, 'Always on: shapes everything you hear, on any output. An output with an EQ of its own (a headphone’s correction, say; set on its page) uses that instead while it is the one playing.')),
+          h('select', { 'aria-label': 'Systemwide EQ', onchange: async e => { c.eq.setDefault(e.target.value); await c.refresh(); parts.repaint(); } }, h('option', { value: '' }, 'Flat (no EQ)'), ...all.map(p => h('option', { value: p.id, selected: p.id === c.eq.defaultId() }, p.name)))),
+        c.extensionOn ? h('div', { class: 'err small' }, 'The Equalizer extension is on and is doing the EQ, so nothing here applies yet. Turn it off in Settings → Extensions; its curve and remembered headphones are already here as presets.') : '',
+        h('div', { class: 'muted small' }, !now.applying ? (c.extensionOn ? '' : 'Not applying: EQ was turned off.') : now.output ? `Now playing through ${now.output}: ${nowProfile ? (usedBy(nowProfile.id, outs).length ? 'its own EQ, ' : 'the systemwide EQ, ') + nowProfile.name : 'flat'}` : 'Now: the output in use is not known (the desktop app reads it).')),
       h('div', { class: 'dt-grid' }, ...all.map(p => h('button', { class: 'dt-card', onclick: () => go('eq', 'eq:' + p.id) },
         h('div', { class: 'dt-row' }, h('b', { class: 'grow' }, p.name), p.builtin ? h('span', { class: 'chip' }, 'built in') : ''),
         h('div', { class: 'muted small' }, p.hp ? `${p.hp.name} correction${p.gains.some(g => g) ? ' + bands' : ''}` : p.gains.some(g => g) ? 'Ten bands' : 'Flat'),
         h('div', { class: 'muted small' }, appliedText(p, outs, c))))));
   }
-  const appliedText = (p, outs, c) => { const u = usedBy(p.id, outs).map(o => o.name); if (c.eq.defaultId() === p.id) u.push('default'); return u.length ? 'Used by ' + u.join(', ') : 'Not used yet'; };
+  const appliedText = (p, outs, c) => { const u = usedBy(p.id, outs).map(o => o.name); if (c.eq.defaultId() === p.id) u.push('systemwide'); return u.length ? 'Used by ' + u.join(', ') : 'Not used yet'; };
 
   function eqEditor(p, parts) {
     const c = parts.eqc;
     if (!editing || editing.id !== p.id) { editing = { id: p.id, draft: clean(p), saved: p }; editing.draft.id = p.id; hpOpen = false; hpQuery = ''; }
     const e = editing, d = e.draft, lock = !!p.builtin;
     const curve = h('canvas', { class: 'dt-curve', 'aria-label': 'Response' });
-    const status = h('span', {}), save = h('button', { class: 'btn primary' }, 'Save profile'), revert = h('button', { class: 'btn' }, 'Revert');
+    const status = h('span', {}), save = h('button', { class: 'btn primary' }, 'Save preset'), revert = h('button', { class: 'btn' }, 'Revert');
     const note = () => { const dirty = differs(d, e.saved); status.className = 'chip'; status.textContent = lock ? 'Built in' : dirty ? 'Unsaved changes' : 'Saved'; save.disabled = lock || !dirty; revert.disabled = lock || !dirty; };
     const touch = () => { drawCurve(curve, d); note(); c.preview(d); };
     const vals = [], sliders = BANDS.map((f, i) => { const v = h('span', { class: 'mono small' }, db(d.gains[i])); vals.push(v);
@@ -258,8 +258,8 @@ export function initDeviceTabs({ h, store, root }) {
     const loadGains = g => { g.forEach((v, i) => { d.gains[i] = v; sliders[i].querySelector('input').value = v; vals[i].textContent = db(v); }); touch(); };
     revert.onclick = () => { editing = null; c.preview(null); parts.repaint(); };
     save.onclick = () => { c.eq.save({ ...d, id: p.id }); editing = null; c.preview(null); parts.repaint(); };
-    const nameIn = h('input', { value: d.name, 'aria-label': 'Profile name', disabled: lock, class: 'dt-name', oninput: ev => { d.name = ev.target.value; note(); } });
-    const used = usedBy(p.id, parts.outputs.outputs).map(o => o.name); if (c.eq.defaultId() === p.id) used.push('default for other outputs');
+    const nameIn = h('input', { value: d.name, 'aria-label': 'Preset name', disabled: lock, class: 'dt-name', oninput: ev => { d.name = ev.target.value; note(); } });
+    const used = usedBy(p.id, parts.outputs.outputs).map(o => o.name); if (c.eq.defaultId() === p.id) used.push('systemwide (every output without its own)');
     const hpBox = h('div', { class: 'dt-hp' });
     const paintHp = async () => {
       const cat = hpOpen ? await loadCatalog().catch(() => null) : null;
@@ -277,8 +277,8 @@ export function initDeviceTabs({ h, store, root }) {
       h('div', { class: 'dt-row' }, h('span', { class: 'muted small' }, 'Start from'), ...Object.entries(PRESETS).map(([n, g]) => h('button', { class: 'seg-btn mini', disabled: lock, onclick: () => loadGains(g) }, n))),
       h('div', { class: 'lib-card' }, hpBox, curve, h('div', { class: 'dt-bands' }, pre, ...sliders), h('div', { class: 'muted small' }, 'Shapes what you hear; the visualizer and meters still see the music as it is.')),
       h('div', { class: 'dt-row muted small' }, h('span', {}, 'Applied to'), ...(used.length ? used.map(u => h('span', { class: 'chip' }, u)) : [h('span', {}, 'nothing yet: pick it on a headphone or speaker')])),
-      lock ? '' : confirmDelete === p.id ? h('span', { class: 'dv-confirm' }, 'Delete this profile? Outputs using it go back to the default.', h('button', { class: 'btn', onclick: () => { confirmDelete = ''; parts.dropProfile(p.id); editing = null; c.preview(null); go('eq', 'home'); } }, 'Delete'), h('button', { class: 'link', onclick: () => { confirmDelete = ''; parts.repaint(); } }, 'Keep'))
-        : h('div', {}, h('button', { class: 'link', onclick: () => { confirmDelete = p.id; parts.repaint(); } }, 'Delete this profile')));
+      lock ? '' : confirmDelete === p.id ? h('span', { class: 'dv-confirm' }, 'Delete this preset? Outputs using it go back to the systemwide EQ.', h('button', { class: 'btn', onclick: () => { confirmDelete = ''; parts.dropProfile(p.id); editing = null; c.preview(null); go('eq', 'home'); } }, 'Delete'), h('button', { class: 'link', onclick: () => { confirmDelete = ''; parts.repaint(); } }, 'Keep'))
+        : h('div', {}, h('button', { class: 'link', onclick: () => { confirmDelete = p.id; parts.repaint(); } }, 'Delete this preset')));
   }
 
 
@@ -322,14 +322,14 @@ export function initDeviceTabs({ h, store, root }) {
     const count = t => t.id === 'outputs' ? parts.outputs.outputs.length : t.id === 'eq' ? parts.eqc.eq.all().length : t.id === 'capture' ? parts.sources.length : model.players.length;
     const stateOf = x => isCap ? 'ok' : isOut ? (x.connected ? 'ok' : 'off') : isEq ? (c.now.profile === x.id ? 'ok' : 'off') : statusOf(x).dot;
     return h('div', { class: 'devices dt' },
-      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Devices'), h('span', { class: 'muted small' }, 'Players you sync to, and what you listen on; EQ profiles and capture follow.')),
+      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Devices'), h('span', { class: 'muted small' }, 'Players you sync to, and what you listen on; EQ and capture follow.')),
       leftBar(parts),
       h('div', { class: 'dt-tabs', role: 'tablist', 'aria-label': 'Device types', onkeydown: keys },
         ...types.map(t => h('button', { class: 'dt-tab' + (t.id === top ? ' on' : ''), role: 'tab', 'aria-selected': String(t.id === top), tabindex: t.id === top ? 0 : -1, onclick: () => go(t.id, 'home') }, t.label, h('span', { class: 'chip' }, String(count(t)))))),
       h('div', { class: 'dt-subs', role: 'tablist', 'aria-label': type.label, onkeydown: keys },
-        h('button', { class: 'dt-sub home' + (sub === 'home' ? ' on' : ''), role: 'tab', 'aria-selected': String(sub === 'home'), tabindex: sub === 'home' ? 0 : -1, onclick: () => go(top, 'home') }, isOut ? '☰ Add & choose' : isEq ? '☰ Profiles' : isCap ? '☰ Sources' : '☰ Pair & sync'),
+        h('button', { class: 'dt-sub home' + (sub === 'home' ? ' on' : ''), role: 'tab', 'aria-selected': String(sub === 'home'), tabindex: sub === 'home' ? 0 : -1, onclick: () => go(top, 'home') }, isOut ? '☰ Add & choose' : isEq ? '☰ Presets' : isCap ? '☰ Sources' : '☰ Pair & sync'),
         ...items.map(x => h('button', { class: 'dt-sub' + (keyOf(x) === sub ? ' on' : ''), role: 'tab', 'aria-selected': String(keyOf(x) === sub), tabindex: keyOf(x) === sub ? 0 : -1, onclick: () => go(top, keyOf(x)) }, dot(stateOf(x)), x.name))),
-      h('div', { class: 'dt-crumb muted small' }, type.label, ' › ', cur ? cur.name : isOut ? 'Add & choose' : isEq ? 'Profiles' : isCap ? 'Sources' : 'Pair & sync'),
+      h('div', { class: 'dt-crumb muted small' }, type.label, ' › ', cur ? cur.name : isOut ? 'Add & choose' : isEq ? 'Presets' : isCap ? 'Sources' : 'Pair & sync'),
       isCap ? (cur ? capturePage(cur, parts) : captureHome(parts)) : isEq ? (cur ? eqEditor(cur, parts) : eqHome(parts)) : isOut ? (cur ? outputPage(cur, parts) : outputsHome(parts)) : (cur ? player(cur, parts) : home(model, parts)));
   }
 
