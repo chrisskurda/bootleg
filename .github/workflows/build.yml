@@ -16,6 +16,7 @@ jobs:
   test:
     name: tests (web app)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,6 +50,7 @@ jobs:
           - { name: Linux x64, os: ubuntu-22.04, bundles: 'deb,appimage', out: "src-tauri/target/release/bundle/deb/*.deb\nsrc-tauri/target/release/bundle/appimage/*.AppImage", bin: 'src-tauri/target/release/bootleg' }
           - { name: Windows x64, os: windows-latest, bundles: nsis, out: 'src-tauri/target/release/bundle/nsis/*.exe', bin: 'src-tauri/target/release/bootleg.exe' }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75     # a hung step used to hold a runner for 6 h; every step below that has hung has its own, shorter limit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -86,7 +88,8 @@ jobs:
       - name: Device sync tests (vendored bootleg-sync; its home repository has no CI, so this is where it runs on each OS)
         run: cargo test --manifest-path vendor/bootleg-sync/Cargo.toml
       - name: Link tests (vendored bootleg-link, loopback only)
-        run: cargo test --manifest-path vendor/bootleg-link/Cargo.toml
+        timeout-minutes: 10     # hung for 6 h on Windows (2026-12-04): fail in 10 minutes and say which test is still running
+        run: cargo test --manifest-path vendor/bootleg-link/Cargo.toml -- --test-threads=1 --nocapture
       - name: Self-test the built app (scan, tags, playback, stems, cache, notes, Subsonic)
         id: selftest
         shell: bash
@@ -106,10 +109,15 @@ jobs:
         id: ver
         shell: bash
         run: echo "id=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Zip the macOS app with ditto (upload-artifact drops executable bits and symlinks, so a bare .app would not launch)
+        if: runner.os == 'macOS'
+        run: |
+          cd src-tauri/target/release/bundle/macos
+          ditto -c -k --keepParent bootleg.app bootleg-macOS-arm64.app.zip
       - uses: actions/upload-artifact@v4
         with:
           name: bootleg-${{ runner.os }}-${{ runner.arch }}-${{ steps.ver.outputs.id }}
-          path: ${{ matrix.out }}
+          path: ${{ runner.os == 'macOS' && 'src-tauri/target/release/bundle/macos/bootleg-macOS-arm64.app.zip' || matrix.out }}
           if-no-files-found: error
           retention-days: 30
 
@@ -122,6 +130,6 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist-artifacts }
-      - run: cd dist-artifacts && for d in */; do (cd "$d" && zip -qr "../${d%/}.zip" .); done
+      - run: cd dist-artifacts && for d in */; do if ls "$d"*.app.zip >/dev/null 2>&1; then cp "$d"*.app.zip "${d%/}.zip"; else (cd "$d" && zip -qr "../${d%/}.zip" .); fi; done
       - uses: softprops/action-gh-release@v2
         with: { files: dist-artifacts/*.zip, generate_release_notes: true }
