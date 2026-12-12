@@ -245,3 +245,66 @@ fn a_handshake_left_halfway_is_abandoned_on_an_empty_frame() {
     let r = player.join().unwrap();
     assert!(r[0].is_err() && r[1].as_deref() == Ok("pc-1"), "{r:?}");
 }
+
+// ---- the pairing code's commitment (spec §5, revision 1.3)
+/// The handshake as it was before: no commitment in message 1, a plain hello in 2 and 3
+fn old_initiator(addr: std::net::SocketAddr, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
+    let mut stream: Box<dyn Stream> = Box::new(TcpStream::connect(addr).unwrap());
+    let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_initiator().map_err(noise_err)?;
+    let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
+    let n = hs.write_message(&[], &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    let m2 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
+    let peer = hello_of(&payload[..p])?;
+    let n = hs.write_message(&serde_json::to_vec(hello).unwrap(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    finish(Done { hs, stream, peer }, |_, hash| Ok((pairing_code(hash), false)))
+}
+
+#[test]
+fn both_sides_commit_and_show_the_same_code() {
+    let (p, c) = pair();
+    assert!(p.committed && c.committed);
+    assert_eq!(p.code, c.code);
+}
+
+#[test]
+fn an_older_computer_still_connects_but_is_not_committed() {
+    let l = TcpListener::bind(("127.0.0.1", 0)).unwrap(); let addr = l.local_addr().unwrap();
+    let player = Identity::generate().unwrap();
+    let t = std::thread::spawn(move || { let (s, _) = l.accept().unwrap(); accept(s, &player, &Hello::new("pod-1", "Pocket", "bootleg-pod")).unwrap() });
+    let c = old_initiator(addr, &Identity::generate().unwrap(), &Hello::new("mac-1", "Desk", "bootleg")).unwrap();
+    let p = t.join().unwrap();
+    assert!(!p.committed && !c.committed, "the callers refuse to pair a new peer on this");
+    assert_eq!(p.code, c.code);
+}
+
+#[test]
+fn a_nonce_that_is_not_the_one_committed_to_is_refused() {
+    let l = TcpListener::bind(("127.0.0.1", 0)).unwrap(); let addr = l.local_addr().unwrap();
+    let player = Identity::generate().unwrap();
+    let t = std::thread::spawn(move || { let (s, _) = l.accept().unwrap(); accept(s, &player, &Hello::new("pod-1", "Pocket", "bootleg-pod")) });
+    // an initiator that commits to one nonce and reveals another
+    let me = Identity::generate().unwrap();
+    let mut stream: Box<dyn Stream> = Box::new(TcpStream::connect(addr).unwrap());
+    let mut hs = builder().unwrap().local_private_key(&me.private).unwrap().build_initiator().unwrap();
+    let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
+    let n = hs.write_message(&commit_of(&fresh_nonce().unwrap()).unwrap(), &mut buf).unwrap(); write_frame(&mut *stream, &buf[..n]).unwrap();
+    let m2 = read_hs_frame(&mut *stream).unwrap(); hs.read_message(&m2, &mut payload).unwrap();
+    let n = hs.write_message(&hello_with(&Hello::new("mac-1", "Desk", "bootleg"), "nonce", &fresh_nonce().unwrap()), &mut buf).unwrap(); write_frame(&mut *stream, &buf[..n]).unwrap();
+    let r = t.join().unwrap();
+    assert!(r.err().is_some_and(|e| e.contains("not the one it committed to")));
+}
+
+#[test]
+fn a_nonce_never_revealed_is_refused() {
+    let l = TcpListener::bind(("127.0.0.1", 0)).unwrap(); let addr = l.local_addr().unwrap();
+    let player = Identity::generate().unwrap();
+    let t = std::thread::spawn(move || { let (s, _) = l.accept().unwrap(); accept(s, &player, &Hello::new("pod-1", "Pocket", "bootleg-pod")) });
+    let me = Identity::generate().unwrap();
+    let mut stream: Box<dyn Stream> = Box::new(TcpStream::connect(addr).unwrap());
+    let mut hs = builder().unwrap().local_private_key(&me.private).unwrap().build_initiator().unwrap();
+    let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
+    let n = hs.write_message(&commit_of(&fresh_nonce().unwrap()).unwrap(), &mut buf).unwrap(); write_frame(&mut *stream, &buf[..n]).unwrap();
+    let m2 = read_hs_frame(&mut *stream).unwrap(); hs.read_message(&m2, &mut payload).unwrap();
+    let n = hs.write_message(&serde_json::to_vec(&Hello::new("mac-1", "Desk", "bootleg")).unwrap(), &mut buf).unwrap(); write_frame(&mut *stream, &buf[..n]).unwrap();
+    assert!(t.join().unwrap().err().is_some_and(|e| e.contains("never revealed")));
+}

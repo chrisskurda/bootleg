@@ -224,18 +224,59 @@ impl Conn {
 }
 
 /// A finished handshake: the connection, who is on the other end (key and hello), and the pairing code.
-pub struct Handshaken { pub conn: Conn, pub peer_key: Vec<u8>, pub peer: Hello, pub code: String }
+pub struct Handshaken {
+    pub conn: Conn, pub peer_key: Vec<u8>, pub peer: Hello, pub code: String,
+    /// The code was made with both sides' committed nonces (spec §5, revision 1.3): a person in the middle can't make two
+    /// codes match. False with a peer from before: its code can be forced, so a **new** peer must not be paired on it.
+    pub committed: bool,
+}
+
+// ---- the pairing code's commitment (spec §5, revision 1.3, 2026-12-11) ----
+// Noise XX alone lets a person in the middle try ephemeral keys until the two handshake hashes give the same six digits
+// (about a million tries). So each side commits to a random nonce before the handshake keys are fixed (a hash of it, in the
+// first and second messages), reveals it once both have committed (third message; then the player's first transport message),
+// and the code is made from the handshake hash and both nonces. What the middle man does not know when it must choose, it
+// can't match.
+const COMMIT_LABEL: &[u8] = b"bootleg-link/commit/1";
+const CODE_LABEL: &[u8] = b"bootleg-link/code/1";
+fn blake(parts: &[&[u8]]) -> Result<Vec<u8>, String> {
+    use snow::resolvers::{CryptoResolver, DefaultResolver};
+    let mut h = DefaultResolver.resolve_hash(&snow::params::HashChoice::Blake2s).ok_or("no hash")?;
+    for p in parts { h.input(p) }
+    let mut out = vec![0u8; h.hash_len()]; h.result(&mut out); Ok(out)
+}
+fn commit_of(nonce: &[u8]) -> Result<Vec<u8>, String> { blake(&[COMMIT_LABEL, nonce]) }
+fn fresh_nonce() -> Result<Vec<u8>, String> { Ok(builder()?.generate_keypair().map_err(noise_err)?.private) }
+fn code_of(hash: &[u8], initiator: &[u8], responder: &[u8]) -> Result<String, String> { Ok(pairing_code(&blake(&[CODE_LABEL, hash, initiator, responder])?)) }
+fn b64_field(v: &serde_json::Value, key: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    v.get(key).and_then(|x| x.as_str()).and_then(|x| b64().decode(x).ok()).filter(|b| b.len() == 32)
+}
+/// A hello with one more field (the commitment in the player's, the nonce in the computer's)
+fn hello_with(hello: &Hello, key: &str, value: &[u8]) -> Vec<u8> {
+    use base64::Engine;
+    let mut v = serde_json::to_value(hello).unwrap_or_default();
+    if let Some(o) = v.as_object_mut() { o.insert(key.into(), serde_json::Value::String(b64().encode(value))); }
+    serde_json::to_vec(&v).unwrap_or_default()
+}
+/// The first transport message of a player that committed: its nonce
+fn reveal_message(nonce: &[u8]) -> String { use base64::Engine; serde_json::json!({ "reveal": b64().encode(nonce) }).to_string() }
 
 fn builder() -> Result<snow::Builder<'static>, String> {
     snow::Builder::new(NOISE.parse().map_err(noise_err)?).prologue(PROLOGUE).map_err(noise_err)
 }
-fn finish(hs: snow::HandshakeState, stream: Box<dyn Stream>, peer: Hello) -> Result<Handshaken, String> {
-    let code = pairing_code(hs.get_handshake_hash());
+/// The state of a handshake that is over, before the code is settled
+struct Done { hs: snow::HandshakeState, stream: Box<dyn Stream>, peer: Hello }
+fn finish(done: Done, code: impl FnOnce(&mut Conn, &[u8]) -> Result<(String, bool), String>) -> Result<Handshaken, String> {
+    let Done { hs, stream, peer } = done;
+    let hash = hs.get_handshake_hash().to_vec();
     let peer_key = hs.get_remote_static().ok_or("no remote key")?.to_vec();
     let state = std::sync::Arc::new(hs.into_stateless_transport_mode().map_err(noise_err)?);
     stream.set_read_timeout(None).ok();
     let reader = Reader { stream: stream.try_clone().map_err(|e| e.to_string())?, state: state.clone(), nonce: 0, partial: vec![], binary: false };
-    Ok(Handshaken { conn: Conn { reader, writer: Writer { stream, state, nonce: 0 } }, peer_key, peer, code })
+    let mut conn = Conn { reader, writer: Writer { stream, state, nonce: 0 } };
+    let (code, committed) = code(&mut conn, &hash)?;
+    Ok(Handshaken { conn, peer_key, peer, code, committed })
 }
 fn hello_of(b: &[u8]) -> Result<Hello, String> { serde_json::from_slice(b).map_err(|e| format!("bad hello: {e}")) }
 
@@ -249,11 +290,24 @@ pub fn accept_stream(mut stream: Box<dyn Stream>, me: &Identity, hello: &Hello) 
     stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
     let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_responder().map_err(noise_err)?;
     let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
-    let m1 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; hs.read_message(&m1, &mut payload).map_err(noise_err)?;
-    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    // message 1 carries the computer's commitment (32 bytes); a computer from before sends nothing
+    let m1 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; let p1 = hs.read_message(&m1, &mut payload).map_err(noise_err)?;
+    let their_commit = (p1 == 32).then(|| payload[..32].to_vec());
+    let nonce = fresh_nonce()?;
+    let m2 = match &their_commit { Some(_) => hello_with(hello, "commit", &commit_of(&nonce)?), None => serde_json::to_vec(hello).unwrap_or_default() };
+    let n = hs.write_message(&m2, &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
     let m3 = read_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m3, &mut payload).map_err(noise_err)?;
     let peer = hello_of(&payload[..p])?;
-    finish(hs, stream, peer)
+    let theirs = if their_commit.is_some() {
+        let v: serde_json::Value = serde_json::from_slice(&payload[..p]).map_err(|e| format!("bad hello: {e}"))?;
+        let n_i = b64_field(&v, "nonce").ok_or("the computer committed to a nonce and never revealed it")?;
+        if Some(commit_of(&n_i)?) != their_commit { return Err("the computer's nonce is not the one it committed to".into()) }
+        Some(n_i)
+    } else { None };
+    finish(Done { hs, stream, peer }, |conn, hash| match &theirs {
+        Some(n_i) => { conn.send(&reveal_message(&nonce)).map_err(|e| e.to_string())?; Ok((code_of(hash, n_i, &nonce)?, true)) }
+        None => Ok((pairing_code(hash), false)),
+    })
 }
 /// Computer side: connect and run the handshake as initiator. Then read the player's `{"ok":…}` (it may wait for a pairing press).
 pub fn connect(addr: SocketAddr, me: &Identity, hello: &Hello) -> Result<Handshaken, String> {
@@ -266,11 +320,28 @@ pub fn connect_stream(mut stream: Box<dyn Stream>, me: &Identity, hello: &Hello)
     stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).ok();
     let mut hs = builder()?.local_private_key(&me.private).map_err(noise_err)?.build_initiator().map_err(noise_err)?;
     let (mut buf, mut payload) = (vec![0u8; MAX_FRAME], vec![0u8; MAX_FRAME]);
-    let n = hs.write_message(&[], &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    // message 1 commits to a nonce before the player's keys are known
+    let nonce = fresh_nonce()?;
+    let n = hs.write_message(&commit_of(&nonce)?, &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
     let m2 = read_hs_frame(&mut *stream).map_err(|e| e.to_string())?; let p = hs.read_message(&m2, &mut payload).map_err(noise_err)?;
     let peer = hello_of(&payload[..p])?;
-    let n = hs.write_message(&serde_json::to_vec(hello).unwrap_or_default(), &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
-    finish(hs, stream, peer)
+    // a player that committed answers with the commitment; one from before doesn't, and then no nonce is sent for it to ignore
+    let their_commit = b64_field(&serde_json::from_slice::<serde_json::Value>(&payload[..p]).unwrap_or_default(), "commit");
+    let m3 = if their_commit.is_some() { hello_with(hello, "nonce", &nonce) } else { serde_json::to_vec(hello).unwrap_or_default() };
+    let n = hs.write_message(&m3, &mut buf).map_err(noise_err)?; write_frame(&mut *stream, &buf[..n]).map_err(|e| e.to_string())?;
+    finish(Done { hs, stream, peer }, |conn, hash| match &their_commit {
+        Some(c) => {
+            // the player's first message reveals its nonce
+            conn.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
+            let first = conn.recv().map_err(|e| format!("the player did not reveal its nonce: {e}"))?;
+            conn.set_read_timeout(None);
+            let v: serde_json::Value = serde_json::from_str(&first).map_err(|e| format!("bad reveal: {e}"))?;
+            let n_r = b64_field(&v, "reveal").ok_or("the player committed to a nonce and never revealed it")?;
+            if &commit_of(&n_r)? != c { return Err("the player's nonce is not the one it committed to".into()) }
+            Ok((code_of(hash, &nonce, &n_r)?, true))
+        }
+        None => Ok((pairing_code(hash), false)),
+    })
 }
 /// Computer side, before trusting a player: a player id paired before must show the same key (spec §5). Never replaced silently.
 pub fn check_player(peers: &Peers, h: &Handshaken) -> Result<bool, String> {
