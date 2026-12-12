@@ -430,7 +430,7 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
   const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };
   casts?.onChange(() => { paint(); });
   eqc?.onChange(() => { paint(); });
-  const dropProfile = id => { eqc.eq.remove(id); store.set('devices.outputs', savedOutputs().map(o => o.eq === id ? (({ eq, ...rest }) => rest)(o) : o)); eqc.refresh(); paint(); };
+  const dropProfile = id => { eqc.eq.remove(id); store.set('devices.outputs', savedOutputs().map(o => o.eq === id ? { ...(({ eq, ...rest }) => rest)(o), eqAuto: false } : o)); eqc.refresh(); paint(); };
   async function paintTabs() {
     if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists(), types = storageTypes(await loadProfiles()), hidden = hiddenMap(), showImages = store.get('devices.showImages', false);

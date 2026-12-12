@@ -123,7 +123,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | Vendored play-rule test cases | listening cases format 1 | `vendor/bootleg-listening/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored headphone EQ profiles | headphone EQ format 1 (draft) | `vendor/bootleg-headphones/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
 | Vendored device profiles | device profile format 1 | `vendor/bootleg-devices/SOURCE.json` (source commit) | bootleg-pod's | upstream has no tags |
-| Vendored bootleg-link | 0.1.0 (link protocol 1) | `vendor/bootleg-link/Cargo.toml` | bootleg-pod's | upstream has no tags; source commit in the vendoring commit message |
+| Vendored bootleg-link | 0.4.0 (link protocol 1.3) | `vendor/bootleg-link/Cargo.toml` | bootleg-pod's | upstream has no tags; source commit in the vendoring commit message |
 
 ## Glossary
 | Canonical name | Meaning | Aliases |

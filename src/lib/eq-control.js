@@ -19,11 +19,15 @@ export const extensionSettings = store => ({ gains: store.get('ext.equalizer.gai
  * remembered output name becomes an output (if it isn't one) that points at its profile.
  * @returns {{profiles: number, outputs: number}} what was made
  */
-export function migrate(store, models = []) {
+export function migrate(store, models = [], { setDefault = true } = {}) {
   const eq = eqStore(store); if (eq.migrated()) return { profiles: 0, outputs: 0 };
-  const m = fromExtension(extensionSettings(store), models), outputs = store.get('devices.outputs', []);
+  const ext = extensionSettings(store);
+  // remembered headphones can't be turned into profiles without the catalog: wait for it rather than drop them for good
+  if (!models.length && Object.values(ext.hpBind || {}).some(Boolean)) return { profiles: 0, outputs: 0, waiting: true };
+  const m = fromExtension(ext, models), outputs = store.get('devices.outputs', []);
   m.profiles.forEach(p => eq.save(p));
-  if (m.defaultId && !eq.defaultId()) eq.setDefault(m.defaultId);
+  // the old curve becomes what plays everywhere only when asked for (EQ switched on) or the extension is still on: a curve left behind by a disabled extension is kept as a profile, not applied
+  if (m.defaultId && setDefault && !eq.defaultId()) eq.setDefault(m.defaultId);
   let made = 0;
   for (const b of m.binds) {
     const at = outputs.findIndex(o => o.via !== 'cast' && same(o.match, b.name));
@@ -50,10 +54,10 @@ export function initEqControl({ store, engine, outputName, extensionOn = () => f
     /** what is playing: the output's name, and the profile it uses (an id or null) */
     get now() { return { output: name, profile: activeId, applying: eq.on() && !extensionOn() }; },
     get extensionOn() { return extensionOn(); },
-    setOn: async v => { eq.setOn(v); if (v) { await loadModels().then(ms => migrate(store, ms)).catch(() => migrate(store, [])); } await refresh(); },
+    setOn: async v => { eq.setOn(v); if (v) { await loadModels().then(ms => migrate(store, ms)).catch(() => {}); } await refresh(); },
     /** a profile being edited is heard at once when it is the one playing; null when editing ends */
     preview: p => { draft = p; if (activeId && p && p.id === activeId) engine.set(p); else if (!p) refresh(); },
-    start() { clearInterval(timer); timer = setInterval(() => refresh().catch(() => {}), 15000); loadModels().catch(() => []).then(ms => { models = ms; migrate(store, ms); }).then(() => refresh()).catch(() => {}); },
+    start() { clearInterval(timer); timer = setInterval(() => refresh().catch(() => {}), 15000); loadModels().catch(() => []).then(ms => { models = ms; migrate(store, ms, { setDefault: extensionOn() }); }).then(() => refresh()).catch(() => {}); },
     onChange: f => { listeners.push(f); },
   };
 }

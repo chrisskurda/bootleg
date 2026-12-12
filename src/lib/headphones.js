@@ -87,4 +87,4 @@ export const describe = (m, vi = 0) => { const v = variantOf(m, vi); return `${v
 
 let catalog = null;
 /** The shipped catalog (dist/headphones.json, built from vendor/bootleg-headphones) */
-export const loadCatalog = () => (catalog ||= fetch('/headphones.json').then(r => r.json()).then(j => (j.format === 'bootleg-headphone-eq' && j.version === 1 ? j : null)).catch(() => null));
+export const loadCatalog = () => (catalog ||= fetch('/headphones.json').then(r => r.json()).then(j => (j.format === 'bootleg-headphone-eq' && j.version === 1 ? j : null)).catch(() => null).then(j => { if (!j) catalog = null; return j; }));      // a failed load is not kept: the next ask tries again

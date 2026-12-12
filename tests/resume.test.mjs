@@ -31,8 +31,8 @@ await ok('a place alone makes the record exportable and merges by time, not by w
 });
 await ok('a player\'s resume event is merged by its time, and held when unusable', async () => {
   const s = fresh(), held = [], history = { hold: async (e) => held.push(...e), record: async () => {} };
-  const r = await mergeOutbox(s, [{ file: 'outbox/pod-1-1.jsonl', events: [{ ts: 500, track: 'k', type: 'resume', at: 1500, dur: 3600 }, { ts: 400, track: 'k', type: 'resume', at: 20, dur: 3600 }, { ts: 600, track: 'k', type: 'resume', at: 'x' }] }], { history });
-  assert.equal((await s.get('k')).resume.at, 1500); assert.equal(r.resumes, 2, "both are newer than what was held, in time order"); assert.equal(held.length, 1);
+  const r = await mergeOutbox(s, [{ file: 'outbox/pod-1-1.jsonl', events: [{ ts: 500, track: 'k', type: 'resume', at: 1500, dur: 3600 }, { ts: 400, track: 'k', type: 'resume', at: 20, dur: 3600 }, { ts: 600, track: 'k', type: 'resume', at: 'x' }, { ts: 700, track: 'k', type: 'resume', at: null }] }], { history });
+  assert.equal((await s.get('k')).resume.at, 1500); assert.equal(r.resumes, 2, "both are newer than what was held, in time order"); assert.equal(held.length, 2, 'a non-number place is held, not taken for a clear');
 });
 
 // ---- the keeper, following a fake player on a fake clock

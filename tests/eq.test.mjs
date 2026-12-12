@@ -38,6 +38,12 @@ t('migration makes the profiles and the default', r.profiles === 2 && e2.default
 t('a remembered name that is already an output points it at the profile; one that is not becomes an output', outs2.length === 2 && outs2[0].eq && outs2[0].eq === outs2[1].eq && r.outputs === 1 && outs2[1].match === 'Old pair');
 t('migration runs once', migrate(k, models).profiles === 0 && eqStore(k).all().length === 8);
 t('the extension settings are read from the extension keys', extensionSettings(k).gains[0] === 2 && extensionSettings(kv()).on === true);
+// a catalog that did not load must not use up the migration, and a left-behind curve is not applied by itself
+const k2 = kv(); k2.set('ext.equalizer.gains', [2, 0, 0, 0, 0, 0, 0, 0, 0, 0]); k2.set('ext.equalizer.hpBind', { Moondrop: 'hd600' });
+const w = migrate(k2, []);
+t('without the catalog the migration waits and keeps the remembered headphones', w.waiting && !k2.get('eq.migrated', false) && eqStore(k2).all().length === 6);
+const w2 = migrate(k2, models, { setDefault: false });
+t('a curve left by an extension that is off becomes a profile but not the default', w2.profiles === 2 && eqStore(k2).defaultId() === '' && k2.get('eq.migrated', false));
 const hpm = { id: 'hp1', name: 'Sony X (basshead)', variants: [{ src: 'a', pre: -3, f: [['PK', 100, 2, 1]] }, { src: 'b', pre: -2, f: [['PK', 200, 1, 1]] }] };
 const ps = presetFromModel(hpm, 1);
 t('a headphone model is an ordinary preset: flat bands with its correction', ps.name === 'Sony X (basshead)' && ps.gains.length === 0 && ps.hp.src === 'b' && ps.hp.pre === -2 && clean(ps).hp.id === 'hp1');

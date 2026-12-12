@@ -164,7 +164,7 @@ export async function mergeOutbox(store, files, { history, known = () => true })
       }
       case 'resume': {
         // a place kept in a long recording on a player (device format §6): the newer one wins, here or there
-        if (Number.isFinite(+e.at) && +e.at >= 0 && e.ts > 0) { const before = rec.resume?.ts || 0; await store.setResume(key, { at: +e.at, dur: +e.dur || 0, ts: e.ts, player }); if (e.ts > before) r.resumes++; else r.older++; }
+        if (typeof e.at === 'number' && Number.isFinite(e.at) && e.at >= 0 && e.ts > 0) { const before = rec.resume?.ts || 0; await store.setResume(key, { at: +e.at, dur: +e.dur || 0, ts: e.ts, player }); if (e.ts > before) r.resumes++; else r.older++; }
         else await history.hold([e], player);
         break;
       }

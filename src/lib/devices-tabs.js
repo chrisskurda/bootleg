@@ -213,7 +213,7 @@ export function initDeviceTabs({ h, store, root }) {
       o.via === 'cast' ? h('div', { class: 'muted small' }, 'A cast target plays the music itself, so bootleg’s EQ does not reach it.') : h('div', {},
         h('label', { class: 'srow' }, h('span', {}, h('b', {}, 'EQ for this output'), h('small', {}, 'Used while this is the output playing. Otherwise the systemwide EQ applies (EQ tab).')),
           h('select', { 'aria-label': 'EQ for this output', onchange: async e => { const v = e.target.value; parts.updateOutput(o.id, v === '__hp' ? { eqAuto: true, eq: '' } : { eq: v, eqAuto: false }); await c.refresh(); } },
-            h('option', { value: '' }, `Systemwide EQ (${def ? def.name : 'flat'})`), ...(o.hp ? [h('option', { value: '__hp' }, `Headphone correction (${pref?.label && pref.label !== 'Standard' ? pref.label : pref?.name || ''})`)] : []), h('option', { value: 'off' }, 'No EQ'), ...all.map(p => h('option', { value: p.id, selected: p.id === o.eq && !auto }, p.name)))),
+            h('option', { value: '', selected: value === '' }, `Systemwide EQ (${def ? def.name : 'flat'})`), ...(o.hp ? [h('option', { value: '__hp', selected: value === '__hp' }, `Headphone correction (${pref?.label && pref.label !== 'Standard' ? pref.label : pref?.name || ''})`)] : []), h('option', { value: 'off', selected: value === 'off' }, 'No EQ'), ...all.map(p => h('option', { value: p.id, selected: p.id === o.eq && !auto }, p.name)))),
         own ? h('div', { class: 'dt-row' }, h('span', { class: 'chip' }, own.name), h('button', { class: 'link', onclick: () => go('eq', 'eq:' + own.id) }, 'Edit this preset')) : ''));
   }
 

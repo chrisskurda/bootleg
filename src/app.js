@@ -733,8 +733,8 @@ const trackStats = new TrackStats({ history: notes.history, notes: notes.store }
 statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, loves: notes.loves, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
 notes.loves.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } });
 trackStats.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } else if (view === 'history') statsUI.renderHistory(); });
-startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });
-startResume({ player, store: notes.store, keyOf: trackKey, deviceId: () => notes.history.deviceId(), onStart: (item, at) => toast(`Resuming ${item.title || 'the recording'} at ${fmt(at)}`), onError: e => console.warn('resume', e) });      // the place in long recordings (docs/PLAN.md, Roadmap: resume position)      // what plays here, and when tracks appeared
+startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });      // what plays here, and when tracks appeared
+startResume({ player, store: notes.store, keyOf: trackKey, deviceId: () => notes.history.deviceId(), onStart: (item, at) => toast(`Resuming ${item.title || 'the recording'} at ${fmt(at)}`), onError: e => console.warn('resume', e) });      // the place in long recordings (docs/PLAN.md, Roadmap: resume position)
 offline = initOffline({ h, lib, notes: notes.store, stats: trackStats, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;
