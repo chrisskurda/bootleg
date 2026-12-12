@@ -431,7 +431,12 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
   casts?.onChange(() => { paint(); });
   eqc?.onChange(() => { paint(); });
   const dropProfile = id => { eqc.eq.remove(id); store.set('devices.outputs', savedOutputs().map(o => o.eq === id ? { ...(({ eq, ...rest }) => rest)(o), eqAuto: false } : o)); eqc.refresh(); paint(); };
+  // the page repaints on every edit and every 15 s: what is slow to read (every notes record, the drives and inputs) is read at most
+  // every 30 s, and a repaint that has been overtaken by a newer one is dropped instead of drawn over it
+  const memo = new Map(), recent = async (key, f, ms = 30000) => { const at = memo.get(key); if (at && Date.now() - at.t < ms) return at.v; const v = await f(); memo.set(key, { t: Date.now(), v }); return v; };
+  let paintSeq = 0;
   async function paintTabs() {
+    const mine = ++paintSeq;
     if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists(), types = storageTypes(await loadProfiles()), hidden = hiddenMap(), showImages = store.get('devices.showImages', false);
     const pd = players.data();
@@ -440,11 +445,12 @@ export function initDevices({ root, h, lib, notes, history, stats = null, keyOf,
     const fits = (o, system) => profilesOf(o).some(p => { const m = headphones.model(p.id); return !!m && detectHp(system, [m]).auto === m; });
     lastModel = model;
     const outputs = buildOutputs({ saved: savedOutputs(), system: systemName, cast: casts?.list() || [], active: casts?.active() || null, fits });
-    const records = (await notes.export()).tracks, made = capturedBy(records), sources = capture ? await capture.sources().catch(() => []) : [];
+    const records = (await recent('records', () => notes.export())).tracks, made = capturedBy(records), sources = capture ? await recent('sources', () => capture.sources().catch(() => [])) : [];
+    if (mine !== paintSeq) return;      // a newer paint has started
     const profilesLeft = profilesToOffer(headphones.mine().ids, savedOutputs()).map(id => headphones.model(id)).filter(Boolean);
     const synced = o => { const seen = new Map(); for (const p of profilesOf(o)) for (const x of syncedTo(p.id, model.players, headphones.mine().ids, headphones.modeOf)) if (!seen.has(x.key)) seen.set(x.key, x); return [...seen.values()]; };
     model.players.forEach(p => { p.outputs = outputs.outputs.filter(o => o.playerKey === p.key); });
-    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addProfileOutput, addProfilesOutput, mergeOutputs, dropProfileOf, chooseHp: headphones.choose, profilesLeft, synced, hpModel: headphones.model, nav, capture, sources, made, madeBy: name => fromDevice(records, name), keyOf, lib, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
+    tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addProfileOutput, addProfilesOutput, mergeOutputs, dropProfileOf, chooseHp: headphones.choose, profilesLeft, synced, hpModel: headphones.model, nav, capture, sources, made, madeBy: name => fromDevice(records, name), keyOf, lib, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: () => { memo.clear(); paint(); }, rescan: () => { memo.clear(); casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
       forgetKnown: id => { forget(id); paint(); }, advanced: () => advanced(hidden, showImages, images) });
   }
   const paint = () => (root.hidden ? undefined : paintTabs());
