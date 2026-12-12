@@ -75,7 +75,7 @@ function placeViz() {
 function setDrawer(open) { $('#vizDrawer').hidden = !open; $('#vizStage').classList.toggle('drawer', open); $('#vizGear').classList.toggle('on', open); }
 function show(v) {
   view = v; $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + v; }); $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === v)); placeViz();
-  syncViz(); if (v === 'history') statsUI?.renderHistory(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices' || v === 'devices2') devices?.shown(); renderAll();
+  syncViz(); if (v === 'history') statsUI?.renderHistory(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') videosUI?.paintNow(); if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
 }
 const navClick = b => { b.onclick = () => show(b.dataset.view); }; $$('.nav').forEach(navClick); $('#np').onclick = () => show('now');
 $('#vizGear').onclick = () => setDrawer($('#vizDrawer').hidden); $('#drawerClose').onclick = () => setDrawer(false);
@@ -743,7 +743,7 @@ const deviceServers = { list: () => libs.allConnections().map(({ conn }) => ({ i
 // EQ profiles (Devices → EQ profiles): off until switched on there, and never while the Equalizer extension is doing the same job
 const eqc = initEqControl({ store, engine: createEqEngine({ player }), outputName: () => TAURI ? TAURI.core.invoke('audio_output') : Promise.resolve(null), extensionOn: () => extensions.enabled('equalizer'), loadModels: () => HP.loadCatalog().then(c => c?.models || []) });
 extensions.addEventListener('change', () => eqc.refresh().catch(() => {})); eqc.start();
-devices = initDevices({ eqc, root: $('#view-devices'), root2: $('#view-devices2'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers,
+devices = initDevices({ eqc, root: $('#view-devices'), h, lib, notes: notes.store, history: notes.history, stats: trackStats, keyOf: trackKey, toast, store, plural, offline, remotes, servers: deviceServers,
   nav: navLinks, capture: captureApi, casts: { list: () => outputs.devices, active: () => outputs.active, scan: () => scanOutputs(), onChange: f => outputs.addEventListener('change', f) } });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, loves: notes.loves, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }

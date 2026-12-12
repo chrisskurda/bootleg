@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Devices (new): your own EQ profiles go to your players.** The profiles you make (ten bands and a preamp, with or without an AutoEq correction) are sent with the headphone list and appear in bootleg-pod's Settings → Headphones under "My EQ profiles". Pod never picks one by name, only you. Needs bootleg-pod from this release.
 
 ### Changed
+- **Devices is the tabbed page.** The old long Devices page is gone and the "new" one took its name: players, headphones and speakers, EQ and Capture in tabs, with Pair & sync, storage not paired, devices seen before and Advanced on the Pair & sync tab. Nothing it did is removed. The Equalizer extension stays for one more release (it still wins while it is on, and its curve moves into a profile the first time EQ is switched on); it goes next release.
 - **Starring is now loving, with a heart**, so stars only mean ratings. Tracks and stem sets (in the list and the player bar), albums, artists and playlists can be loved; the track list can show only loved tracks, and Notes can filter to them. Stars given before are loves. A love you take back stays taken back when notes are merged. Servers' favourites (Subsonic, Jellyfin, the stem server) stay in step for tracks; loving an album or artist is not sent to them.
 
 ### Added

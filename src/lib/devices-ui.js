@@ -24,7 +24,7 @@ const CONVERT = { 'mp3-v0': 'MP3 V0 (best, variable)', 'mp3-v2': 'MP3 V2 (smalle
 // an album's cover image beside its tracks, as players look for it (the library keeps each folder's images)
 const COVER_NAME = /^(cover|folder|front|album|albumart(small)?)\.(jpe?g|png)$/i;
 
-export function initDevices({ root, root2 = null, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null, eqc = null, nav = null, capture = null }) {
+export function initDevices({ root, h, lib, notes, history, stats = null, keyOf, toast, store, plural, offline = null, remotes = null, servers = null, casts = null, eqc = null, nav = null, capture = null }) {
   const players = initPlayers({ h, toast, remotes, media: () => media });      // paired devices and devices on the network (players-ui.js)
   const T = window.__TAURI__, invoke = T?.core?.invoke;
   const headphones = initHeadphones({ h, store, toast, invoke });      // headphone profiles to send to devices (headphones-ui.js)
@@ -405,10 +405,10 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
           : h('div', { class: 'muted small' }, 'Nothing hidden. Hide storage you never want to sync (a backup drive, a camera card) with Hide on its card.')) : '');
   }
 
-  // two pages draw the same data: the long one (root) and the tabbed one (root2, devices-tabs.js), until the tabbed one has everything
-  const active = () => !root.hidden ? root : root2 && !root2.hidden ? root2 : null;
-  const tabs = root2 ? initDeviceTabs({ h, store, root: root2 }) : null;
-  if (root2) { root2.addEventListener('devices-tab', () => paint()); players.onChange(() => { if (active() === root2) paint(); }); }
+  // the page is the tabbed one (devices-tabs.js); the old long page was retired 2026-12-11
+  const active = () => (root.hidden ? null : root);
+  const tabs = initDeviceTabs({ h, store, root });
+  root.addEventListener("devices-tab", () => paint()); players.onChange(() => paint());
   const addFolder = async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); };
   // headphones and speakers the person named (devices-model.js): kept in the app's store; a card is never touched by removing one
   const savedOutputs = () => store.get('devices.outputs', []);
@@ -428,11 +428,11 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
   let lastModel = null;      // the players as last drawn: which player a storage belongs to, for the profile each one is sent
   headphones.setResolver((m, mine) => { const pl = lastModel?.players.find(p => p.storage.some(x => x.volume === m.volume)), r = idsToSend(savedOutputs(), mine.ids, pl?.key || ''); return { ids: r.ids, variants: { ...mine.variants, ...r.variants } }; });
   const removeOutput = id => { store.set('devices.outputs', savedOutputs().filter(o => o.id !== id)); paint(); };
-  casts?.onChange(() => { if (active() === root2) paint(); });
-  eqc?.onChange(() => { if (active() === root2) paint(); });
+  casts?.onChange(() => { paint(); });
+  eqc?.onChange(() => { paint(); });
   const dropProfile = id => { eqc.eq.remove(id); store.set('devices.outputs', savedOutputs().map(o => o.eq === id ? (({ eq, ...rest }) => rest)(o) : o)); eqc.refresh(); paint(); };
   async function paintTabs() {
-    if (!invoke) { root2.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
+    if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
     const playlists = await notes.playlists(), types = storageTypes(await loadProfiles()), hidden = hiddenMap(), showImages = store.get('devices.showImages', false);
     const pd = players.data();
     const model = buildPlayers({ paired: pd.paired, found: pd.found, media, known: known(), hidden: m => !!hidden[hideKey(m)], showImages });
@@ -447,29 +447,7 @@ export function initDevices({ root, root2 = null, h, lib, notes, history, stats 
     tabs.paint(model, { eqc, dropProfile, mineHp: () => headphones.mine().ids, mineVariant: id => headphones.mine().variants[id], outputs, addProfileOutput, addProfilesOutput, mergeOutputs, dropProfileOf, chooseHp: headphones.choose, profilesLeft, synced, hpModel: headphones.model, nav, capture, sources, made, madeBy: name => fromDevice(records, name), keyOf, lib, addOutput, updateOutput, removeOutput, hpPanel: headphones.panel, repaint: paint, rescan: () => { casts?.scan(); refresh(); }, players, loading, refresh, addFolder, human, ago, pairedCard: m => pairedCard(m, playlists, types), looseCard: m => looseCard(m, types),
       forgetKnown: id => { forget(id); paint(); }, advanced: () => advanced(hidden, showImages, images) });
   }
-  async function paint() {
-    if (active() === root2) return paintTabs();
-    if (root.hidden) return;
-    if (!invoke) { root.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Devices'), h('br'), 'Syncing to players needs the bootleg desktop app.')); return; }
-    const playlists = await notes.playlists(), types = storageTypes(await loadProfiles());
-    const hidden = hiddenMap(), showImages = store.get('devices.showImages', false), shown = m => !hidden[hideKey(m)];
-    const paired = media.filter(m => m.paired && shown(m)), others = media.filter(m => !m.paired && shown(m) && (m.volume_kind !== 'image' || showImages));
-    const images = media.filter(m => !m.paired && m.volume_kind === 'image').length;
-    const away = Object.values(known()).filter(k => !paired.some(m => m.id === k.id));
-    root.replaceChildren(h('div', { class: 'settings devices' },
-      h('div', { class: 'lib-head' }, h('h3', { class: 'grow' }, 'Devices'), h('button', { class: 'btn', onclick: refresh }, loading ? 'Looking…' : 'Refresh'),
-        h('button', { class: 'btn', title: 'Pair a folder that isn’t listed (a player mounted somewhere else)', onclick: async () => { const d = await T.dialog.open({ directory: true, title: 'The device’s folder' }); if (!d) return; media.push({ volume: d, label: d.split(/[\\/]/).pop(), paired: false }); paint(); } }, 'Use a folder…')),
-      h('div', { class: 'muted small' }, 'bootleg only ever replaces or removes files it put on a device itself (it keeps a list in a hidden .bootleg folder there). Your own files are never touched.'),
-      players.el,
-      headphones.panel,
-      ...paired.map(m => pairedCard(m, playlists, types)),
-      others.length ? h('h3', {}, 'Not paired') : '',
-      ...others.map(m => looseCard(m, types)),
-      away.length ? h('h3', {}, 'Paired, not connected') : '',
-      ...away.map(k => h('div', { class: 'srow' }, h('span', {}, h('b', {}, k.name), h('small', {}, `Last seen ${new Date(k.lastSeen).toLocaleString()}${k.player ? ` in ${k.player}` : ''} at ${k.volume}`)), h('button', { class: 'link', onclick: () => { forget(k.id); paint(); } }, 'forget'))),
-      advanced(hidden, showImages, images),
-      !media.length && !away.length ? h('div', { class: 'empty' }, h('b', {}, 'No devices found.'), h('br'), 'Connect a player or its storage (an SD card or a USB drive), then press Refresh. A device running bootleg-pod on this network syncs over Wi-Fi once paired (above). (Phones over MTP come later.)') : ''));
-  }
+  const paint = () => (root.hidden ? undefined : paintTabs());
 
   return {
     shown() { paint(); refresh(); players.shown(); clearInterval(timer); timer = setInterval(() => { if (!active()) clearInterval(timer); else if (![...state.values()].some(s => s.busy)) refresh(); }, 15000); },
