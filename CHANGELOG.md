@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-12
+
+### Fixed
+- Release builds: two tests that failed or hung on CI (a timing wait in the library tests, and the vendored link test that sent 300 kB before reading, which hung on Windows) no longer do. The 0.7.0 tag never produced a release because of them; 0.7.1 is the same app with the fixes below.
+
 ### Security
 - **Photos in a share or pack lose the location in their XMP too.** Only the EXIF GPS was blanked before; the same coordinates in a JPEG's XMP block (`exif:GPS…`) were left in the copy. A photo whose XMP block is too long to check is refused rather than shared unchecked.
 
@@ -251,7 +256,8 @@ First release: a music player for large libraries, with stem mixing, notes and l
 ### Fixed
 - Playback no longer waits for a stream to finish loading before starting, falls back to downloading the file when a stream is blocked or stalls, and shows a message saying why a track can't play instead of failing silently.
 
-[Unreleased]: https://github.com/chrisskurda/bootleg/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/chrisskurda/bootleg/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/chrisskurda/bootleg/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/chrisskurda/bootleg/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/chrisskurda/bootleg/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/chrisskurda/bootleg/compare/v0.4.0...v0.5.0

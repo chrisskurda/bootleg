@@ -169,11 +169,14 @@ fn discovery_answers_in_pieces_keep_their_address() {
 fn binary_messages_between_json() {
     let (mut p, mut c) = pair();
     let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
-    c.conn.send("{\"type\":\"sync.file\"}").unwrap(); c.conn.send_bytes(&data).unwrap(); c.conn.send_bytes(&[]).unwrap(); c.conn.send("{\"type\":\"sync.file_end\"}").unwrap();
+    // sent from another thread: 300 kB don't fit a loopback socket's buffer (Windows', 64 kB), so a sender that is also the reader hangs
+    let sent = data.clone();
+    let sender = std::thread::spawn(move || { c.conn.send("{\"type\":\"sync.file\"}").unwrap(); c.conn.send_bytes(&sent).unwrap(); c.conn.send_bytes(&[]).unwrap(); c.conn.send("{\"type\":\"sync.file_end\"}").unwrap(); c });
     assert_eq!(p.conn.recv_msg().unwrap(), Msg::Text("{\"type\":\"sync.file\"}".into()));
     assert_eq!(p.conn.recv_msg().unwrap(), Msg::Bin(data));
     assert_eq!(p.conn.recv_msg().unwrap(), Msg::Bin(vec![]));
     assert!(p.conn.recv().is_ok(), "JSON after binary");
+    let mut c = sender.join().unwrap();
     assert!(c.conn.send_bytes(&vec![0u8; (1 << 20) + 1]).is_err(), "a binary message over 1 MiB is refused");
 }
 
