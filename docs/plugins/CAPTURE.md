@@ -36,6 +36,7 @@ macOS asks for permission to use the input the first time (the app's `Info.plist
 - **Saving** (`save.rs`): each track is read from the WAV on its own (a long side never has to fit in memory), declicked, given a 5 ms fade at each cut, quantized (TPDF dither at 16 bits), encoded with `flacenc`, tagged with `lofty`, and moved into place.
 
 ## Not yet
+- A deck panel modeled on pro machines, live track marks, automatic start and stop, an editor in the style of Audacity, and an archival master of the flat transfer: designed in [DECKS.md](DECKS.md) (draft, 2026-12-12).
 - Removing crackle and hum, and fixing speed (for tapes).
 - RIAA EQ for phono inputs without a preamp. (Use a phono preamp, or a USB turntable that has one.)
 - Recording both sides into one session, and auto-stop at the run-out groove.

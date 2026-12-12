@@ -12,7 +12,7 @@ Status: **0.1 implemented, `experimental` on macOS** (2026-11-26). It has not ru
 - import with `cd-rip` provenance and `rip:*` tags
 
 **Not yet:**
-- playing a disc without ripping it (the source kind)
+- playing a disc without ripping it (the source kind): designed as a deck modeled on pro broadcast players in [DECKS.md](DECKS.md) (draft, 2026-12-12)
 - CTDB verification and repair
 - the library checker
 - pregap/HTOA detection from the Q subchannel
