@@ -1,6 +1,6 @@
 # Decks: playback and capture panels modeled on pro hardware
 
-Status: **draft, nothing built** (2026-12-12). A clickable mockup of the CD deck and the Record deck was shared with the owner on 2026-12-12. It is not in this repository.
+Status: **draft, nothing built** (2026-12-12). Owner answers of the same day are at the end: front panel, the mockup look, and ±8% are decided; whether decks are playback-only interfaces is open. A clickable mockup of the CD deck and the Record deck was shared with the owner on 2026-12-12. It is not in this repository.
 
 ## The idea
 - **Each capture kind gets a deck** modeled on a professional machine of the same kind. The model is how that machine works: its features, its controls and its display. Its faceplate is not copied. Decks wear bootleg's own themes and never use another maker's name, logo or industrial design, the same rule as for themes ([THEMES.md](../THEMES.md)).
@@ -120,10 +120,17 @@ Facts come from the makers' manuals and guides ([Studer D730/D731 operating inst
 
 Each phase is tested against the simulator backends. Nothing is called supported before it has a row in the hardware log (spec §7).
 
-## Open questions for the owner
-1. Should the deck be a front panel over the main player (recommended) or a standalone engine?
-2. The look: the mockup, and the display color (amber by default; red, green and blue are offered).
-3. The default varispeed range and whether key lock starts on. Proposal: ±8% with key lock off, as on the pro decks, with the wide range and key lock one press away.
-4. Should the deck also be offered for ordinary library tracks (varispeed, cues and loops on any file)? Cues are timeline notes either way.
-5. Should rips of pre-emphasized discs carry a tag so library playback applies de-emphasis? Proposal: yes, with the audio left untouched.
-6. Which reference machines for the analog decks?
+## Owner answers and open questions
+Decided (owner, 2026-12-12):
+1. **The deck is a front panel over the main player**, not a standalone engine.
+2. **The look in the mockup is approved.**
+3. **Varispeed starts at ±8%.**
+
+Still open:
+4. Should rips of pre-emphasized discs carry a tag so library playback applies de-emphasis? The owner is still considering it: the library and curation side and the audiophile side lean different ways. One point for the decision: a CD player applies de-emphasis by itself whenever the flag is set, so the tag would record a fact about the pressing, and applying it would be ordinary correct playback. The archival file stays as pressed either way.
+5. and 6. **Are decks playback interfaces for the whole app rather than capture interfaces?** The owner raised this (2026-12-12): "ripping to archive and tuning playback to your own taste are different things". The agent's proposal:
+   - Decks become front panels for any track, and a CD is one source that turns on the disc-only parts.
+   - The Rip and Record pages stay archival tools. Record keeps the recording keys, meters, marks and editor, without a turntable or tape-deck panel.
+   - Turntable and tape decks become later playback panels.
+   - The deck could then be built before CD streaming.
+   This waits for the owner's go. Until then, the sections above still describe the first plan.
