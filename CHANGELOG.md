@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+- **Photos in a share or pack lose the location in their XMP too.** Only the EXIF GPS was blanked before; the same coordinates in a JPEG's XMP block (`exif:GPS…`) were left in the copy. A photo whose XMP block is too long to check is refused rather than shared unchecked.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added (Devices in tabs, new design)

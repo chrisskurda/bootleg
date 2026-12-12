@@ -101,11 +101,24 @@ export async function readJpeg(r) {
   let o = 2;
   while (o + 4 < b.length) {
     if (b[o] !== 0xff) break; const mk = b[o + 1], len = b[o + 2] << 8 | b[o + 3];
-    if (mk === 0xe1 && str(b, o + 4, 4) === 'Exif') { exif(b.subarray(o + 10, o + 2 + len), out, o + 10); break; }
+    if (mk === 0xe1 && str(b, o + 4, 4) === 'Exif') exif(b.subarray(o + 10, o + 2 + len), out, o + 10);
+    else if (mk === 0xe1 && str(b, o + 4, XMP_ID.length) === XMP_ID) {      // XMP can carry the same location as EXIF
+      if (o + 2 + len > b.length) throw new Error('the photo\'s XMP block is too long to check for location');
+      xmp(b, o + 4 + XMP_ID.length + 1, o + 2 + len, out);
+    }
     if (mk === 0xda) break; o += 2 + len;
   }
   out.device = [out.make, out.model].filter(Boolean).join(' ');
   return out;
+}
+const XMP_ID = 'http://ns.adobe.com/xap/1.0/';
+// The values of exif:GPS… properties in an XMP packet (as attributes or elements): zeroed along with the EXIF GPS directory
+function xmp(b, from, to, out) {
+  const text = td.decode(b.subarray(from, to));      // latin1: one character per byte, so offsets carry over
+  for (const m of text.matchAll(/exif:GPS\w+\s*=\s*"([^"]*)"|<exif:GPS(\w+)[^>]*>([\s\S]*?)<\/exif:GPS\2>/g)) {
+    const v = m[1] ?? m[3], at = m.index + m[0].indexOf(v, m[1] !== undefined ? m[0].indexOf('=') : m[0].indexOf('>'));
+    if (v.length) out.geoRanges.push([from + at, v.length]);
+  }
 }
 function exif(t, out, base = 0) {
   const le = t[0] === 0x49, u16 = o => le ? t[o] | t[o + 1] << 8 : t[o] << 8 | t[o + 1], u32 = o => (le ? t[o] | t[o + 1] << 8 | t[o + 2] << 16 | t[o + 3] << 24 : t[o] << 24 | t[o + 1] << 16 | t[o + 2] << 8 | t[o + 3]) >>> 0;

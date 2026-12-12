@@ -185,6 +185,11 @@ const ph = await readJpeg(R(jpg));
 t('photo: EXIF date with offset, camera, GPS (N/W)', ph.start === Date.UTC(2026, 10, 28, 3, 10) && ph.device === 'Apple iPhone 15' && Math.abs(ph.geo.lat - 38.6554) < 1e-4 && Math.abs(ph.geo.lon + 90.3046) < 1e-4, J(ph));
 const jr = await locationRanges('x.jpg', R(jpg)), jpg0 = zeroRanges(jpg, jr), ph0 = await readJpeg(R(jpg0));
 t('photo: blanking its location ranges removes the GPS and keeps the date and camera', jr.length >= 3 && ph0.geo === null && ph0.start === ph.start && ph0.device === ph.device, J({ jr, ph0 }));
+// the same location in the photo's XMP block is blanked too (attributes and elements), and the date and camera stay
+const xmpText = '<x:xmpmeta><rdf:Description exif:GPSLatitude="38,39.32N" exif:GPSLongitude="90,18.27W" xmp:CreatorTool="cam"><exif:GPSAltitude>150/1</exif:GPSAltitude></rdf:Description></x:xmpmeta>';
+const xmpSeg = cat(Uint8Array.of(0xff, 0xe1), (n => Uint8Array.of(n >> 8, n & 255))(2 + 29 + xmpText.length), enc.encode('http://ns.adobe.com/xap/1.0/\0' + xmpText));
+const jpgX = cat(Uint8Array.of(0xff, 0xd8), app1, xmpSeg, Uint8Array.of(0xff, 0xda, 0, 2)), xr = await locationRanges('x.jpg', R(jpgX)), xz = new TextDecoder('latin1').decode(zeroRanges(jpgX, xr));
+t('photo: location in XMP is blanked with the EXIF GPS, other XMP stays', !/38,39|90,18|150\/1/.test(xz) && xz.includes('xmp:CreatorTool="cam"') && xr.length >= jr.length + 3, J(xr));
 const mr = await locationRanges('x.mov', R(mp4)), v0 = await readMp4(R(zeroRanges(mp4, mr)));
 t('video: blanking its location ranges removes the location and keeps the time and model', mr.length === 1 && v0.geo === null && v0.start === v.start && v0.model === 'iPhone 15', J({ mr, v0 }));
 t('ISO 6709 and timestamps', iso6709('+38.6554-090.3046+150.000/').lon === -90.3046 && parseStamp('2026:11:27', '21:10:00', '+01:00') === Date.UTC(2026, 10, 27, 20, 10));
