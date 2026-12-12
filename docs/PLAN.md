@@ -181,7 +181,8 @@ Owner, 2026-12-04: "starring" becomes **Love / Loved** with a heart glyph, so st
 - **Servers:** Subsonic stars, Jellyfin favorites and the stem server's favorites map to love for tracks; Plex has none. Loved albums and artists are not sent to servers yet. Last.fm and ListenBrainz receive loved tracks when chosen (checked against mocks).
 - **bootleg-pod:** the heart is drawn as a shape, like the rating stars (built).
 
-### Roadmap: resume position (later)
+### Roadmap: resume position (first half built 2026-12-11)
+Built: the place in each long recording (10 min and up), kept on this computer (`src/lib/resume.js`, the notes record's `resume`) and on bootleg-pod, shared both ways through the notes and the outbox, newer time wins. The rule and its cases are in bootleg-pod's device format §6. Left: handing playback over live; the Pico firmware; an audiobook-style "remember speed" if wanted.
 Owner, 2026-12-04: on the roadmap; "we can do cool stuff there with live transferring between devices there when we get to it."
 - Remember the place in each recording (long mixes, shows, audiobooks).
 - Hand playback from one device to another while it plays. Not designed.

@@ -1,0 +1,194 @@
+{
+ "about": "Resume position (device format section 6): the place to keep when leaving a recording, and where to start one. Every implementation passes these. Seconds throughout.",
+ "constants": {
+  "min_length": 600,
+  "min_at": 30,
+  "end_leeway": 60
+ },
+ "point": [
+  {
+   "name": "a song keeps nothing",
+   "pos": 120,
+   "dur": 240,
+   "keep": 0
+  },
+  {
+   "name": "just under the length limit keeps nothing",
+   "pos": 300,
+   "dur": 599,
+   "keep": 0
+  },
+  {
+   "name": "a long mix, well in",
+   "pos": 1234.9,
+   "dur": 3600,
+   "keep": 1234
+  },
+  {
+   "name": "exactly the length limit counts",
+   "pos": 300,
+   "dur": 600,
+   "keep": 300
+  },
+  {
+   "name": "only just begun clears",
+   "pos": 29.9,
+   "dur": 3600,
+   "keep": 0
+  },
+  {
+   "name": "at the first kept second",
+   "pos": 30,
+   "dur": 3600,
+   "keep": 30
+  },
+  {
+   "name": "back at the top clears",
+   "pos": 2,
+   "dur": 3600,
+   "keep": 0
+  },
+  {
+   "name": "a minute from the end is the last place kept",
+   "pos": 3540,
+   "dur": 3600,
+   "keep": 3540
+  },
+  {
+   "name": "closer than a minute to the end is finished",
+   "pos": 3540.5,
+   "dur": 3600,
+   "keep": 0
+  },
+  {
+   "name": "played to the end is finished",
+   "pos": 3600,
+   "dur": 3600,
+   "keep": 0
+  },
+  {
+   "name": "unknown length keeps nothing",
+   "pos": 900,
+   "dur": 0,
+   "keep": 0
+  }
+ ],
+ "start": [
+  {
+   "name": "nothing kept",
+   "kept": null,
+   "dur": 3600,
+   "at": 0
+  },
+  {
+   "name": "a cleared place",
+   "kept": {
+    "at": 0,
+    "dur": 3600,
+    "ts": 5
+   },
+   "dur": 3600,
+   "at": 0
+  },
+  {
+   "name": "a kept place",
+   "kept": {
+    "at": 1234,
+    "dur": 3600,
+    "ts": 5
+   },
+   "dur": 3600,
+   "at": 1234
+  },
+  {
+   "name": "length not known yet",
+   "kept": {
+    "at": 1234,
+    "dur": 3600,
+    "ts": 5
+   },
+   "dur": 0,
+   "at": 1234
+  },
+  {
+   "name": "the file is now a short one",
+   "kept": {
+    "at": 1234,
+    "dur": 500,
+    "ts": 5
+   },
+   "dur": 500,
+   "at": 0
+  },
+  {
+   "name": "the place is now past the end",
+   "kept": {
+    "at": 3590,
+    "dur": 3600,
+    "ts": 5
+   },
+   "dur": 3600,
+   "at": 0
+  },
+  {
+   "name": "a place under the minimum",
+   "kept": {
+    "at": 10,
+    "dur": 3600,
+    "ts": 5
+   },
+   "dur": 3600,
+   "at": 0
+  }
+ ],
+ "newer": [
+  {
+   "name": "the later ts wins",
+   "a": {
+    "at": 100,
+    "ts": 5
+   },
+   "b": {
+    "at": 200,
+    "ts": 9
+   },
+   "wins": "b"
+  },
+  {
+   "name": "a later clear wins",
+   "a": {
+    "at": 100,
+    "ts": 5
+   },
+   "b": {
+    "at": 0,
+    "ts": 9
+   },
+   "wins": "b"
+  },
+  {
+   "name": "an older clear does not undo a newer place",
+   "a": {
+    "at": 100,
+    "ts": 9
+   },
+   "b": {
+    "at": 0,
+    "ts": 5
+   },
+   "wins": "a"
+  },
+  {
+   "name": "equal times keep the first",
+   "a": {
+    "at": 100,
+    "ts": 5
+   },
+   "b": {
+    "at": 200,
+    "ts": 5
+   },
+   "wins": "a"
+  }
+ ]
+}

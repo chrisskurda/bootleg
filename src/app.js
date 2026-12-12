@@ -35,7 +35,7 @@ import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
 import { MiniHost } from '/lib/mini-host.js';
 import { SHARE_DEFAULTS, openExternal } from '/lib/share.js';
 import { playActions, PLAY_DEFAULTS, PLAY_MODELS, ALBUM_CLICKS } from '/lib/play-actions.js';
-import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js'; import { TrackStats } from '/lib/play-stats.js'; import { initStatsUI } from '/lib/stats-ui.js'; import { heart } from '/lib/love.js';
+import { initDevices } from '/lib/devices-ui.js'; import { listening } from '/lib/listening.js'; import { startListeningHistory } from '/lib/listening-history.js'; import { startResume } from '/lib/resume.js'; import { TrackStats } from '/lib/play-stats.js'; import { initStatsUI } from '/lib/stats-ui.js'; import { heart } from '/lib/love.js';
 import { initOffline } from '/lib/offline-ui.js';
 import { filesFor } from '/lib/devices.js';
 import { registerProvider, listProviders, lookupAll, Chosen } from '/lib/metadata.js';
@@ -733,7 +733,8 @@ const trackStats = new TrackStats({ history: notes.history, notes: notes.store }
 statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, loves: notes.loves, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
 notes.loves.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } });
 trackStats.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } else if (view === 'history') statsUI.renderHistory(); });
-startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });      // what plays here, and when tracks appeared
+startListeningHistory({ player, lib, libs, history: notes.history, keyOf: trackKey, onError: e => console.warn('play history', e) });
+startResume({ player, store: notes.store, keyOf: trackKey, deviceId: () => notes.history.deviceId(), onStart: (item, at) => toast(`Resuming ${item.title || 'the recording'} at ${fmt(at)}`), onError: e => console.warn('resume', e) });      // the place in long recordings (docs/PLAN.md, Roadmap: resume position)      // what plays here, and when tracks appeared
 offline = initOffline({ h, lib, notes: notes.store, stats: trackStats, keyOf: trackKey, toast, store, plural, getPlugin: getSource, sessionOf, player, canReach });     // Settings → Offline (desktop)
 // paired devices control the player over the link (remote-link.js): no extension needed; never in the self-test
 const remotes = TAURI && !SELF ? startRemoteLinks({ player, viz }) : null;

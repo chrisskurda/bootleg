@@ -122,7 +122,7 @@ const titleOfKey = k => { const p = String(k || '').replace(/^(file|render):/, '
  * skips go into `history` (known file or not), and what can't be applied is held there. A failed write throws.
  */
 export async function mergeOutbox(store, files, { history, known = () => true }) {
-  const r = { plays: 0, skips: 0, ratings: 0, notes: 0, tags: 0, playlists: 0, unknown: 0, older: 0 };
+  const r = { plays: 0, skips: 0, ratings: 0, notes: 0, tags: 0, playlists: 0, resumes: 0, unknown: 0, older: 0 };
   const events = files.flatMap(f => f.events.map(e => ({ e, player: playerOfFile(f.file) }))).sort((a, b) => a.e.ts - b.e.ts);
   for (const { e, player } of events) {
     // a playlist made on the player (bootleg-pod): saved under a stable id per name, so saving it again there updates it here
@@ -161,6 +161,12 @@ export async function mergeOutbox(store, files, { history, known = () => true })
         const at = e.at ?? null, to = e.to ?? null, text = clean(e.text);
         if (!text || rec.notes.some(n => n.text === text && (n.at ?? null) === at)) break;
         await store.addNote(key, { text, at, to }); r.notes++; break;
+      }
+      case 'resume': {
+        // a place kept in a long recording on a player (device format §6): the newer one wins, here or there
+        if (Number.isFinite(+e.at) && +e.at >= 0 && e.ts > 0) { const before = rec.resume?.ts || 0; await store.setResume(key, { at: +e.at, dur: +e.dur || 0, ts: e.ts, player }); if (e.ts > before) r.resumes++; else r.older++; }
+        else await history.hold([e], player);
+        break;
       }
       default: await history.hold([e], player); break;      // a newer event type
     }

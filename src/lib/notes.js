@@ -6,8 +6,11 @@
 // feature (docs/PLAN.md, "Roadmap: play counts"). One entry per source, e.g. { source: 'ipod:<database id>', label,
 // count, skips, lastPlayed, lastSkipped, added, collected, timeZone } (times in ms; `timeZone` is the zone a device's
 // wall-clock times were read in). Collecting from a source again replaces its entry, so nothing is counted twice.
+// `resume` (added 2026-12-11, additive v1): the place kept in a long recording, { at (seconds; 0 = cleared), dur, ts (ms), player }.
+// The newer `ts` wins whichever record is newer; setting it never moves `updated`.
 
 import { withLove, mergeLove, LOVED_TAG } from './love-merge.js';
+import { newerResume } from './resume.js';
 
 export const PROVENANCE_KINDS = ['vinyl-rip', 'cd-rip', 'mix-cd-rip', 'live-recording', 'digital-purchase', 'streaming', 'studio-recording', 'mixdown', 'demo', 'rehearsal', 'stem-render', 'other'];
 export const NOTES_FORMAT = 'bootleg-notes', NOTES_VERSION = 1;
@@ -29,7 +32,7 @@ function mergeRecs(a, b) {
   for (const [k, v] of Object.entries(nu)) if (has(v)) out[k] = v;
   const ids = new Set(nu.notes.map(x => x.id)); out.notes = [...nu.notes, ...old.notes.filter(x => !ids.has(x.id))];
   out.tags = [...new Set([...(old.tags || []), ...(nu.tags || [])])]; out.edits = old.edits || nu.edits ? { ...(old.edits || {}), ...(nu.edits || {}) } : null;
-  out.plays = mergePlays(old.plays, nu.plays); return mergeLove(out, old, nu);
+  out.plays = mergePlays(old.plays, nu.plays); const rs = newerResume(old.resume, nu.resume); if (rs) out.resume = rs; return mergeLove(out, old, nu);
 }
 
 // Play counts per source: an entry is only ever replaced by a newer collection from the same source.
@@ -101,6 +104,12 @@ export class NotesStore extends EventTarget {
     }
     this.dispatchEvent(new CustomEvent('change', { detail: '*' }));
   }
+  // The place kept in a long recording (see the header). A write older than the one held is ignored. Not an edit: `updated` stays.
+  async setResume(key, resume) {
+    const r = await this.get(key), kept = newerResume(r.resume, { at: Math.max(0, Math.floor(+resume.at || 0)), dur: Math.max(0, Math.round(+resume.dur || 0)), ts: +resume.ts || Date.now(), player: String(resume.player || '') });
+    if (kept === r.resume) return r;
+    r.resume = kept; return this._save(r, { touch: false });
+  }
   async setFingerprint(key, fp) { const r = await this.get(key); r.fingerprint = fp; return this._save(r); }
   // A note with `at` (seconds) lives on the timeline; with `to` it covers a range; without either it is a note on the whole recording.
   async addNote(key, { text, at = null, to = null, kind = 'note' }) { const r = await this.get(key), n = { id: uid(), text, at, to, kind, created: Date.now() }; r.notes.push(n); await this._save(r); return n; }
@@ -110,7 +119,7 @@ export class NotesStore extends EventTarget {
   async allTags() { const c = new Map(); for (const { key, value } of await this.b.all()) if (key.startsWith('t:')) for (const g of value.tags || []) if (g !== LOVED_TAG) c.set(g, (c.get(g) || 0) + 1); return [...c].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); }
   async find({ minRating = 0, tag, text, status, loved = false } = {}) { const q = text?.toLowerCase(); return (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => withLove(x.value)).filter(r => (!loved || r.loved) && r.rating >= minRating && (!tag || r.tags.includes(tag)) && (!status || r.status === status) && (!q || r.notes.some(n => n.text.toLowerCase().includes(q)) || (r.provenance && JSON.stringify(r.provenance).toLowerCase().includes(q)))); }
 
-  async export() { const recs = (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => x.value).filter(r => r.rating || r.status || r.tags.length || r.notes.length || r.provenance || r.edits || r.defects?.length || r.plays?.length || r.lovedAt); const pl = (await this.b.all()).filter(x => x.key.startsWith('p:')).map(x => x.value); return { format: NOTES_FORMAT, version: NOTES_VERSION, exported: new Date().toISOString(), tracks: recs, playlists: pl }; }
+  async export() { const recs = (await this.b.all()).filter(x => x.key.startsWith('t:')).map(x => x.value).filter(r => r.rating || r.status || r.tags.length || r.notes.length || r.provenance || r.edits || r.defects?.length || r.plays?.length || r.lovedAt || r.resume); const pl = (await this.b.all()).filter(x => x.key.startsWith('p:')).map(x => x.value); return { format: NOTES_FORMAT, version: NOTES_VERSION, exported: new Date().toISOString(), tracks: recs, playlists: pl }; }
   // Merge: newer record wins per track; notes are unioned by id so two devices don't lose each other's work.
   async import(doc) {
     if (!doc || doc.format !== NOTES_FORMAT) throw new Error('not a bootleg notes file'); if (doc.version > NOTES_VERSION) throw new Error('notes file is from a newer bootleg');
@@ -118,7 +127,7 @@ export class NotesStore extends EventTarget {
     // record stored here would break the Notes and Playlists pages for good.
     const tracks = (doc.tracks || []).filter(r => typeof r?.key === 'string').map(importable), playlists = (doc.playlists || []).filter(p => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.items));
     let added = 0, merged = 0;
-    for (const inc of tracks) { const cur = await this.b.get('t:' + inc.key); if (!cur) { await this.b.put('t:' + inc.key, withLove({ ...blank(inc.key), ...inc })); added++; continue; } const ids = new Set(cur.notes.map(n => n.id)), newer = inc.updated > cur.updated, out = newer ? { ...cur, ...inc } : cur; out.notes = [...cur.notes, ...(inc.notes || []).filter(n => !ids.has(n.id))]; out.tags = [...new Set([...cur.tags, ...(inc.tags || [])])]; out.plays = mergePlays(cur.plays, inc.plays); await this.b.put('t:' + inc.key, mergeLove(out, cur, inc)); merged++; }
+    for (const inc of tracks) { const cur = await this.b.get('t:' + inc.key); if (!cur) { await this.b.put('t:' + inc.key, withLove({ ...blank(inc.key), ...inc })); added++; continue; } const ids = new Set(cur.notes.map(n => n.id)), newer = inc.updated > cur.updated, out = newer ? { ...cur, ...inc } : cur; out.notes = [...cur.notes, ...(inc.notes || []).filter(n => !ids.has(n.id))]; out.tags = [...new Set([...cur.tags, ...(inc.tags || [])])]; out.plays = mergePlays(cur.plays, inc.plays); { const rs = newerResume(cur.resume, inc.resume); if (rs) out.resume = rs; } await this.b.put('t:' + inc.key, mergeLove(out, cur, inc)); merged++; }
     for (const p of playlists) await this.b.put('p:' + p.id, p);
     this.dispatchEvent(new CustomEvent('change', { detail: '*' })); return { added, merged, playlists: playlists.length };
   }
@@ -147,7 +156,7 @@ export class NotesStore extends EventTarget {
   async deletePlaylist(id) { await this.b.del('p:' + id); this.dispatchEvent(new CustomEvent('change', { detail: 'playlist' })); }
 }
 
-for (const n of ['setLoved', 'setPlays', 'setPlaysMany', 'setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
+for (const n of ['setLoved', 'setPlays', 'setPlaysMany', 'setResume', 'setEdits', 'setEditState', 'setRating', 'setStatus', 'setTags', 'setProvenance', 'patchProvenance', 'setDefects', 'setFingerprint', 'addNote', 'editNote', 'removeNote', 'import']) { const f = NotesStore.prototype[n]; NotesStore.prototype[n] = function (...a) { return this._lock(() => f.apply(this, a)); }; }
 
 // ---- M3U / M3U8 (the interchange format every other player speaks)
 export function toM3U(name, tracks, { relativeTo = '' } = {}) {
