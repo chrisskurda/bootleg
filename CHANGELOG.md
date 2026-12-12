@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Added (Devices in tabs, new design)
 - **Devices (new)** in the left pane: the Devices page in tabs, beside the current one until it does everything. Players come first: a card for each paired device or storage with its state and space, and one page for each (what it reports about itself, its profile, its storage with Sync). Pairing, unpaired storage, devices seen before and Advanced are on its *Pair & sync* tab. Headphones, speakers, EQ profiles and capture devices follow.
 - **Devices (new): Headphones & speakers.** Name what you listen on: the output the computer is using (matched by the name the system gives it) or a cast target, with a kind, and see which is connected and playing. A speaker with a card slot or its own player is **both**: link its output to its player and one page shows its sync and its sound; a player offers *Use as an output*, an output offers *Also a player*. Removing an output never touches its card. The page keeps what you are typing when it refreshes. 
@@ -24,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Long recordings (10 minutes and up) pick up where you left them.** bootleg keeps the place in a mix, a show or an audiobook when you leave it, pause it, and every 15 seconds while it plays; it clears within a minute of the end. Choosing the recording starts it there ("Resuming … at …"). The place goes to your players in the notes and comes back from them as `resume` events; the newer one wins, so you can leave off on one device and carry on on another. Not yet: handing playback over while it plays.
 
 ### Changed
+- **Wi-Fi sync takes up to 10,000 tracks at a time.** More than that used to fail late with a message that was too large for the link; it now says so before sending, and a card or cable sync has no limit. Sending a long plan in pieces is planned.
 - **Devices is the tabbed page.** The old long Devices page is gone and the "new" one took its name: players, headphones and speakers, EQ and Capture in tabs, with Pair & sync, storage not paired, devices seen before and Advanced on the Pair & sync tab. Nothing it did is removed. The Equalizer extension stays for one more release (it still wins while it is on, and its curve moves into a profile the first time EQ is switched on); it goes next release.
 - **Starring is now loving, with a heart**, so stars only mean ratings. Tracks and stem sets (in the list and the player bar), albums, artists and playlists can be loved; the track list can show only loved tracks, and Notes can filter to them. Stars given before are loves. A love you take back stays taken back when notes are merged. Servers' favourites (Subsonic, Jellyfin, the stem server) stay in step for tracks; loving an album or artist is not sent to them.
 
@@ -245,7 +248,10 @@ First release: a music player for large libraries, with stem mixing, notes and l
 ### Fixed
 - Playback no longer waits for a stream to finish loading before starting, falls back to downloading the file when a stream is blocked or stalls, and shows a message saying why a track can't play instead of failing silently.
 
-[Unreleased]: https://github.com/chrisskurda/bootleg/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/chrisskurda/bootleg/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/chrisskurda/bootleg/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/chrisskurda/bootleg/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/chrisskurda/bootleg/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/chrisskurda/bootleg/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/chrisskurda/bootleg/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/chrisskurda/bootleg/compare/v0.2.0...v0.3.0

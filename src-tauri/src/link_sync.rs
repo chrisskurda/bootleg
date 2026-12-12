@@ -24,6 +24,9 @@ const WORK_WAIT: Duration = Duration::from_secs(180);
 const TURN_WAIT: Duration = Duration::from_secs(10);
 /// the link protocol's largest message (bootleg-link MAX_MESSAGE); a larger one makes the device drop the session
 const MAX_MESSAGE: usize = 4 << 20;
+/// Tracks one Wi-Fi sync plan may hold: the plan is one message (about 250 bytes a track), and the link's limit is 4 MiB,
+/// so about 13,000 fit; 10,000 keeps clear of it until the plan is sent in pieces. A card or cable sync has no such limit.
+const MAX_PLAN_TRACKS: usize = 10_000;
 const FILE_PIECE: usize = 512 * 1024;
 /// Wi-Fi plan ids are kept apart from card plan ids (devices.rs counts from 1)
 const PLAN_BASE: u64 = 1 << 40;
@@ -163,6 +166,7 @@ pub async fn owner(app: AppHandle, id: String, path: String, player: Option<Stri
 pub async fn plan(app: AppHandle, id: String, path: String, items: Vec<ItemIn>, playlists: Vec<PlaylistIn>) -> Result<PlanOut, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (items, mut skipped) = crate::devices::items_from(items);
+        if items.len() > MAX_PLAN_TRACKS { return Err(format!("too many tracks for one Wi-Fi sync ({}; the most is {}): choose fewer tracks for this device, or sync with a card or cable", items.len(), MAX_PLAN_TRACKS)) }
         let srcs: HashMap<String, PathBuf> = items.iter().map(|i| (i.track.clone(), i.src.clone())).collect();
         // a 1.1 device plans tracks its storage can't play as converted; this computer converts them when sending
         let convert = rev11(&app, &id);
