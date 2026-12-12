@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-12
+
+### Fixed
+- Release builds: a third timing-dependent test (the pack summary in the Share dialog) could fail on a slow CI runner and stop the release; it now waits for the change it checks. 0.7.0 and 0.7.1 were tagged but never built into a release for this reason; 0.7.2 is the first with downloads, and contains all of both.
+
 ## [0.7.1] - 2026-12-12
 
 ### Fixed
@@ -256,7 +261,8 @@ First release: a music player for large libraries, with stem mixing, notes and l
 ### Fixed
 - Playback no longer waits for a stream to finish loading before starting, falls back to downloading the file when a stream is blocked or stalls, and shows a message saying why a track can't play instead of failing silently.
 
-[Unreleased]: https://github.com/chrisskurda/bootleg/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/chrisskurda/bootleg/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/chrisskurda/bootleg/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/chrisskurda/bootleg/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/chrisskurda/bootleg/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/chrisskurda/bootleg/compare/v0.5.0...v0.6.0

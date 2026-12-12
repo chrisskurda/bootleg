@@ -287,7 +287,9 @@ try {
   const [dlS] = await Promise.all([pg.waitForEvent('download'), chip.click()]); const sideOut = JSON.parse(fs.readFileSync(await dlS.path(), 'utf8'));      // the web build saves bootleg.json as a download
   await pg.waitForFunction(() => document.querySelector('#view-shows .phcell .sharechip')?.textContent === 'Shareable');
   t('marking it shareable writes it into bootleg.json and the chip says so', dlS.suggestedFilename() === 'bootleg.json' && sideOut.media.some(m => m.file === 'photos/stage.jpg' && m.share === true), JSON.stringify(sideOut.media));
-  await pg.click('#view-shows button:has-text("Share…")'); await pg.waitForSelector('dialog .packsum'); t('…and the pack counts it (location left out and blanked)', /1 photo\(s\)/.test(await pg.locator('dialog .packsum').innerText()) && /left out/.test(await pg.locator('dialog .packsum').innerText())); await pg.click('dialog button:has-text("Close")');
+  let packText = '';      // the dialog is built from what the show holds when it opens: reopen it until the change made above has arrived (slow machines)
+  for (let i = 0; i < 20; i++) { await pg.click('#view-shows button:has-text("Share…")'); await pg.waitForSelector('dialog .packsum'); packText = await pg.locator('dialog .packsum').innerText(); await pg.click('dialog button:has-text("Close")'); if (/1 photo\(s\)/.test(packText)) break; await pg.waitForTimeout(250); }
+  t('…and the pack counts it (location left out and blanked)', /1 photo\(s\)/.test(packText) && /left out/.test(packText), packText.slice(0, 200));
   await pg.click('#view-shows .tabs button:has-text("sbd")'); t('the other source has its own source chain', (await pg.locator('#view-shows').innerText()).includes('SBD > Zoom F6'));
   if (shots) await pg.screenshot({ path: path.join(shots, 'shows.png') });
   // ---- split view: details merged from every source + album-level notes
