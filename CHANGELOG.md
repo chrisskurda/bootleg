@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Devices (new): your own EQ profiles go to your players.** The profiles you make (ten bands and a preamp, with or without an AutoEq correction) are sent with the headphone list and appear in bootleg-pod's Settings → Headphones under "My EQ profiles". Pod never picks one by name, only you. Needs bootleg-pod from this release.
 
+### Security
+- **Pairing a player can't be fooled by someone in the middle.** The pairing code is now committed to by both sides before the keys are fixed (link protocol 1.3, bootleg-link 0.4.0), so it can't be made to match on both screens. **Pairing a new player needs bootleg-pod from this release** (an older one gets a message to update it); players already paired keep working.
+
 ### Added (resume position)
 - **Long recordings (10 minutes and up) pick up where you left them.** bootleg keeps the place in a mix, a show or an audiobook when you leave it, pause it, and every 15 seconds while it plays; it clears within a minute of the end. Choosing the recording starts it there ("Resuming … at …"). The place goes to your players in the notes and comes back from them as `resume` events; the newer one wins, so you can leave off on one device and carry on on another. Not yet: handing playback over while it plays.
 
