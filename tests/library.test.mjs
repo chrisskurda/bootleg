@@ -70,8 +70,9 @@ l.setEdit('file:/E/z.flac#1000', { title: 'x' }); t('an edit for a track that is
 // a package rewritten on disk (a song saved again) is opened again: its parts have moved inside the file
 { const { bstemFrom } = await import('./zipw.mjs'); const lp2 = new Library();
   const pack = (title, n) => { const buf = bstemFrom({ 'mix.flac': Buffer.alloc(n, n % 251), 'stems/kick.flac': Buffer.alloc(100, 1), 'stems/bass.flac': Buffer.alloc(100, 2) }, { format: 'bootleg-stem', version: 2, id: 'x', title }); return { kind: 'tauri', name: 'Song.bstem', path: '/m/Song.bstem', size: buf.length, mtime: n, reader: () => ({ size: buf.length, read: async (o, l) => new Uint8Array(buf.subarray(o, o + l)) }) }; };
-  lp2.add([pack('First Take', 400)]); await new Promise(r => setTimeout(r, 80)); const r = lp2.renders[0], first = r.title;
-  lp2.add([pack('Second Take', 900)]); await new Promise(r => setTimeout(r, 80));
+  const until = async f => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 10)); };      // a slow machine takes longer than a fixed wait
+  lp2.add([pack('First Take', 400)]); await until(() => lp2.renders[0]?.title === 'First Take'); const r = lp2.renders[0], first = r.title;
+  lp2.add([pack('Second Take', 900)]); await until(() => r.title === 'Second Take');
   const mix = r.mix ? new Uint8Array(await (await r.mix.fetch()).arrayBuffer()) : [];
   t('a changed package is read again, not through its old directory', lp2.renders.length === 1 && first === 'First Take' && r.title === 'Second Take' && mix.length === 900 && mix[0] === 900 % 251, `${first} → ${r.title}, mix ${mix.length}`); }
 // stem sets under a stems/ folder claim their own files however deep, and nothing beside them
