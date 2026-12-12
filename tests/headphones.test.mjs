@@ -1,6 +1,7 @@
 // Headphone EQ profiles: the vendored copy is intact, names match the shared cases, the filters behave, and the documents
 // sent to devices have the right size and shape. The cases are bootleg-pod's (contracts/audio/headphone_match_cases.json).
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url';
+import { customModel, customModels } from '../src/lib/eq.js';
 import { detect, score, coeffs, magnitude, peakDb, vendorOf, search, selectionDoc, docBytes, cleanDevice } from '../src/lib/headphones.js';
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../vendor/bootleg-headphones');
 let n = 0; const ok = (name, f) => { f(); n++; };
@@ -48,5 +49,14 @@ ok('a device is sent what was chosen: nothing, the whole list, or only mine with
   const sony = mine.models.find(m => m.id === 'sony-wh-1000xm4'); assert.equal(sony.variants.length, 1); assert.equal(sony.variants[0].src, cat.models.find(m => m.id === sony.id).variants[1].src);
   const all = selectionDoc(cat, 'all'); assert.equal(all.models.length, cat.models.length); assert.ok(all.models.every(m => m.variants.length === 1));
   assert.ok(docBytes(all) < 3 << 20, `the whole list is ${docBytes(all)} bytes: a player refuses over 3 MiB`);
+});
+ok('your own EQ profiles go to a player as custom models, with any headphone correction in front', () => {
+  assert.equal(customModel({ name: 'Flat', gains: [] }), null, 'a profile that does nothing is not sent');
+  const m = customModel({ id: 'p-my-eq', name: 'My EQ', preamp: -2, gains: [3, 0, 0, 0, 0, 0, 0, 0, 0, -4], hp: { id: 'x', name: 'X', src: 'oratory1990', pre: -3, f: [['PK', 100, 2, 1]] } });
+  assert.equal(m.id, 'custom-my-eq'); assert.equal(m.custom, true); assert.equal(m.kind, 'custom');
+  const v = m.variants[0]; assert.equal(v.pre, -5); assert.deepEqual(v.f[0], ['PK', 100, 2, 1]); assert.equal(v.f.length, 3); assert.deepEqual(v.f[1].slice(0, 3), ['LSC', 31, 3]); assert.deepEqual(v.f[2].slice(0, 3), ['HSC', 16000, -4]);
+  assert.equal(customModel({ name: 'Loud', preamp: 5, gains: [1] }).variants[0].pre, 0, 'the preamp is never above 0 (format §2)');
+  const doc = selectionDoc(cat, 'mine', { ids: [], variants: {} }, customModels([{ id: 'p-a', name: 'A', gains: [1] }]));
+  assert.equal(doc.models.length, 1); assert.equal(doc.models[0].custom, true);
 });
 console.log(`headphones: ${n} groups passed`);

@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Devices (new): left-pane links.** CD, Record and Equalizer each have a switch to show or hide their button in the left pane, once at the top of the Devices page (not on every device), with an Open button. Hiding a button doesn't turn the plugin off. Which drive rips and which input records are set once on the Capture tab.
 - **Devices (new): several profiles of the same headphones.** Profiles that share a name before any brackets ("Golden Ages (basshead)", "(monitor eq)") become one device with all of them; the page says which one to use, and a player can be sent a different one (set on the device's page or on the player's own page). Devices already made separately can be merged. Only the chosen profile of such a device is sent to a player.
 
+- **Devices (new): your own EQ profiles go to your players.** The profiles you make (ten bands and a preamp, with or without an AutoEq correction) are sent with the headphone list and appear in bootleg-pod's Settings → Headphones under "My EQ profiles". Pod never picks one by name, only you. Needs bootleg-pod from this release.
+
 ### Changed
 - **Starring is now loving, with a heart**, so stars only mean ratings. Tracks and stem sets (in the list and the player bar), albums, artists and playlists can be loved; the track list can show only loved tracks, and Notes can filter to them. Stars given before are loves. A love you take back stays taken back when notes are merged. Servers' favourites (Subsonic, Jellyfin, the stem server) stay in step for tracks; loving an album or artist is not sent to them.
 

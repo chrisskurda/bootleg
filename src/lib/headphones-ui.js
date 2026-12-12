@@ -1,6 +1,7 @@
 // Headphone profiles on the Devices page: "My headphones" (the ones you own or want: search the whole AutoEq list, tick, pick
 // the measurement), and for each device what it gets (nothing, my headphones, or the whole list) and a button to send it now.
 // A sync sends it too. Logic: headphones.js; the device's side: bootleg-pod Settings → Headphones.
+import { customModels } from '/lib/eq.js';
 import { loadCatalog, search, selectionDoc, docBytes, describe, KINDS } from '/lib/headphones.js';
 
 const MODES = { off: 'Nothing', mine: 'My headphones', all: 'The whole list' };
@@ -52,12 +53,13 @@ export function initHeadphones({ h, store, toast, invoke }) {
   // what a device is sent of "My headphones" can differ by device (several profiles of the same headphones: which one each gets)
   let resolve = null;
   const mineFor = m => resolve ? resolve(m, mine()) : mine();
-  const bytesFor = (mode, m) => !cat ? 0 : docBytes(selectionDoc(cat, mode, mineFor(m)));
+  const custom = () => customModels(store.get('eq.profiles', []));      // the EQ profiles made in the Devices page go with every list (format §2a)
+  const bytesFor = (mode, m) => !cat ? 0 : docBytes(selectionDoc(cat, mode, mineFor(m), custom()));
   async function send(m, quiet = false) {
     const mode = modeOf(m);
     if (mode === 'off') return 0;
     if (!cat) throw new Error('the headphone list isn’t loaded');
-    const doc = selectionDoc(cat, mode, mineFor(m));
+    const doc = selectionDoc(cat, mode, mineFor(m), custom());
     if (mode === 'mine' && !doc.models.length) { if (!quiet) toast('Choose some headphones first (Headphone profiles, above)', true); return 0; }
     if (docBytes(doc) > 3 << 20) throw new Error('the list is too big to send in one piece');
     const n = await invoke('device_write_eq', { volume: m.volume, doc });

@@ -55,6 +55,16 @@ export function profileFor(name, outputs, defaultId = '', fits = null) {
 }
 /// an EQ preset made of a headphone model's AutoEq correction, as the model's `variant` measures it
 export const presetFromModel = (m, variant = 0) => { const v = m.variants[variant] || m.variants[0]; return { name: m.name, gains: [], hp: { id: m.id, name: m.name, src: v.src, pre: v.pre, f: v.f } }; };
+/// A profile as a custom model of the headphone EQ format (§2a), to send to a player: its band filters that are not flat, after
+/// any AutoEq filters, and one preamp (the profile's and the AutoEq one, never above 0). null for a profile that does nothing
+/// (flat bands, no correction) or one that is only an AutoEq model (the player has that model already).
+export function customModel(p) {
+  const c = clean(p); if (c.builtin) return null;
+  const bands = bandFilters(c.gains).filter(f => f[2] !== 0);
+  if (!bands.length) return null;
+  return { id: 'custom-' + (slug(c.id.replace(/^p-/, '')) || 'profile'), name: c.name, kind: 'custom', custom: true, variants: [{ src: 'bootleg', rig: '', pre: Math.min(0, c.preamp + (c.hp?.pre || 0)), f: [...(c.hp?.f || []), ...bands] }] };
+}
+export const customModels = profiles => profiles.map(customModel).filter(Boolean);
 /// the outputs that use a profile (by name), for its "Applied to" line
 export const usedBy = (id, outputs) => outputs.filter(o => o.eq === id);
 

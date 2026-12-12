@@ -25,6 +25,13 @@ A model: `{ "id", "name", "kind", "variants": [...] }`.
 * Variants are ordered best first (the importer's `RANK`: oratory1990, then crinacle's lab rigs, Rtings and so on). Readers use the first unless the person chose another.
 * Filters are the RBJ "Audio EQ Cookbook" biquads with Q (the same as EqualizerAPO, Peace and AutoEq's own files). Players apply the profile **in series** with their own tone EQ. The preamp is a ceiling: a player may lower it further to keep the combined curve from clipping, never raise it.
 
+## 2a. Custom profiles (the owner's own EQ)
+A selection may also carry **custom models**: the EQ profiles a person made in bootleg's Devices page (ten band gains and a preamp, with an optional AutoEq correction folded in). They use the same shape so a player needs no new code path:
+* `"custom": true`, `kind` `"custom"`, `id` starting `custom-`, `name` as the person named it, exactly one variant.
+* The variant is `{ "src": "bootleg", "rig": "", "pre", "f" }`: `f` holds the band filters (a low shelf at 31 Hz, peaking filters at 62 Hz to 8 kHz, a high shelf at 16 kHz, all Q 1.1) that are not zero, after any AutoEq filters; `pre` is the preamp (the profile's, plus the AutoEq one), never above 0, since the player's ceiling rule (§2) applies.
+* A custom model is **never matched by name** (§3): it is used only when the person picks it for an output. Players list custom models first, in their own folder ("My EQ profiles").
+* Readers from before 2026-12-11 ignore `custom` and show it as an ordinary model, which is harmless.
+
 ## 3. Detecting the headphones
 Only a name can be had for headphones that connect over USB or Bluetooth (the output's name; the 3.5 mm jack carries none). A name is matched to a model by this rule, tested by `headphone_match_cases.json`:
 1. Fold to lowercase ASCII. Drop a possessive owner (`Chris's `) and anything in brackets. Drop the words `headphones`, `headphone`, `headset`, `wireless`, `bluetooth`, `bt`, `usb`, `audio`, `stereo`, `hands-free`, `handsfree`, `a2dp`, `hfp`. Squash to letters and digits only.
@@ -36,3 +43,4 @@ A person's choice for an output is kept and always wins over detection.
 ## 4. Compatibility and changes
 Version 1 changes only compatibly (new optional fields, new filter types a reader may skip, more models). Readers ignore fields they don't know and skip a model with a filter type they don't know.
 * 2026-12-08: draft.
+* 2026-12-11: custom models (§2a), compatible.

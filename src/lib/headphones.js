@@ -71,14 +71,14 @@ export const variantOf = (model, i = 0) => model.variants[i] || model.variants[0
 const pick = (m, vi) => { const v = variantOf(m, vi | 0); return { id: m.id, name: m.name, kind: m.kind, variants: [v] }; };
 /**
  * The document for a device (spec §1): `mode` 'all' (every model, its best variant), 'mine' (the models in `mine.ids`, the
- * variant chosen in `mine.variants`), or 'off' (null: nothing to send).
+ * variant chosen in `mine.variants`), or 'off' (null: nothing to send). `custom` are the person's own EQ profiles as models (§2a), sent with either.
  */
-export function selectionDoc(catalog, mode, mine = { ids: [], variants: {} }) {
+export function selectionDoc(catalog, mode, mine = { ids: [], variants: {} }, custom = []) {
   if (mode === 'off' || !catalog) return null;
   const doc = { format: 'bootleg-headphone-eq', version: 1, source: catalog.source };
-  if (mode === 'all') return { ...doc, selection: 'all', models: catalog.models.map(m => pick(m, 0)) };
+  if (mode === 'all') return { ...doc, selection: 'all', models: [...catalog.models.map(m => pick(m, 0)), ...custom] };
   const ids = new Set(mine.ids || []);
-  return { ...doc, selection: 'chosen', models: catalog.models.filter(m => ids.has(m.id)).map(m => pick(m, mine.variants?.[m.id])) };
+  return { ...doc, selection: 'chosen', models: [...catalog.models.filter(m => ids.has(m.id)).map(m => pick(m, mine.variants?.[m.id])), ...custom] };
 }
 /** The size a selection takes on the wire, in bytes */
 export const docBytes = doc => doc ? new TextEncoder().encode(JSON.stringify(doc)).length : 0;
