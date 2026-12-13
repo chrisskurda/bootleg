@@ -71,6 +71,8 @@
       <section id="view-shows" class="view" hidden></section>
       <section id="view-videos" class="view" hidden><div id="videoList" class="cards"></div><div id="emptyVideos" class="empty">No music videos match. Videos come from your folders (MP4, M4V, MKV, WebM, MOV; named “Artist - Title”) and from servers that have them (Jellyfin, Plex).</div></section>
       <section id="view-now" class="view" hidden>
+        <div id="nowPanelSw" class="dk-switch"></div>
+        <section id="nowDeck" class="dk" hidden aria-label="CD deck"></section>
         <div id="nowEmpty" class="empty"><b>Nothing playing.</b><br>Play a track, an album or a playlist; this page shows what is playing, its notes and what comes next.</div>
         <div id="nowVideo" class="nowvideo" hidden></div>
         <div id="nowVideoBar" class="nowvbar" hidden></div>
@@ -126,6 +128,7 @@
       <div class="seekrow"><span id="tcur" class="mono">0:00</span><div class="seekwrap"><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek"><div id="marks" class="marks"></div></div><span id="tdur" class="mono">0:00</span></div>
     </div>
     <div class="right">
+      <button id="speedChip" class="btn speedchip" hidden></button>
       <button id="shuffle" class="btn icon" title="Shuffle" aria-label="Shuffle">⇄</button>
       <button id="repeat" class="btn icon" title="Repeat: off" aria-label="Repeat">⟲</button>
       <input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">

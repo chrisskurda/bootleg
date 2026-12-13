@@ -125,6 +125,39 @@ try {
   const dj1 = await ev(() => { const p = window.__bootleg.player; return { title: p.item?.title, inQueue: p.queue[p.index] === p.main.item, playing: p.playing, mode: p.mode }; });
   t('leaving DJ mode (d) keeps the deck the crossfader is on playing, as the current queue track', dj1.title === 'Low Pressure' && dj1.inQueue && dj1.playing && dj1.mode === 'buf', JSON.stringify(dj1));
   await pg.locator('#queue').evaluate(q => { q.hidden = true; });
+  // ---- the CD deck on Now playing (deck-ui.js): a front panel over the player for any track; it changes playback only
+  await ev(async () => { const B = window.__bootleg, p = B.player, by = n => B.lib.tracks.find(x => x.title === n); p.setShuffle(false); p.setRepeat('off'); p.setTransition({ mode: 'gapless', seconds: 0, match: false }); await p.playList([by('Café Ünïcødé'), by('Second Quarter'), by('Low Pressure')], 0); });
+  await pg.waitForFunction(() => window.__bootleg.player.playing && window.__bootleg.player.pos() > 0.3);
+  await pg.click('.nav[data-view="now"]'); await pg.locator('#nowPanelSw button', { hasText: 'CD deck' }).click(); await pg.waitForSelector('#nowDeck .dk-face');
+  await pg.waitForFunction(() => /CAFÉ/.test(document.querySelector('#nowDeck .dk-msg').textContent));
+  // (a 4 s track is always in the last 15 s, so the time blinks its end-of-music warning: wait for a lit frame)
+  const lit = await pg.waitForFunction(() => document.querySelectorAll('#nowDeck .dk-time polygon.on').length > 10, null, { timeout: 3000 }).then(() => true, () => false);
+  const dk0 = await ev(() => { const d = document.getElementById('nowDeck'); return { shown: !d.hidden, cells: d.querySelectorAll('.dk-cell').length, cur: d.querySelector('.dk-cell.cur')?.textContent, off: d.querySelectorAll('.dk-cell.off').length, track: d.querySelectorAll('.dk-row:not(.dk-time) polygon.on').length, saved: JSON.parse(localStorage.getItem('bootleg.settings')).nowPanel }; });
+  t('the CD deck: chosen on Now playing, it shows the queue as a track grid, the track and its time code, and is remembered', lit && dk0.shown && dk0.cells === 20 && dk0.cur === '01' && dk0.off === 17 && dk0.track === 16 &&      /* track 01, index 01 */ dk0.saved === 'cd', JSON.stringify({ lit, ...dk0 }));
+  await pg.locator('#nowDeck .dk-slider').fill('4');
+  const dk1 = await ev(() => { const p = window.__bootleg.player; return { speed: p.speed, rate: p.mode === 'buf' ? p.main.rate : p.audioEl.playbackRate, chip: document.getElementById('speedChip').hidden ? null : document.getElementById('speedChip').textContent }; });
+  t('…its varispeed sets the speed of what plays, and the bottom bar shows it', Math.abs(dk1.speed - 1.04) < 1e-9 && Math.abs(dk1.rate - 1.04) < 1e-9 && dk1.chip === '+4.0%', JSON.stringify(dk1));
+  await pg.locator('#nowDeck .dk-key', { hasText: 'Key lock' }).click();
+  await pg.waitForFunction(() => window.__bootleg.player.mode === 'element' && window.__bootleg.player.playing, null, { timeout: 10000 });
+  const dk2 = await ev(() => { const p = window.__bootleg.player, a = p.audioEl; return { lock: p.keyLock, pitch: a.preservesPitch, rate: a.playbackRate, chip: document.getElementById('speedChip').textContent }; });
+  t('…key lock keeps the pitch (the track plays from the audio element, which can)', dk2.lock && dk2.pitch === true && Math.abs(dk2.rate - 1.04) < 1e-9 && dk2.chip === '+4.0% lock', JSON.stringify(dk2));
+  const pad = k => pg.locator('#nowDeck .dk-pad .dk-key', { hasText: new RegExp('^' + k + '$') }).click();
+  for (const k of ['2', 'Time', '0', 'Time', '0', '2']) await pad(k); await pg.locator('#nowDeck .dk-key', { hasText: 'Enter' }).click();
+  await pg.waitForFunction(() => { const p = window.__bootleg.player; return p.index === 1 && p.playing && p.pos() >= 1.95; }, null, { timeout: 10000 });
+  t('…the keypad goes to a track and a time (2, Time, 0, Time, 0 2, Enter: track 2 at 00:02:00), at the same speed', (await ev(() => { const p = window.__bootleg.player; return p.item.title === 'Second Quarter' && p.audioEl.playbackRate === 1.04; })));
+  await pad('9'); await pg.locator('#nowDeck .dk-key', { hasText: 'Enter' }).click();
+  const refused = await pg.waitForFunction(() => document.querySelector('#nowDeck .dk-msg').textContent === 'THERE IS NO TRACK 9', null, { timeout: 3000 }).then(() => true, () => false);
+  t('…and a track that is not in the queue is refused on the display', refused, await pg.locator('#nowDeck .dk-msg').textContent());
+  await ev(() => window.__bootleg.player.pause()); const jp0 = await ev(() => window.__bootleg.player.pos());
+  await pg.locator('#nowDeck .dk-jog').focus(); for (let i = 0; i < 3; i++) await pg.keyboard.press('ArrowRight');
+  const jp1 = await ev(() => window.__bootleg.player.pos());
+  t('…the jog wheel\'s arrow keys move one frame each (not the page\'s 5 s seek)', Math.abs(jp1 - jp0 - 3 / 75) < 0.015, JSON.stringify([jp0, jp1]));
+  await pg.click('#speedChip'); await pg.locator('#nowDeck .dk-key', { hasText: 'Key lock' }).click();
+  const dk3 = await ev(() => { const p = window.__bootleg.player; return { speed: p.speed, lock: p.keyLock, chip: document.getElementById('speedChip').hidden }; });
+  t('…the bottom bar\'s speed button goes back to normal speed', dk3.speed === 1 && !dk3.lock && dk3.chip, JSON.stringify(dk3));
+  if (shots) await pg.screenshot({ path: path.join(shots, 'cd-deck.png') });
+  await pg.locator('#nowPanelSw button', { hasText: 'Standard' }).click(); t('…and Standard puts the usual Now playing back', await ev(() => document.getElementById('nowDeck').hidden));
+  await pg.click('.nav[data-view="tracks"]');
   await ev(async () => { const p = window.__bootleg.player, s = window.__saved; p.setRepeat(s.repeat); p.setShuffle(s.shuffle); await p.playList(s.q, s.i); });   // back to where the tests above left it
   await pg.waitForFunction(() => window.__bootleg.player.playing && window.__bootleg.player.pos() > 0.2);
   // queue

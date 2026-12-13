@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **The CD deck on Now playing.** A *Panel* switch on Now playing chooses Standard or CD deck, for any track. The deck is a front panel modeled on broadcast CD players:
+  - a display with a track grid, the track, index and time to the frame, elapsed, remaining and total remaining, disc time across the queue, the end-of-music flash, and left and right level meters with peak hold;
+  - transport with stop (twice: back to track 1), search held down, and a keypad for a track and a time to the frame;
+  - a jog wheel (dial or shuttle, one frame per arrow key);
+  - varispeed (±8%, ±10%, ±16% or 50–150%) with key lock;
+  - four display colors.
+  It changes playback only; rips and recordings never pass through it. Design and next phases: `docs/plugins/DECKS.md`.
 - **Playback speed and key lock in the player.** The speed holds across tracks until it is reset, and the bottom bar shows it while it isn't normal (click to reset). With key lock on away from normal speed the track plays from the audio element, which keeps the pitch, so gapless and crossfade pause until the speed is normal again. DJ mode keeps its own tempo per deck; stem sets play at normal speed.
 
 ## [0.7.2] - 2026-12-12
