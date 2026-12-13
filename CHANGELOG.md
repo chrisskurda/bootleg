@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - *Auto cue*, which snaps a new cue to the first sound or the end of the sound;
   - *Review start* and *Review end*, *Intro scan* and *Last cue*;
   - a *To cue* time display.
+- **The CD deck follows the album or playlist being played.** Track numbers are the album's (or the place in the playlist), the grid shows its tracks, and disc time and total remaining count across it, one disc of a multi-disc album. Previous and next, the keypad and a click on the grid move through it; a track the queue does not hold comes in the way *Play* works in Settings → Playing. *Follow* chooses auto, album, playlist or queue. A total with a length nobody knows yet shows dashes; the deck learns a length when the track plays.
 - **Playback speed and key lock in the player.** The speed holds across tracks until it is reset, and the bottom bar shows it while it isn't normal (click to reset). With key lock on away from normal speed the track plays from the audio element, which keeps the pitch, so gapless and crossfade pause until the speed is normal again. DJ mode keeps its own tempo per deck; stem sets play at normal speed.
 
 ### Fixed

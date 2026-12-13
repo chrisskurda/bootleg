@@ -36,9 +36,41 @@ export function shownTime({ pos = 0, dur = 0, mode = 'elapsed', disc = false, be
 export const EOM_SECONDS = 15;
 export const eom = ({ pos, dur, playing, stop = null }) => { const end = stop != null && stop > pos ? stop : dur; return !!playing && end > 0 && end - pos <= EOM_SECONDS; };
 
-// Queue durations → the time before the current track and the whole queue (unknown lengths count as 0).
-export function queueTimes(queue, index) {
-  let before = 0, total = 0; queue.forEach((t, i) => { const d = +(t && t.duration) || 0; total += d; if (i < index) before += d; }); return { before, total };
+// Durations → the time before the current track and the whole disc. `unknown` says a length is missing, so the totals
+// would be wrong (`unknownBefore`: one before this track): the display shows dashes then. `cur` is the current track's length
+// from the player, when it knows it; `lenOf` a track's length (the deck adds the lengths it has seen played).
+export function discTimes(tracks, index, cur = 0, lenOf = t => +(t && t.duration) || 0) {
+  let before = 0, total = 0, unknown = false, unknownBefore = false;
+  tracks.forEach((t, i) => { const d = lenOf(t) || (i === index ? +cur || 0 : 0); if (!d) { unknown = true; if (i < index) unknownBefore = true; } total += d; if (i < index) before += d; });
+  return { before, total, unknown, unknownBefore };
+}
+export const queueTimes = (queue, index) => { const { before, total } = discTimes(queue, index); return { before, total }; };
+
+// ---- the disc: what the deck counts across and its keys move through, like the disc in a CD player. `follow`: auto (the
+// playlist playback came from, else the track's album), album, playlist or queue. An album with more than one disc counts
+// one disc, as a CD player does; a track with no album (or a stem set) falls back to the queue.
+export const FOLLOW = ['auto', 'album', 'playlist', 'queue'];
+export function albumDisc(album, item) {
+  const discs = new Set(album.map(t => +t.disc || 0)); if (discs.size < 2) return { tracks: album, disc: 0, discs: 1 };
+  return { tracks: album.filter(t => (+t.disc || 0) === (+item.disc || 0)), disc: +item.disc || 0, discs: discs.size };
+}
+export function pickDisc({ follow = 'auto', item, queue = [], index = -1, from = null, album = null }) {
+  const queueDisc = { kind: 'queue', name: '', tracks: queue, index, disc: 0, discs: 1 };
+  if (!item) return queueDisc;
+  const pl = from && from.kind === 'playlist' && (from.items || []).includes(item) ? { kind: 'playlist', name: from.name || '', tracks: from.items, index: from.items.indexOf(item), disc: 0, discs: 1 } : null;
+  const ad = album && album.length && album.includes(item) ? albumDisc(album, item) : null, al = ad && ad.tracks.includes(item) ? { kind: 'album', name: item.album || '', ...ad, index: ad.tracks.indexOf(item) } : null;
+  const want = FOLLOW.includes(follow) ? follow : 'auto';
+  if (want === 'queue') return queueDisc;
+  if (want === 'playlist') return pl || queueDisc;
+  if (want === 'album') return al || queueDisc;
+  return pl || al || queueDisc;
+}
+// The number a track carries on the disc: its track number on an album (when the tags have one), else its place.
+export const trackNo = (disc, i) => (disc.kind === 'album' && +disc.tracks[i]?.track > 0 ? +disc.tracks[i].track : i + 1);
+// A number typed on the keypad → the place on the disc (-1: none). On an album it is the track number.
+export function placeOf(disc, n) {
+  if (disc.kind === 'album' && disc.tracks.some(t => +t.track > 0)) return disc.tracks.findIndex(t => +t.track === n);
+  return n >= 1 && n <= disc.tracks.length ? n - 1 : -1;
 }
 
 // ---- the keypad: a track number, then minutes, seconds and frames (*Time* moves to the next field), *Enter* goes there.
@@ -46,24 +78,25 @@ export const FIELDS = ['track', 'min', 'sec', 'frame'];
 export const entryStart = () => ({ f: 0, v: ['', '', '', ''] });
 export function entryDigit(e, d) { e = e ? { f: e.f, v: e.v.slice() } : entryStart(); e.v[e.f] = (e.v[e.f] + d).slice(e.f ? -2 : -3); return e; }
 export function entryNext(e) { e = e ? { f: e.f, v: e.v.slice() } : { f: 0, v: ['', '', '', ''] }; e.f = (e.f + 1) % FIELDS.length; return e; }
-// → { index, at } or { error }. `count` tracks in the queue; `durOf(i)` a track's length if known (0 = unknown, allowed).
-export function entryTarget(e, { index, count, durOf = () => 0 }) {
+// → { index, at } or { error }. `count` tracks on the disc; `durOf(i)` a track's length if known (0 = unknown, allowed);
+// `place(n)` the place of track number n (on an album the number is the track's own), -1 when there is none.
+export function entryTarget(e, { index, count, durOf = () => 0, place = n => (n >= 1 && n <= count ? n - 1 : -1), numberOf = i => i + 1 }) {
   if (!e) return { error: 'nothing entered' };
-  const n = e.v[0] === '' ? index + 1 : +e.v[0];
   if (!count) return { error: 'nothing in the queue' };
-  if (n < 1 || n > count) return { error: `there is no track ${n}` };
+  const n = e.v[0] === '' ? numberOf(index) : +e.v[0], at0 = e.v[0] === '' ? index : place(n);
+  if (at0 < 0) return { error: `there is no track ${n}` };
   const mm = +e.v[1] || 0, ss = +e.v[2] || 0, ff = +e.v[3] || 0;
   if (ss > 59) return { error: 'seconds go up to 59' };
   if (ff >= FPS) return { error: `frames go up to ${FPS - 1}` };
-  const at = mm * 60 + ss + ff / FPS, d = durOf(n - 1);
+  const at = mm * 60 + ss + ff / FPS, d = durOf(at0);
   if (d && at >= d) return { error: `track ${n} is only ${timecode(d).slice(0, 2).join(':')} long` };
-  return { index: n - 1, at };
+  return { index: at0, at };
 }
 
 // ---- the track grid: 20 cells, the page of the queue the current track is on
-export function grid(index, count, size = 20) {
+export function grid(index, count, size = 20, numberOf = i => i + 1) {
   const page = Math.max(0, Math.floor(Math.max(0, index) / size)) * size;
-  return Array.from({ length: size }, (_, k) => { const i = page + k; return { n: i + 1, has: i < count, current: i === index, played: i < index }; });
+  return Array.from({ length: size }, (_, k) => { const i = page + k; return { i, n: i < count ? numberOf(i) : i + 1, has: i < count, current: i === index, played: i < index }; });
 }
 
 // ---- varispeed

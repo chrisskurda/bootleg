@@ -1,7 +1,8 @@
 // The CD deck on Now playing (docs/plugins/DECKS.md): a front panel over the player for any track, modeled on broadcast CD
 // players (Studer D730, Technics SL-P1200) with the one-line display of a modern one. It changes playback only: speed, key
-// lock, where you are, and (phase 2) cue points kept as timeline notes. The pure parts are in deck.js.
-import { SEGMENTS, SEG, TIME_MODES, LEDS, RANGES, DEFAULT_RANGE, METER_DB, FIELDS, timecode, shownTime, eom, queueTimes, entryDigit, entryNext, entryTarget, grid, rangeLimits, clampSpeed, speedText, pctOf, toDb, meterLit, meterZone,
+// lock, where you are, and (phase 2) cue points kept as timeline notes. Its disc is the album or playlist being played (or the
+// queue): track numbers, the grid, disc time and the keys follow it. The pure parts are in deck.js.
+import { SEGMENTS, SEG, TIME_MODES, LEDS, RANGES, DEFAULT_RANGE, METER_DB, FIELDS, timecode, shownTime, eom, discTimes, pickDisc, trackNo, placeOf, FOLLOW, entryDigit, entryNext, entryTarget, grid, rangeLimits, clampSpeed, speedText, pctOf, toDb, meterLit, meterZone,
   CUE_KIND, CUE_SLOTS, cueSlots, crossed, envelope, findSound, AUTO_CUE_DB, DEFAULT_AUTO_CUE_DB, REVIEW_START, reviewEndFrom, scanStep } from './deck.js';
 import { decodable, decodeItem } from './mixer.js';
 
@@ -12,6 +13,7 @@ const ICON = { stop: 'M4 4h8v8H4z', prev: 'M3 3h2v10H3z M13 3v10L6 8z', rew: 'M8
 const SEARCH_STEP = 0.12, SEARCH_X = 8, SHUTTLE_MAX = 32;       // search: 8× in 120 ms seeks (Technics' fast search); shuttle up to 32×
 const HOLD_MS = 600, WATCH_MS = 40;                             // a cue key held this long clears it; loops, stops and reviews are checked this often
 const TIME_LABEL = { elapsed: 'Elapsed', remain: 'Remain', total: 'Total remain', cue: 'To cue' };
+const KIND = { album: 'ALBUM', playlist: 'PLAYLIST', queue: 'QUEUE' };
 
 function svg(tag, attrs = {}, ...kids) { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; }
 const icon = name => svg('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' }, svg('path', { d: ICON[name], fill: 'currentColor' }));
@@ -20,11 +22,14 @@ function setDigit(d, ch, on = true) { const lit = on ? SEG[ch] ?? '' : ''; if (d
 const colon = () => svg('svg', { viewBox: '0 0 10 52', class: 'dk-colon', 'aria-hidden': 'true' }, svg('circle', { cx: 5, cy: 17, r: 3 }), svg('circle', { cx: 5, cy: 37, r: 3 }));
 const tc = s => timecode(s).join(':');
 
-export function initDeck({ player, h, settings, onSettings, isShown, root, switchEl, chip, notes, keyOf }) {
-  const S = k => settings[k], set = patch => { onSettings(patch); applyAutoPause(); if (built) paintControls(); };
+export function initDeck({ player, h, settings, onSettings, isShown, root, switchEl, chip, notes, keyOf, albumOf = () => null }) {
+  const S = k => settings[k], set = patch => { onSettings(patch); applyAutoPause(); computeDisc(); if (built) paintControls(); };
   const range = () => (RANGES.includes(S('deckRange')) ? S('deckRange') : DEFAULT_RANGE), mode = () => (TIME_MODES.includes(S('deckTime')) ? S('deckTime') : 'elapsed');
   const chosen = () => S('nowPanel') === 'cd';
-  let entry = null, msg = '', msgUntil = 0, search = 0, searchAt = 0, held = false, shuttle = 0, jog = null, dialAcc = 0, taps = null, qt = { before: 0, total: 0 }, built = false, E = {};
+  let entry = null, msg = '', msgUntil = 0, search = 0, searchAt = 0, held = false, shuttle = 0, jog = null, dialAcc = 0, taps = null, built = false, E = {};
+  // the disc: the album or playlist the deck counts across and moves through (deck.js pickDisc)
+  let disc = pickDisc({}), dt = discTimes([], -1), dtDur = 0, albumFor = { item: null, tracks: null };
+  const seen = new WeakMap(), lenOf = t => +(t && t.duration) || seen.get(t) || 0;      // lengths the tags did not give, learned as tracks play
   // phase 2: the cues of the track on the deck, the one in use, and what the watcher looks after
   let cues = { 1: null, 2: null, 3: null }, cueKey = null, cueItem = null, active = null, editStop = false, loop = false, review = null, scan = null, lastStart = null;
   let lastPos = 0, watchItem = null, watcher = 0, holdT = 0, cueHeld = false, loadN = 0;
@@ -47,7 +52,8 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
   // ---- building the panel (once, the first time it is shown)
   function build() {
     built = true;
-    E.cal = Array.from({ length: 20 }, () => h('span', { class: 'dk-cell' })); E.discLine = h('div', { class: 'dk-small' });
+    E.cal = Array.from({ length: 20 }, (_, k) => h('button', { class: 'dk-cell', type: 'button', onclick: () => { const c = E.cal[k]._c; if (c?.has) { scan = null; review = null; applyAutoPause(); goDisc(c.i, 0, true); } } }));
+    E.discLine = h('div', { class: 'dk-small' }); E.kind = h('div', { class: 'dk-small' }, 'TRACKS');
     E.cueCells = CUE_SLOTS.map(n => h('span', { class: 'dk-cell off' }, String(n)));
     E.top = Object.fromEntries(['ELAPSED', 'REMAIN', 'TOTAL REMAIN', 'TO CUE', 'DISC', 'EOM'].map(t => [t, legend(t)]));
     E.st = Object.fromEntries(['PLAY', 'PAUSE', 'SEARCH', 'RANDOM', 'REP 1', 'REP ALL', 'LOOP', 'AUTO PAUSE', 'REVIEW', 'SCAN'].map(t => [t, legend(t)]));
@@ -58,7 +64,7 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     E.speed = h('span', { class: 'dk-speed' }); E.rangeTxt = h('span', { class: 'dk-small' }); E.lock = legend('KEY LOCK'); E.why = h('span', { class: 'dk-small' });
     const scale = METER_DB.map(d => h('span', {}, [-40, -16, -6, -3, 0].includes(d) ? String(Math.abs(d)) : ''));
     const disp = h('div', { class: 'dk-disp' },
-      h('div', { class: 'dk-calw' }, h('div', { class: 'dk-small' }, 'TRACKS'), h('div', { class: 'dk-cal' }, ...E.cal), E.discLine,
+      h('div', { class: 'dk-calw' }, E.kind, h('div', { class: 'dk-cal' }, ...E.cal), E.discLine,
         h('div', { class: 'dk-cues' }, h('span', { class: 'dk-small' }, 'CUE'), ...E.cueCells)),
       h('div', { class: 'dk-read' },
         h('div', { class: 'dk-legs' }, ...Object.values(E.top)),
@@ -80,7 +86,8 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     E.rep = key('Repeat', { onclick: cycleRepeat, 'aria-pressed': 'false' }, led());
     E.rnd = key('Random', { onclick: () => { player.setShuffle(!player.shuffle); say(player.shuffle ? 'RANDOM' : 'IN ORDER'); }, 'aria-pressed': 'false' }, led());
     E.tm = key('Elapsed', { onclick: nextTimeMode }, led());
-    E.disc = key('Disc time', { title: 'Count across the whole queue, as a CD player counts across the disc', onclick: () => set({ deckDisc: !S('deckDisc') }), 'aria-pressed': 'false' }, led());
+    E.follow = key('Follow auto', { title: 'What the deck counts across and moves through, like the disc in a CD player: auto (the playlist you played, else the album), the album, the playlist, or the queue', onclick: () => { const f = FOLLOW[(FOLLOW.indexOf(S('deckFollow')) + 1) % FOLLOW.length] || 'auto'; set({ deckFollow: f }); say('FOLLOW ' + f.toUpperCase()); } }, led());
+    E.disc = key('Disc time', { title: 'Count across the whole album, playlist or queue, as a CD player counts across the disc', onclick: () => set({ deckDisc: !S('deckDisc') }), 'aria-pressed': 'false' }, led());
     E.cue = Object.fromEntries(CUE_SLOTS.map(n => [n, cueKeyEl(n)]));
     E.edit = key('Edit stop', { title: 'The next cue key you press sets that cue\'s stop here', onclick: () => { editStop = !editStop; say(editStop ? 'EDIT STOP  PRESS A CUE KEY' : 'EDIT STOP OFF'); paintCues(); }, 'aria-pressed': 'false' }, led());
     E.last = key('Last cue', { title: 'Back to where play last started, paused', onclick: lastCue });
@@ -92,12 +99,12 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     E.scan = key('Intro scan', { title: 'Play the first seconds of each track in turn; Play keeps playing the one you hear', onclick: toggleScan, 'aria-pressed': 'false' }, led());
     const left = h('div', { class: 'dk-left' },
       h('div', {}, h('div', { class: 'dk-zl' }, 'Transport'), h('div', { class: 'dk-keys' },
-        key('', { 'aria-label': 'Stop (twice: back to the first track)', onclick: stop }, icon('stop')), key('', { 'aria-label': 'Previous track', onclick: () => player.prev() }, icon('prev')),
+        key('', { 'aria-label': 'Stop (twice: back to the first track)', onclick: stop }, icon('stop')), key('', { 'aria-label': 'Previous track', onclick: () => step1(-1) }, icon('prev')),
         key('', { 'aria-label': 'Search back (hold)', ...hold(-1) }, icon('rew')), key('', { 'aria-label': 'Search forward (hold)', ...hold(1) }, icon('ff')),
-        key('', { 'aria-label': 'Next track', onclick: () => player.next() }, icon('next')), E.play)),
+        key('', { 'aria-label': 'Next track', onclick: () => step1(1) }, icon('next')), E.play)),
       h('div', {}, h('div', { class: 'dk-zl' }, 'Cues'), h('div', { class: 'dk-keys' }, ...Object.values(E.cue), E.edit, E.last)),
       h('div', {}, h('div', { class: 'dk-zl' }, 'Cue play'), h('div', { class: 'dk-modes' }, E.loop, E.ap, E.ac, E.scan, E.rs, E.re)),
-      h('div', {}, h('div', { class: 'dk-zl' }, 'Display and play mode'), h('div', { class: 'dk-modes' }, E.tm, E.disc, E.rep, E.rnd)));
+      h('div', {}, h('div', { class: 'dk-zl' }, 'Display and play mode'), h('div', { class: 'dk-modes' }, E.tm, E.disc, E.rep, E.rnd, E.follow)));
 
     // keypad: track, then min, sec, frame
     const digitKey = n => key(String(n), { onclick: () => { entry = entryDigit(entry, String(n)); say(FIELD_MSG[FIELDS[entry.f]], 8000); } });
@@ -141,21 +148,53 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
   async function stop() {
     if (!player.item) return; scan = null; review = null; applyAutoPause();
     if (player.playing || player.pos() > 0.05) { player.pause(); player.seek(0); say('STOP'); return; }
-    if (player.index > 0) { await player.cue(0); say('STOP  TRACK 01'); }      // pressed again: back to the first track, stopped
+    if (disc.index > 0) { await goDisc(0, 0, false); say(`STOP  TRACK ${String(trackNo(disc, 0)).padStart(2, '0')}`); }      // pressed again: back to the first track, stopped
   }
   function endSearch() { if (search) { search = 0; say(''); } }
   function cycleRepeat() { const next = { off: 'one', one: 'all', all: 'off' }[player.repeat] || 'off'; player.setRepeat(next); say({ off: 'REPEAT OFF', one: 'REPEAT 1', all: 'REPEAT ALL' }[next]); }
   function nextTimeMode() { let i = TIME_MODES.indexOf(mode()); do { i = (i + 1) % TIME_MODES.length; } while (TIME_MODES[i] === 'cue' && stopNow() == null); set({ deckTime: TIME_MODES[i] }); }
   async function enter() {
     if (!entry) { playPause(); return; }
-    const tg = entryTarget(entry, { index: player.index, count: player.queue.length, durOf: i => +(player.queue[i]?.duration) || (i === player.index ? player.dur() : 0) }); entry = null;
+    const d = disc, tg = entryTarget(entry, { index: d.index, count: d.tracks.length, durOf: i => lenOf(d.tracks[i]) || (i === d.index ? player.dur() : 0), place: n => placeOf(d, n), numberOf: i => trackNo(d, i) }); entry = null;
     if (tg.error) { say(tg.error.toUpperCase()); return; }
-    const [m, s, f] = timecode(tg.at); say(`GO TO ${String(tg.index + 1).padStart(2, '0')}  ${m}:${s}:${f}`); scan = null; review = null; applyAutoPause(); lastStart = tg.at;
-    if (tg.index === player.index) { player.seek(tg.at); player.play(); } else if (await player.cue(tg.index, tg.at)) player.play();
+    const [m, s, f] = timecode(tg.at); say(`GO TO ${String(trackNo(d, tg.index)).padStart(2, '0')}  ${m}:${s}:${f}`); scan = null; review = null; applyAutoPause(); lastStart = tg.at;
+    await goDisc(tg.index, tg.at, true);
   }
   function setPct(pct) {
     if (!player.speedOk()) { say(player.dj ? 'DJ MODE SETS EACH DECK\'S TEMPO' : 'A STEM SET PLAYS AT NORMAL SPEED'); paintControls(); return; }
     const v = clampSpeed(pct, range()); player.setSpeed(1 + v / 100); say('SPEED ' + speedText(v, range()), 1500);
+  }
+
+  // ---- the disc: the album or playlist being played (or the queue). Its keys move through it; a track the queue does not
+  // hold is brought in the way Play works in Settings → Playing: the disc becomes the queue, or (when you build the queue
+  // yourself) the track goes in after this one.
+  function computeDisc() {
+    const it = player.item, was = disc;
+    if (albumFor.item !== it) albumFor = { item: it, tracks: it ? albumOf(it) : null };
+    disc = pickDisc({ follow: S('deckFollow'), item: it, queue: player.queue, index: player.index, from: player.from, album: albumFor.tracks });
+    dtDur = player.dur(); if (it && dtDur > 0) seen.set(it, dtDur); dt = discTimes(disc.tracks, disc.index, dtDur, lenOf);
+    if (built && it && was.item !== undefined && (disc.kind !== was.kind || disc.name !== was.name || disc.disc !== was.disc)) say(discName(), 2500);
+    disc.item = it;
+  }
+  const discName = () => [KIND[disc.kind], disc.name.toUpperCase(), disc.discs > 1 ? 'DISC ' + disc.disc : ''].filter(Boolean).join('  ');
+  const isQueue = () => disc.kind === 'queue' || (disc.tracks.length === player.queue.length && disc.tracks.every((t, i) => t === player.queue[i]));
+  async function goDisc(i, at = 0, play = true) {
+    const d = disc, t = d.tracks[i]; if (!t) return false;
+    if (t === player.item) { player.seek(at); if (play) player.play(); else player.pause(); return true; }
+    let j = player.queue.indexOf(t);
+    if (j < 0) {
+      if (S('playModel') === 'queue') { player.enqueue([t], true); j = player.queue.indexOf(t, Math.max(0, player.index)); }
+      else { const ok = await player.loadList(d.tracks, i, at, d.kind === 'playlist' ? player.from : null); if (ok && play) player.play(); return ok; }
+    }
+    const ok = await player.cue(j, at); if (ok && play) player.play(); return ok;
+  }
+  // previous and next, on the disc (when the disc is the queue, the player's own, so shuffle and repeat work as always)
+  async function step1(dir) {
+    if (!player.item) return; scan = null; review = null; applyAutoPause();
+    if (isQueue()) { if (dir > 0) player.next(); else player.prev(); return; }
+    if (dir < 0 && (player.pos() > 3 || disc.index <= 0)) { player.seek(0); return; }
+    let i = disc.index + dir; if (i >= disc.tracks.length) { if (player.repeat !== 'all') { say('LAST TRACK'); return; } i = 0; }
+    await goDisc(i, 0, player.playing);
   }
 
   // ---- cues: three per track, kept as timeline notes (notes.js), so they show on the timeline and travel with the notes
@@ -231,7 +270,7 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
   function toggleScan() {
     if (scan) { scan = null; applyAutoPause(); say('SCAN OFF'); paintCues(); return; }
     if (!player.item) { say('NOTHING LOADED'); return; }
-    review = null; scan = { first: player.index, idle: performance.now() }; applyAutoPause(); player.seek(0); lastPos = 0; player.play(); say('INTRO SCAN'); paintCues();
+    review = null; scan = { first: disc.index, idle: performance.now() }; applyAutoPause(); player.seek(0); lastPos = 0; player.play(); say('INTRO SCAN'); paintCues();
   }
   // Auto pause is the player's (it cues the next track at the end of one); the deck turns it on only while the deck is the
   // panel and no intro scan runs.
@@ -252,8 +291,8 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     }
     if (scan) {
       if (playing) scan.idle = now; else if (now - scan.idle > 1500) { scan = null; applyAutoPause(); return; }      // stopped by hand
-      if (!playing) return; const next = player.peekNext(), st = scanStep({ pos, next, first: scan.first });
-      if (st === 'next') { lastPos = 0; player.jump(next); } else if (st === 'done') { scan = null; applyAutoPause(); player.pause(); say('SCAN DONE'); }
+      if (!playing) return; const next = disc.index + 1 < disc.tracks.length ? disc.index + 1 : null, st = scanStep({ pos, next, first: scan.first });
+      if (st === 'next') { lastPos = 0; goDisc(next, 0, true); } else if (st === 'done') { scan = null; applyAutoPause(); player.pause(); say('SCAN DONE'); }
     }
   }
   function watching(on) { if (on && !watcher) watcher = setInterval(watch, WATCH_MS); else if (!on && watcher) { clearInterval(watcher); watcher = 0; loop = false; review = null; scan = null; } applyAutoPause(); }
@@ -288,11 +327,11 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     E.ranges.forEach((b, i) => on(b, RANGES[i] === r));
     on(E.lockKey, player.keyLock); on(E.dial, S('deckJog') !== 'shuttle'); on(E.shut, S('deckJog') === 'shuttle'); on(E.slow, !S('deckJogFast')); on(E.fast, !!S('deckJogFast'));
     on(E.rep, player.repeat !== 'off'); E.rep.lastChild.textContent = { off: 'Repeat', one: 'Repeat 1', all: 'Repeat all' }[player.repeat] || 'Repeat';
-    on(E.rnd, player.shuffle); on(E.disc, S('deckDisc')); E.tm.lastChild.textContent = TIME_LABEL[mode()]; E.tm.classList.toggle('on', mode() !== 'elapsed');
+    on(E.rnd, player.shuffle); on(E.disc, S('deckDisc')); E.follow.lastChild.textContent = 'Follow ' + (FOLLOW.includes(S('deckFollow')) ? S('deckFollow') : 'auto'); E.follow.classList.toggle('on', FOLLOW.includes(S('deckFollow')) && S('deckFollow') !== 'auto'); E.tm.lastChild.textContent = TIME_LABEL[mode()]; E.tm.classList.toggle('on', mode() !== 'elapsed');
     E.play.lastChild.textContent = player.playing ? 'Pause' : 'Play'; E.play.firstChild.replaceChildren(icon(player.playing ? 'pause' : 'play'));
     root.dataset.led = LEDS[S('deckLed')] ? S('deckLed') : 'amber'; E.look.value = root.dataset.led;
-    const g = grid(player.index, player.queue.length); g.forEach((c, i) => { const el = E.cal[i]; el.textContent = String(c.n).padStart(2, '0'); el.className = 'dk-cell' + (c.has ? '' : ' off') + (c.current ? ' cur' : c.played ? ' played' : ''); });
-    qt = queueTimes(player.queue, player.index);
+    const g = grid(disc.index, disc.tracks.length, 20, i => trackNo(disc, i)); g.forEach((c, i) => { const el = E.cal[i]; el._c = c; el.textContent = String(c.n).padStart(2, '0'); el.className = 'dk-cell' + (c.has ? '' : ' off') + (c.current ? ' cur' : c.played ? ' played' : ''); el.disabled = !c.has; el.setAttribute('aria-label', c.has ? `Track ${c.n}: ${disc.tracks[c.i]?.title || ''}` : 'No track'); });
+    E.kind.textContent = KIND[disc.kind] + (disc.discs > 1 ? ' · DISC ' + disc.disc : ''); E.kind.title = disc.name;
     E.rangeTxt.textContent = r >= 50 ? '50–150%' : '±' + r + '%'; E.why.textContent = player.dj ? 'DJ MODE' : !ok ? 'STEMS AT 1×' : '';
     paintCues(); paintChip();
   }
@@ -307,8 +346,10 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     if (shuttle && Math.abs(shuttle) > 20 && now - searchAt > 100) { searchAt = now; const d = (Math.abs(shuttle) - 20) / 130; player.seek(Math.max(0, pos + Math.sign(shuttle) * d * d * SHUTTLE_MAX * 0.1)); }
     if (dialAcc && it) { player.seek(Math.max(0, Math.min(dur ? dur - 0.01 : Infinity, pos + dialAcc))); dialAcc = 0; }
     // the display
-    const m = mode(), stopAt = stopNow(), toCue = m === 'cue' && stopAt != null, st = shownTime({ pos, dur, mode: m, disc: !!S('deckDisc'), ...qt, stop: stopAt }), warn = eom({ pos, dur, playing, stop: stopAt }), lit = !warn || blink;
-    let tr = it ? String(player.index + 1).padStart(2, '0') : '--', t = it ? timecode(st.secs) : ['--', '--', '--'], sign = st.minus && it ? '-' : ' ';
+    if (player.dur() !== dtDur) { dtDur = player.dur(); if (it && dtDur > 0) seen.set(it, dtDur); dt = discTimes(disc.tracks, disc.index, dtDur, lenOf); }      // (the current track's length arrives when it has loaded)
+    const m = mode(), dsc = !!S('deckDisc'), stopAt = stopNow(), toCue = m === 'cue' && stopAt != null, st = shownTime({ pos, dur, mode: m, disc: dsc, before: dt.before, total: dt.total, stop: stopAt }), warn = eom({ pos, dur, playing, stop: stopAt }), lit = !warn || blink;
+    const blank = !toCue && (m === 'total' || (dsc && m === 'remain') ? dt.unknown : dsc && m === 'elapsed' ? dt.unknownBefore : false);      // a length is missing: dashes, not a wrong time
+    let tr = it ? String(trackNo(disc, disc.index)).padStart(2, '0') : '--', t = it && !blank ? timecode(st.secs) : ['--', '--', '--'], sign = st.minus && it && !blank ? '-' : ' ';
     const fOn = k => !entry || FIELDS[entry.f] !== k || blink;
     if (entry) { tr = entry.v[0].padStart(2, ' '); t = [1, 2, 3].map(k => entry.v[k].padStart(2, ' ')); sign = ' '; }
     E.tr[0].el.style.display = tr.length > 2 ? '' : 'none'; const tr3 = tr.padStart(3, ' ');
@@ -320,7 +361,7 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
     L(E.st.PLAY, playing); L(E.st.PAUSE, it && !playing); L(E.st.SEARCH, search || Math.abs(shuttle) > 20); L(E.st.RANDOM, player.shuffle); L(E.st['REP 1'], player.repeat === 'one'); L(E.st['REP ALL'], player.repeat === 'all');
     L(E.st.LOOP, loop); L(E.st['AUTO PAUSE'], S('deckAutoPause')); L(E.st.REVIEW, review); L(E.st.SCAN, scan);
     L(E.lock, player.keyLock);
-    const [dm, ds] = timecode(qt.before + pos), [tm, ts] = timecode(qt.total); E.discLine.textContent = it ? `QUEUE ${dm}:${ds} / ${tm}:${ts}` : 'NO DISC';
+    const [dm, ds] = dt.unknownBefore ? ['--', '--'] : timecode(dt.before + pos), [tm, ts] = dt.unknown ? ['--', '--'] : timecode(dt.total); E.discLine.textContent = it ? `${KIND[disc.kind]} ${dm}:${ds} / ${tm}:${ts}` : 'NO DISC';
     E.speed.textContent = speedText(pctOf(player.speed), range());
     const text = now < msgUntil && msg ? msg : it ? [it.title, it.artist].filter(Boolean).join(' · ').toUpperCase() : 'NOTHING LOADED';
     if (E.msg.textContent !== text) E.msg.textContent = text;
@@ -349,10 +390,10 @@ export function initDeck({ player, h, settings, onSettings, isShown, root, switc
   }
   player.addEventListener('change', () => {
     if (player.item !== cueItem) { active = null; loop = false; editStop = false; loadCues(); }
-    if (built) paintControls(); else paintChip();
+    computeDisc(); if (built) paintControls(); else paintChip();
   });
   notes?.addEventListener('change', e => { if (cueKey && e.detail === cueKey) loadCues(); });
   if (chip) chip.onclick = () => { player.setSpeed(1); };
-  paintSwitch(); show(); paintChip(); loadCues();
-  return { show, settingsChanged: () => { applyAutoPause(); if (built) paintControls(); }, _entry: () => entry, _cues: () => ({ cues, active, loop, review: !!review, scan: !!scan, key: cueKey }) };
+  computeDisc(); paintSwitch(); show(); paintChip(); loadCues();
+  return { show, settingsChanged: () => { applyAutoPause(); if (built) paintControls(); }, _entry: () => entry, _cues: () => ({ cues, active, loop, review: !!review, scan: !!scan, key: cueKey }), _disc: () => ({ kind: disc.kind, name: disc.name, index: disc.index, count: disc.tracks.length, no: disc.index >= 0 ? trackNo(disc, disc.index) : null, ...dt }) };
 }

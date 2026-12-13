@@ -133,7 +133,7 @@ try {
   // (a 4 s track is always in the last 15 s, so the time blinks its end-of-music warning: wait for a lit frame)
   const lit = await pg.waitForFunction(() => document.querySelectorAll('#nowDeck .dk-time polygon.on').length > 10, null, { timeout: 3000 }).then(() => true, () => false);
   const dk0 = await ev(() => { const d = document.getElementById('nowDeck'); return { shown: !d.hidden, cells: d.querySelectorAll('.dk-cal .dk-cell').length, cur: d.querySelector('.dk-cal .dk-cell.cur')?.textContent, off: d.querySelectorAll('.dk-cal .dk-cell.off').length, track: d.querySelectorAll('.dk-row:not(.dk-time) polygon.on').length, saved: JSON.parse(localStorage.getItem('bootleg.settings')).nowPanel }; });
-  t('the CD deck: chosen on Now playing, it shows the queue as a track grid, the track and its time code, and is remembered', lit && dk0.shown && dk0.cells === 20 && dk0.cur === '01' && dk0.off === 17 && dk0.track === 16 &&      /* track 01, index 01 */ dk0.saved === 'cd', JSON.stringify({ lit, ...dk0 }));
+  t('the CD deck: chosen on Now playing, it shows the album as a track grid, the track and its time code, and is remembered', lit && dk0.shown && dk0.cells === 20 && dk0.cur === '01' && dk0.off === 18 &&      /* the album (Funk Report, 2 tracks), not the 3-track queue */ dk0.track === 16 &&      /* track 01, index 01 */ dk0.saved === 'cd', JSON.stringify({ lit, ...dk0 }));
   await pg.locator('#nowDeck .dk-slider').fill('4');
   const dk1 = await ev(() => { const p = window.__bootleg.player; return { speed: p.speed, rate: p.mode === 'buf' ? p.main.rate : p.audioEl.playbackRate, chip: document.getElementById('speedChip').hidden ? null : document.getElementById('speedChip').textContent }; });
   t('…its varispeed sets the speed of what plays, and the bottom bar shows it', Math.abs(dk1.speed - 1.04) < 1e-9 && Math.abs(dk1.rate - 1.04) < 1e-9 && dk1.chip === '+4.0%', JSON.stringify(dk1));
@@ -188,6 +188,42 @@ try {
   const cleared = await until(() => !window.__bootleg.deckUI._cues().cues[1]);
   const left = await ev(async () => { const B = window.__bootleg; return (await B.notes.store.get(B.deckUI._cues().key)).notes.filter(n => n.kind === 'cue').length; });
   t('…holding a cue key clears it, and its note', cleared && left === 0, JSON.stringify({ cleared, left }));
+  }
+  // ---- the deck follows the album or playlist (its disc): track numbers, grid, times and keys
+  {
+    const dsc = () => ev(() => { const d = window.__bootleg.deckUI._disc(), el = document.getElementById('nowDeck'); return { ...d, label: el.querySelector('.dk-calw > .dk-small').textContent, line: el.querySelector('.dk-calw > .dk-small + .dk-cal + .dk-small').textContent, cur: el.querySelector('.dk-cal .dk-cell.cur')?.textContent, q: window.__bootleg.player.queue.map(x => x.title).join(), item: window.__bootleg.player.item?.title }; });
+    const until = (fn, arg, ms = 6000) => pg.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
+    const line = () => document.querySelector('#nowDeck .dk-calw > .dk-small + .dk-cal + .dk-small').textContent;      // (drawn on the next frame)
+    const lineIs = re => until(src => new RegExp(src).test(document.querySelector('#nowDeck .dk-calw > .dk-small + .dk-cal + .dk-small').textContent), re.source, 3000);
+    await ev(async () => { const B = window.__bootleg; await B.player.playList([B.lib.tracks.find(x => x.title === 'Second Quarter')], 0); });
+    await until(() => window.__bootleg.player.playing && window.__bootleg.deckUI._disc().kind === 'album');
+    const l1 = await lineIs(/^ALBUM 00:0\d \/ 00:08$/), f1 = await dsc();
+    t('the deck follows the album: a one-track queue shows the album\'s track 02 of 2, and the album\'s times', l1 && f1.kind === 'album' && f1.no === 2 && f1.count === 2 && f1.cur === '02' && f1.label === 'ALBUM', JSON.stringify({ ...f1, line: await ev(line) }));
+    await pg.locator('#nowDeck .dk-key[aria-label="Previous track"]').click();
+    await until(() => { const p = window.__bootleg.player; return p.item?.title === 'Café Ünïcødé' && p.playing; });
+    const f2 = await dsc();
+    t('…Previous goes to the album\'s track 1, making the album the queue (Play replaces the queue)', f2.item === 'Café Ünïcødé' && f2.q === 'Café Ünïcødé,Second Quarter' && f2.no === 1, JSON.stringify(f2));
+    await ev(async () => { const B = window.__bootleg; B.settings.playModel = 'queue'; await B.player.playList([B.lib.tracks.find(x => x.title === 'Second Quarter'), B.lib.tracks.find(x => x.title === 'Low Pressure')], 0); });
+    await until(() => window.__bootleg.player.playing && window.__bootleg.deckUI._disc().no === 2);
+    await pg.locator('#nowDeck .dk-key[aria-label="Previous track"]').click();
+    await until(() => window.__bootleg.player.item?.title === 'Café Ünïcødé');
+    const fq = await dsc(); await ev(() => { window.__bootleg.settings.playModel = 'replace'; });
+    t('…when you build the queue yourself, a track it does not hold goes in after this one and the rest is kept', fq.item === 'Café Ünïcødé' && fq.q === 'Second Quarter,Café Ünïcødé,Low Pressure' && fq.kind === 'album' && fq.no === 1, JSON.stringify(fq));
+    await ev(async () => { const B = window.__bootleg, by = n => B.lib.tracks.find(x => x.title === n), items = [by('Low Pressure'), by('Second Quarter'), by('Café Ünïcødé')]; await B.player.playList(items, 2, { kind: 'playlist', id: 'pl-test', name: 'Late Mix', items }); });
+    await until(() => window.__bootleg.deckUI._disc().kind === 'playlist' && window.__bootleg.player.playing);
+    const l3 = await lineIs(/^PLAYLIST 00:\d\d \/ 00:1\d$/), f3 = await dsc();
+    t('…a playlist played from the Playlists list is followed instead: Café is its track 03 of 3, timed across it', l3 && f3.kind === 'playlist' && f3.name === 'Late Mix' && f3.no === 3 && f3.count === 3 && f3.cur === '03' && f3.label === 'PLAYLIST', JSON.stringify({ ...f3, line: await ev(line) }));
+    const followKey = pg.locator('#nowDeck .dk-key', { hasText: /^Follow / });
+    await followKey.click();      // auto → album
+    const f4 = await dsc(); t('…Follow album shows the album even then: Café is track 01 there', f4.kind === 'album' && f4.no === 1 && (await followKey.textContent()) === 'Follow album', JSON.stringify(f4));
+    await followKey.click(); await followKey.click(); await followKey.click();      // playlist, queue, back to auto
+    t('…and Follow goes round album, playlist, queue and back to auto', (await followKey.textContent()) === 'Follow auto' && (await dsc()).kind === 'playlist');
+    await pg.locator('#nowDeck .dk-cal .dk-cell', { hasText: '02' }).click();
+    t('…a track in the grid can be clicked to play it', await until(() => { const p = window.__bootleg.player; return p.item?.title === 'Second Quarter' && p.playing; }));
+    // a track whose length nobody knows yet (not in its tags, never played here)
+    await ev(async () => { const B = window.__bootleg, sq = B.lib.tracks.find(x => x.title === 'Second Quarter'), items = [sq, { id: 'ghost', kind: 'track', title: 'Not Read Yet', src: { kind: 'web', path: 'ghost' } }]; await B.player.playList(items, 0, { kind: 'playlist', id: 'pl-ghost', name: 'Odd', items }); B.player.pause(); });
+    const l5 = await lineIs(/^PLAYLIST 00:0\d \/ --:--$/);
+    t('…and a total it cannot know shows dashes, not a wrong time', l5 && (await dsc()).unknown, await ev(line));
   }
   if (shots) await pg.screenshot({ path: path.join(shots, 'cd-deck.png') });
   await pg.locator('#nowPanelSw button', { hasText: 'Standard' }).click(); t('…and Standard puts the usual Now playing back', await ev(() => document.getElementById('nowDeck').hidden));

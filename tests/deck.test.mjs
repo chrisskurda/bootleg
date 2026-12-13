@@ -1,5 +1,5 @@
 // The CD deck's pure parts (src/lib/deck.js): time code, the display, the keypad, the track grid, varispeed, the meter.
-import { timecode, shownTime, eom, queueTimes, entryDigit, entryNext, entryTarget, grid, rangeLimits, clampSpeed, speedText, pctOf, toDb, meterLit, meterZone, digits, SEG, FPS, cueSlots, crossed, envelope, findSound, reviewEndFrom, scanStep, INTRO_SECONDS } from '../src/lib/deck.js';
+import { timecode, shownTime, eom, queueTimes, entryDigit, entryNext, entryTarget, grid, rangeLimits, clampSpeed, speedText, pctOf, toDb, meterLit, meterZone, digits, SEG, FPS, cueSlots, crossed, envelope, findSound, reviewEndFrom, scanStep, INTRO_SECONDS, discTimes, pickDisc, albumDisc, trackNo, placeOf } from '../src/lib/deck.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const J = JSON.stringify;
 
@@ -54,5 +54,23 @@ t('…a stop set after the music moves back to where the sound ends', Math.abs(f
 t('…the hiss counts as sound only when the level is set below it, and nothing found is null', findSound(env, 0, -70, 1) === 0 && findSound(env, 2.5, -48, 1) === null && findSound(env, 1.1, -48, -1) === null);
 t('end review: 7 s before the stop, 3 s more for each press, never before the start cue', reviewEndFrom(60) === 53 && reviewEndFrom(60, 3) === 47 && reviewEndFrom(10, 2, 4) === 4);
 t('intro scan: play the first seconds, then the next track, and stop once round the queue', scanStep({ pos: INTRO_SECONDS - 1, next: 3, first: 1 }) === 'play' && scanStep({ pos: INTRO_SECONDS, next: 3, first: 1 }) === 'next' && scanStep({ pos: 12, next: 1, first: 1 }) === 'done' && scanStep({ pos: 12, next: null, first: 0 }) === 'done');
+
+// ---- following the album or playlist
+const A1 = { title: 'a1', album: 'Alb', track: 1, disc: 1, duration: 100 }, A2 = { title: 'a2', album: 'Alb', track: 2, disc: 1, duration: 200 }, B1 = { title: 'b1', album: 'Alb', track: 1, disc: 2, duration: 50 }, B3 = { title: 'b3', album: 'Alb', track: 3, disc: 2, duration: 70 }, X = { title: 'x', album: 'Other', track: 5, duration: 30 }, ST = { title: 'stems', kind: 'render' };
+const album = [A1, A2, B1, B3];
+t('an album with two discs counts the disc the track is on', J(albumDisc(album, B3).tracks.map(t => t.title)) === J(['b1', 'b3']) && albumDisc(album, B3).discs === 2 && albumDisc([A1, A2], A2).tracks.length === 2);
+const pl = { kind: 'playlist', name: 'Mix', items: [X, B3, A1] };
+t('auto follows the playlist playback came from', (d => d.kind === 'playlist' && d.index === 1 && d.name === 'Mix')(pickDisc({ item: B3, queue: [B3], index: 0, from: pl, album })));
+t('…else the track\'s album (its disc), whatever the queue is', (d => d.kind === 'album' && d.index === 1 && d.tracks.length === 2 && d.name === 'Alb')(pickDisc({ item: B3, queue: [X, B3], index: 1, album })));
+t('…and the queue when there is no album (a stem set) or the track is not on it', pickDisc({ item: ST, queue: [X, ST], index: 1 }).kind === 'queue' && pickDisc({ item: ST, queue: [ST], index: 0, album: [] }).index === 0);
+t('a playlist that does not hold the track is not followed', pickDisc({ item: A2, queue: [A2], index: 0, from: pl, album }).kind === 'album');
+t('follow album, playlist or queue chooses it, falling back to the queue', pickDisc({ follow: 'album', item: X, queue: [X, B3], index: 0, from: pl, album }).kind === 'queue' && pickDisc({ follow: 'album', item: B3, queue: [X, B3], index: 1, from: pl, album }).kind === 'album' && pickDisc({ follow: 'queue', item: B3, queue: [X, B3], index: 1, from: pl, album }).index === 1);
+const ad = pickDisc({ item: B3, queue: [B3], index: 0, album }), pd = pickDisc({ item: B3, queue: [B3], index: 0, from: pl, album });
+t('track numbers: an album shows the tag\'s number, a playlist the place', trackNo(ad, ad.index) === 3 && trackNo(pd, pd.index) === 2);
+t('the keypad\'s track number is the tag\'s on an album, the place on a playlist', placeOf(ad, 3) === 1 && placeOf(ad, 2) === -1 && placeOf(pd, 3) === 2 && placeOf(pd, 4) === -1);
+const e3 = entryDigit(null, '3'), tg3 = entryTarget(e3, { index: 0, count: 2, place: n => placeOf(ad, n), numberOf: i => trackNo(ad, i) });
+t('…so 3, Enter on disc 2 goes to its second place', tg3.index === 1 && tg3.at === 0, J(tg3));
+t('disc times count the disc, and say when a length is missing', J(discTimes([A1, A2], 1)) === J({ before: 100, total: 300, unknown: false, unknownBefore: false }) && discTimes([{ title: 'n' }, A1], 1).unknownBefore && !discTimes([A1, { title: 'n' }], 0).unknownBefore && discTimes([A1, { title: 'n' }, A2], 2).unknown && !discTimes([A1, { title: 'n' }], 1, 40).unknown && discTimes([A1, { title: 'n' }], 1, 40).total === 140 && !discTimes([{ title: 'n' }, A1], 1, 0, t => t.duration || 25).unknown);
+t('grid cells carry the track numbers', J(grid(0, 2, 20, i => [11, 12][i]).slice(0, 3).map(c => c.n)) === J([11, 12, 3]));
 
 console.log(bad ? `\n${bad} FAILED` : '\nall deck tests pass'); process.exit(bad ? 1 : 0);
