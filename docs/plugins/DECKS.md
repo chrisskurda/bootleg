@@ -1,15 +1,14 @@
-# Decks: playback and capture panels modeled on pro hardware
+# Decks: playback panels modeled on pro hardware
 
-Status: **draft, nothing built** (2026-12-12). Owner answers of the same day are at the end: front panel, the mockup look, and ±8% are decided; whether decks are playback-only interfaces is open. A clickable mockup of the CD deck and the Record deck was shared with the owner on 2026-12-12. It is not in this repository.
+Status: **phase 1 built, unreleased** (2026-12-12): the CD deck on Now playing for any track, with speed and key lock in the player. The rest is design. The owner's decisions are at the end. A clickable mockup of the CD deck and a Record deck was shared with the owner on 2026-12-12. It is not in this repository.
 
 ## The idea
-- **Each capture kind gets a deck** modeled on a professional machine of the same kind. The model is how that machine works: its features, its controls and its display. Its faceplate is not copied. Decks wear bootleg's own themes and never use another maker's name, logo or industrial design, the same rule as for themes ([THEMES.md](../THEMES.md)).
-- **Two jobs, kept apart** (owner, 2026-12-12: "if we are ripping we are interested in the cleanest to original archival, but playback is where these controls come into play"):
-  - **Ripping and capture are archival.** They aim for the copy closest to the original, and no deck control reaches them.
-  - **Playback is where the controls live:** speed, key lock, cues, loops, review, jog.
-- **What bootleg can control decides how a deck works:**
-  - A **CD** is driven by bootleg, so the deck's keys run the drive.
-  - A **turntable or tape deck** can't be driven, so the deck's keys run the recording. An editor in the style of Audacity then works on what was recorded.
+- **A deck is a playback interface for the whole app** (owner, 2026-12-12: "ripping to archive and tuning playback to your own taste are different things"). It is a front panel over the main player, chosen on Now playing, and works for any track: files, servers, and later a disc in the drive.
+- **Each deck is modeled on a professional machine of its kind.** The model is how that machine works: its features, its controls and its display. Its faceplate is not copied. Decks wear bootleg's own themes and never use another maker's name, logo or industrial design, the same rule as for themes ([THEMES.md](../THEMES.md)).
+- **Capture stays archival** (owner, 2026-12-12: "if we are ripping we are interested in the cleanest to original archival, but playback is where these controls come into play"):
+  - The Rip page and the Record page aim for the copy closest to the original. No deck control reaches them.
+  - Playback is where the controls live: speed, key lock, cues, loops, review, jog.
+- **Which decks:** the CD deck first. A turntable and a reel-to-reel deck are later playback panels. The Record page gets no turntable or tape panel: it stays a transfer station (see "Capture" below).
 
 ## Reference machines for the CD deck
 Facts come from the makers' manuals and guides ([Studer D730/D731 operating instructions](https://archive.org/details/manual_D730_OM_STUDER_EN_DE), [BC-1 user guide](https://teenage.engineering/guides/bc-1)) and from published descriptions of the SL-P1200.
@@ -20,117 +19,108 @@ Facts come from the makers' manuals and guides ([Studer D730/D731 operating inst
 | Technics SL-P1200 | 1986 broadcast and DJ player with a large search dial | **Search dial:** cueing sound, two speeds (1 s a turn slow, 30 s fast) in 1/10 s steps. **Speed:** pitch ±8% with an on/off key. **Cueing:** auto cue to the first sound. **Program and repeat:** a program of up to 20 tracks; repeat disc, track or program; music scan. **Direct access:** time recall and index search; a 10-key pad for track, time or index. **Display:** elapsed and remaining time, for the track and for the disc. |
 | Teenage Engineering EP/BC-1 | 2026 portable player | The **layout**: one LED line with track, index and time, 2 × 9-bar level meters. **Speed:** varispeed 50–150% with time stretch. **Cues:** three cue keys (press to set or jump, hold to clear; remembered for 40 discs). **Search and keypad:** a jog stick that scrubs at 2×, 4× and 8×; a keypad with *time*, *enter* and *cancel*; repeat one or all. **Tempo:** BPM with a confidence reading, and tap tempo. **Remote:** MIDI CC for the transport. |
 
+## What phase 1 built (2026-12-12)
+- **Where:** Now playing has a *Panel* switch, Standard or CD deck, kept in the settings. The deck sits above the usual Now playing page. Code: `src/lib/deck.js` (the pure parts, `tests/deck.test.mjs`) and `src/lib/deck-ui.js`; speed and key lock in `src/lib/player.js` (`tests/mixer.test.mjs`); end to end in `tests/app.test.mjs`.
+- **Display:**
+  - a grid of 20 track cells: the page of the queue the current track is on
+  - track, index and time to the frame (75 a second); the index shows 01 until a disc can report indexes (phase 4)
+  - elapsed, remaining, or total remaining to the end of the queue; *Disc time* counts across the whole queue, as a CD player counts across the disc
+  - the end-of-music warning: the time flashes in the last 15 s of a track
+  - status legends (play, pause, search, random, repeat), a message line, and the speed with its range
+  - level meters, left and right, in dBFS with peak hold. They read the player's mix before the volume, so a mono file shows on both sides.
+  - four display colors (amber, red, green, blue). The display glass is the theme's stage color, which is dark in every theme.
+- **Transport:** play/pause; stop (pressed again: back to track 1, stopped); previous and next; search held down at 8× (a click, or the keyboard, jumps 5 s).
+- **Keypad:** a track number, then *Time* for minutes, seconds and frames, then *Enter*. *Clear* starts over. A track that isn't in the queue, or a time past the track's end, is refused on the display.
+- **Jog:** DIAL moves 1 s or 30 s a turn; SHUTTLE searches faster the further it is turned (up to 32×). The mouse wheel and the arrow keys move one frame, Shift with an arrow one second. It is silent while it moves: sound comes in phase 3.
+- **Varispeed:** ranges ±8% (the default, owner 2026-12-12), ±10%, ±16% and wide 50–150%; *Key lock*; *Reset to 0*. The speed holds for every track until it is reset, and is not kept across launches. Key lock is kept. While the speed is not normal, the bottom bar shows it ("+3.4% lock"); clicking it resets.
+- **Limits, by design:**
+  - DJ mode turns the deck speed off: each DJ deck has its own tempo.
+  - A stem set plays at normal speed: the stem engine has no rate yet.
+  - With key lock on away from normal speed, the track plays from the audio element, because only it can keep the pitch. So gapless and crossfade are off while that lasts; they come back at normal speed or with key lock off.
+- **Not tested here:** how well `preservesPitch` sounds in WKWebView and WebKitGTK (the tests run in Chrome).
+
 ## CD deck: feature map
-*Drive* means native reads from the disc. *Deck* means the plugin page. *Player* means bootleg's main player. *Notes* means the notes store.
+*Player* means bootleg's main player; *deck* means `deck-ui.js`; *drive* means native reads from a disc; *notes* means the notes store.
 
 | # | Feature | From | How bootleg does it | Phase |
 |---|---|---|---|---|
-| 1 | Play the disc from the drive, track after track | all | each track is a `Media` stream of offset-corrected reads; the main player plays it like a file (drive, player) | 1 |
-| 2 | Play/pause, stop (pressed twice: back to track 1), previous/next, search with sound, eject | all | player; eject through DiskArbitration (drive) | 1 |
-| 3 | Keypad: track, then minutes, seconds and frames (*Time* moves to the next field), *Enter* plays, *Clear*; what is typed before the TOC has been read is kept | Studer, Technics, BC-1 | deck | 1 |
-| 4 | Display: track, index and time to the frame (75 a second); elapsed, remaining, total remaining; disc time; remaining to the stop cue; the time flashes in the last 15 s before a stop; a grid of the disc's tracks | Studer, Technics | deck (the index needs the Q subchannel: phase 4) | 1 |
-| 5 | Level meters, left and right, with peak hold, in dBFS | BC-1, broadcast practice | `api.viz.onFrame` levels (deck) | 1 |
-| 6 | Varispeed ranges: ±8%, ±10%, ±16%, wide 50–150%; reset to 0 | Technics, Studer, BC-1 | `playbackRate` in the player | 1 |
-| 7 | Key lock: time stretch keeps the pitch | BC-1 | `preservesPitch` on the player's media element | 1 |
-| 8 | Repeat one or all; a program is the queue | Technics, BC-1 | player | 1 |
-| 9 | **Cues:** three per disc, each a start with an optional stop. Press an empty key to set it and a set key to jump; hold to clear. *Edit start / stop* picks which half the keys set. LAST CUE. | Studer pairs, BC-1 keys | deck. The cues are kept in the notes as timeline notes of kind `cue` on `cd:<disc id>/<track>`, so they come back when the disc is inserted again and move to the files when it is ripped (CD.md, Provides) | 2 |
-| 10 | Auto cue: a new start cue snaps to the first sound and a new stop cue to the last; the threshold can be set | Studer, Technics | a scan from the drive (drive) | 2 |
-| 11 | Auto pause at the stop cue or the end of the track (single play) | Studer | deck | 2 |
-| 12 | Loop from the stop cue back to the start cue | Studer | deck | 2 |
-| 13 | Review start (3 s from the start cue), review end (the last 7 s before the stop, 3 s more for each press), mid review | Studer | deck | 2 |
-| 14 | Intro scan: the first seconds of each track | Technics (music scan), Studer (intro mode) | deck | 2 |
-| 15 | Jog: DIAL moves in frames (1 s or 30 s a turn), SHUTTLE searches faster the further it is turned; both with sound | Studer, Technics, BC-1 | a short window of audio held in memory (deck) | 3 |
-| 16 | Instant start from a cue | Studer | the audio at each cue preloaded | 3 |
-| 17 | Secure playback and a quality light: reads run ahead faster than real time, each sector is read twice and compared (the ripper's engine), C2 is used when the drive's check trusts it; re-reads and unreadable stretches show on the display | goes beyond Studer's CD QUALITY light | drive | 4 |
-| 18 | EMPH light from the track's TOC flag, and de-emphasis (50/15 µs) applied at playback | Studer | the player's insert chain | 4 |
-| 19 | Index, pregap and hidden track one audio from the Q subchannel | Studer, Technics (index search) | drive | 4 |
-| 20 | Remotes: the keyboard, MIDI CC (BC-1's map: 23 play, 24 stop, 25 next, 26 previous), the 6-key and knob control pad (the knob is the jog), the Car Thing | stand in for fader start and RS-232 | deck | 5 |
-| 21 | BPM with a confidence reading, and tap tempo | BC-1 | the DJ panel's tempo analysis | later |
-| 22 | Cue sequences | Studer | deck | later |
+| 1 | Transport, keypad, display modes, track grid, level meters | all | deck over the player | 1, built |
+| 2 | Varispeed ranges and reset | Technics, Studer, BC-1 | `setSpeed` in the player: `playbackRate` on the media element, the rate of the buffer decks | 1, built |
+| 3 | Key lock: time stretch keeps the pitch | BC-1 | `setKeyLock`: `preservesPitch` on the media element | 1, built |
+| 4 | Repeat one or all, random; a program is the queue | Technics, BC-1 | player | 1, built |
+| 5 | Jog DIAL and SHUTTLE, silent | Studer, Technics, BC-1 | deck | 1, built |
+| 6 | **Cues:** three per track, each a start with an optional stop. Press an empty key to set it and a set key to jump; hold to clear. *Edit start / stop* picks which half the keys set. LAST CUE. Remaining time to the stop cue. | Studer pairs, BC-1 keys | timeline notes of kind `cue` on the track (an addition to `bootleg-notes` v1), so they show on the timeline, sync and export with the other notes. On a disc: kept on `cd:<disc id>/<track>` and moved to the files when it is ripped (CD.md, Provides) | 2 |
+| 7 | Auto cue: a new start cue snaps to the first sound and a new stop cue to the last; the threshold can be set | Studer, Technics | a scan of the decoded track (the waveform peaks are already there) | 2 |
+| 8 | Auto pause at the stop cue or the end of the track (single play) | Studer | deck | 2 |
+| 9 | Loop from the stop cue back to the start cue | Studer | deck | 2 |
+| 10 | Review start (3 s from the start cue), review end (the last 7 s before the stop, 3 s more for each press), mid review | Studer | deck | 2 |
+| 11 | Intro scan: the first seconds of each track | Technics (music scan), Studer (intro mode) | deck | 2 |
+| 12 | Jog and search with sound | Studer, Technics, BC-1 | a short window of decoded audio around the position (about ±2 s) through its own buffer source into the player's bus | 3 |
+| 13 | Instant start from a cue | Studer | the audio at each cue decoded ahead | 3 |
+| 14 | **A disc as a source:** play the disc in the drive, track after track; eject | all | see "Playing a disc" | 4 |
+| 15 | Secure playback and a quality light: re-reads and unreadable stretches show on the display | goes beyond Studer's CD QUALITY light | drive (raw reads only) | 4 |
+| 16 | EMPH light from the track's flag, and de-emphasis (50/15 µs) at playback | Studer | the player's insert chain; see "Pre-emphasis" | 4 |
+| 17 | Index, pregap and hidden track one audio from the Q subchannel | Studer, Technics (index search) | drive (raw reads only) | 4 |
+| 18 | The deck switches itself to the CD deck when a disc plays | | deck | 4 |
+| 19 | Remotes: the keyboard, MIDI CC (BC-1's map: 23 play, 24 stop, 25 next, 26 previous), the 6-key and knob control pad (the knob is the jog), the Car Thing | stand in for fader start and RS-232 | deck | 5 |
+| 20 | BPM with a confidence reading, and tap tempo | BC-1 | the DJ panel's tempo analysis | later |
+| 21 | Cue sequences | Studer | deck | later |
 
 **Not taken:**
 - Fader-start voltage inputs and word clock: bootleg has no such hardware, so the remotes stand in.
 - The monitor speaker's compressor.
 - The sync clock output: it would need an output device.
 - CD-R skip areas: maybe later.
+- Recording what the deck plays (the BC-1's "record the playing track"): *Rip this track* hands the disc to the secure ripper instead.
 
-## Archival and playback (owner, 2026-12-12)
-- **The Rip page stays as it is:** secure reading, the read offset, AccurateRip (CTDB planned), FLAC that is decoded and compared before it is kept, salvage, and defects in the library.
-- **No deck control changes a rip:** not the speed, key lock, loop, cues, EQ or de-emphasis.
-- **The audio stays as pressed.** A pre-emphasized disc is ripped pre-emphasized, and its cue sheet carries `FLAGS PRE` (already done). Proposal: also write a tag on such a rip, so that library playback can apply de-emphasis the way the deck does.
-- **Only annotations move from the deck into a rip.** Cue points become timeline notes on the ripped files.
-- **The deck does not record what it plays,** unlike the BC-1's "record the playing track". *Rip this track* hands the disc to the secure ripper.
+## Pre-emphasis (owner, 2026-12-12: decided)
+- **The rip stays as pressed.** A pre-emphasized disc is ripped pre-emphasized, and its cue sheet carries `FLAGS PRE` (already done).
+- **The rip also gets a tag** saying the audio is pre-emphasized. The tag's name is chosen when it is built, after checking what other rippers write. The audio is not touched.
+- **Playback applies de-emphasis by default** to a track with that tag, and to a disc track with the flag, the way every CD player does when the flag is set. A setting turns it off, for anyone who wants to hear the files as pressed.
 
-## How playback reaches the drive
-**Recommendation: the disc is a transient source in the main player, and the deck is a front panel over it.** That way EQ profiles, outputs, the visualizer, play history, scrobbling, resume, the Car Thing and the pod remotes all keep working. A deck with its own audio engine would have to redo each of them.
+## Playing a disc (phase 4)
+The disc becomes a transient source in the main player, and the CD deck is its front panel. EQ profiles, outputs, the visualizer, play history, scrobbling, the Car Thing and the pod remotes keep working, as they do for any track.
 
-**Native side (the CD plugin):**
+**Two routes to the audio:**
+1. **macOS, first: the mounted disc.** macOS mounts an audio CD as a volume with one AIFF file per track (`1 Audio Track.aiff`). bootleg Composer already reads discs this way, and the owner's test with an external drive worked there (2026-12-12). bootleg can play those files like local files, with no new native code. They are not offset-corrected or checked for read errors. That is fine for listening, and why ripping never uses them.
+2. **Raw reads, then: the CD plugin's secure reading engine.** It gives what the mount can't: the quality light, indexes and pregaps, the emphasis flag per track, hidden track one audio. It is also the only route on Linux and Windows. These reads (`DKIOCCDREAD` on macOS) are still unverified on a real drive (CD.md, hardware log).
+
+**Native side for the raw route (the CD plugin):**
 - A `CdTrack` media source (plugin spec §5.3 `Media`) answers `read_at` with a WAV header followed by offset-corrected PCM, mapping bytes to sectors. A read-ahead cache of a few seconds sits in front of the drive. With secure playback on, the cache is filled with verified sectors.
 - The drive is held at a quiet speed (`set_speed`, 4× by default).
 - Playback and ripping never run at once: the existing `busy` lock covers both.
-- New commands:
-  - `stream(drive, track)`: returns a stream id.
-  - `scan(drive, track, from, direction, threshold_db)`: returns a frame (auto cue).
-  - `window(drive, lba, frames)`: returns raw PCM through `ipc::Response`, for scrubbing, review and instant start.
-  - `eject(drive)`.
-  - `quality`, which reports re-reads and unreadable sectors.
+- New commands: `stream(drive, track)`, `window(drive, lba, frames)` for search with sound, `eject(drive)`, and `quality` for re-reads and unreadable sectors.
 
-**Core gaps to fill first** (all listed as not implemented in [PLUGIN-SPEC.md](../PLUGIN-SPEC.md)):
-- `Media` and `api.media.url`.
-- `api.sources.attach`: the disc as a transient connection, with tracks keyed `cd:<disc id>/<track>`.
-- `api.player.setRate(r)` and `api.player.setKeepPitch(b)`. These are new. On the media element they map to `playbackRate` and `preservesPitch`; the buffer decks need the same.
-- `api.native.on` for insert, eject and quality events. Until it exists, the deck polls.
+**Core gaps for the raw route** (listed as not implemented in [PLUGIN-SPEC.md](../PLUGIN-SPEC.md)): `Media` and `api.media.url`; `api.sources.attach` (the disc as a transient connection, tracks keyed `cd:<disc id>/<track>`); `api.native.on` for insert, eject and quality events (until then the deck polls). `api.player.setRate` and `setKeepPitch` for plugins can now map onto `setSpeed` and `setKeyLock`.
 
-**What `<audio>` can't do:** scrubbing with sound, review loops and instant start. For these the deck plays a short window of PCM read around the position (about ±2 s) through its own buffer source into the same bus.
+**Unknowns:** seek latency from a spinning disc, which read-ahead at the cue points should hide; how macOS handles the mounted volume while raw reads run.
 
-**Considered and set aside for now:** a deck with its own AudioWorklet engine that reads PCM in chunks. It would give full control (reverse play, loops accurate to the sample), but it bypasses the player. Look at it again in phase 3 if seeking through the media element turns out too slow for cueing.
+## Capture: the Rip and Record pages stay archival
+- **Rip:** secure reading, the read offset, AccurateRip (CTDB planned), FLAC that is decoded and compared before it is kept, salvage, defects in the library, and the pre-emphasis tag above. No deck control changes a rip. Only annotations move from a deck into a rip: cue points become timeline notes on the ripped files.
+- **Record** (turntables, tape, any analog input): bootleg can't drive the machine, so the page runs the recording, the way a pro transfer station does. No turntable or tape panel.
+  - Keys: *Record* (it can start on signal), *Pause*, *Finish side*, *Mark track* and *Undo mark*.
+  - A real-time counter and peak meters with a clip count (built).
+  - Automatic modes: start on signal, stop at the run-out (silence for N seconds), mark at the quiet gaps (the analyzer is built).
+  - Provenance: the speed (33⅓, 45 or 78; many 78s were not cut with the RIAA curve, so it asks about the curve); for tape the tape type (I, II or IV) and noise reduction (Dolby B, C or none); the deck's name.
+  - An editor after the side, in the style of Audacity: select, split here, join, trim, fade in and out, a preview of click removal on a selection, play and loop the selection, zoom. Edits are a list applied when saving; the recording itself is never changed.
+  - The flat transfer is kept as recorded: 32-bit float at the input's own rate. Proposal: offer to save it as an archival master (24-bit FLAC) beside the tracks, with its provenance. Click removal and edits go into the library copies only.
 
-**Unknowns:**
-- Whether `DKIOCCDREAD` works while macOS has the disc mounted is still unconfirmed on a real drive (CD.md milestone 1). Playback depends on the same path.
-- The quality of `preservesPitch` in WKWebView.
-- Seek latency from a spinning disc, which the read-ahead cache at the cue points should hide.
-
-## Analog decks: vinyl and tape
-- **bootleg can't drive the hardware.** The deck still mirrors the machine, so a session reads like one: a real-time counter as on a pro tape recorder, peak meters with a clip count (built), *Record*, *Pause*, *Finish side*, and marks set live.
-- **The keys act on the recording:**
-  - *Record* arms the input, and recording can start on signal. *Pause* holds the recording's place. *Finish side* ends it.
-  - *Mark track* puts a split at this moment, and *Undo mark* takes the last one away.
-  - The automatic modes: start on signal, stop at the run-out (silence for N seconds), and mark at the quiet gaps (the analyzer is built).
-- **What the source was is saved as provenance:**
-  - the speed: 33⅓, 45 or 78 (many 78s were not cut with the RIAA curve, so the deck asks about the curve)
-  - for tape: the tape type (I, II or IV) and the noise reduction (Dolby B, C or none)
-  - the deck's name
-- **Editor after the side**, in the style of Audacity: select, split here, join, trim, fade in and out, a preview of click removal on a selection, play and loop the selection, zoom. Edits are a list that is applied when saving. The recording itself is never changed.
-- **Archival:**
-  - The flat transfer is kept as recorded: 32-bit float at the input's own rate.
-  - Proposal: offer to save it as an archival master (24-bit FLAC) beside the tracks, with its provenance. Today the raw WAV can only be kept in the app's data folder or deleted after saving.
-  - Click removal and edits go into the library copies only.
-- **Reference machines:** not chosen yet. Candidates are a broadcast turntable or the DJ-standard direct-drive turntable, and a pro reel-to-reel or pro cassette deck. The owner has not decided (2026-12-12).
+## Later playback decks: turntable and reel-to-reel
+Panels for any track, like the CD deck, for listening the way those machines are played: a turntable's platter speeds (33⅓, 45, 78), pitch fader and start and stop time; a reel-to-reel's tape speeds, counter and spooling. Reference machines are not chosen yet (owner, 2026-12-12).
 
 ## Phases
-1. **Play a disc:**
-   - core: `Media`, `api.sources.attach`, rate and key lock
-   - the CD stream
-   - the deck: transport, keypad, display modes, meters, varispeed, key lock, track grid, repeat
-2. **Cues and broadcast functions:** three cue pairs per disc kept in the notes (and moved into rips), auto cue, auto pause, loop, review, the end-of-music flash, intro scan.
-3. **Memory window:** jog with sound, dial and shuttle, instant start.
-4. **Drive extras:** secure playback and the quality light; index and pregap from the Q subchannel; the EMPH light and de-emphasis, in the deck and for rips in the library.
+1. **The CD deck for any track, with speed and key lock in the player.** Built 2026-12-12, unreleased.
+2. **Cues and broadcast functions:** three cues per track kept as notes of kind `cue`, auto cue, auto pause, loop, review, the time to the stop cue, intro scan.
+3. **Sound while cueing:** jog and search with sound, instant start.
+4. **A disc as a source:** macOS through the mounted disc first, then raw secure reads with the quality light, indexes and pregaps, the EMPH light, de-emphasis, the rip tag, and the automatic switch to the CD deck.
 5. **Remotes:** the keyboard, MIDI, the control pad and the Car Thing.
-6. **Analog decks** on the Record page: the deck panel, live marks, automatic start and stop, the editor, and the archival master.
+6. **More:** the turntable and reel-to-reel playback decks; on the Record page, live marks, automatic start and stop, the editor and the archival master.
 
-Each phase is tested against the simulator backends. Nothing is called supported before it has a row in the hardware log (spec §7).
+Each phase is tested against generated fixtures and the simulator backends. Nothing that touches a drive is called supported before it has a row in the hardware log (spec §7).
 
-## Owner answers and open questions
-Decided (owner, 2026-12-12):
+## Owner decisions (2026-12-12)
 1. **The deck is a front panel over the main player**, not a standalone engine.
 2. **The look in the mockup is approved.**
 3. **Varispeed starts at ±8%.**
-
-Still open:
-4. Should rips of pre-emphasized discs carry a tag so library playback applies de-emphasis? The owner is still considering it: the library and curation side and the audiophile side lean different ways. One point for the decision: a CD player applies de-emphasis by itself whenever the flag is set, so the tag would record a fact about the pressing, and applying it would be ordinary correct playback. The archival file stays as pressed either way.
-5. and 6. **Are decks playback interfaces for the whole app rather than capture interfaces?** The owner raised this (2026-12-12): "ripping to archive and tuning playback to your own taste are different things". The agent's proposal:
-   - Decks become front panels for any track, and a CD is one source that turns on the disc-only parts.
-   - The Rip and Record pages stay archival tools. Record keeps the recording keys, meters, marks and editor, without a turntable or tape-deck panel.
-   - Turntable and tape decks become later playback panels.
-   - The deck could then be built before CD streaming.
-   This waits for the owner's go. Until then, the sections above still describe the first plan.
+4. **Pre-emphasis:** rips keep the audio as pressed and carry a tag; playback applies de-emphasis by default, with a switch to turn it off ("good call on emphasis").
+5. **Decks are playback interfaces for the whole app; Rip and Record stay archival.** Turntable and reel-to-reel become later playback panels ("I like your proposals … proceed as proposed").
