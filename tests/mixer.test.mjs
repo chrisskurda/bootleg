@@ -68,4 +68,17 @@ t('a stem set needs a mix or stems', decodable({ kind: 'render', mix: {}, stems:
   kk._tick(); t('…and while it is on, a track is not moved onto a deck', promoted === 0);
   kk.speed = 1; kk._tick(); t('at normal speed key lock changes nothing: tracks move onto decks as usual', promoted === 1);
 }
+// ---- auto pause (the deck's single play): at the end of a track the next one is cued, paused, in the shuffled order
+{
+  const { Player } = await import('../src/lib/player.js');
+  const calls = [], q3 = [{ title: 'a' }, { title: 'b' }, { title: 'c' }];
+  const make = o => Object.assign(Object.create(Player.prototype), { dj: false, queue: q3, index: 0, order: [0, 2, 1], repeat: 'off', shuffle: true, autoPause: false, _invalidate() { calls.push('invalidate'); }, _emit() {}, _playCurrent() { calls.push('play ' + this.index); }, _cueCurrent() { calls.push('cue ' + this.index); }, _rebuild() { calls.push('rebuild'); }, stop() { calls.push('stop'); }, ...o });
+  const p = make({}); p._ended(); t('without it, the next track plays', calls.join() === 'play 2', calls.join());
+  calls.length = 0; const ap = make({}); ap.setAutoPause(true); ap._ended();
+  t('with it, the next track in the order is cued, not played, and the shuffle is not redone', ap.autoPause && calls.join() === 'invalidate,cue 2', calls.join());
+  calls.length = 0; const last = make({ index: 1, autoPause: true }); last._ended(); t('…and at the end of the queue it stops, as before', calls.join() === 'stop', calls.join());
+  calls.length = 0; const one = make({ autoPause: true, repeat: 'one', seek() { calls.push('seek'); }, play() { calls.push('again'); } }); one._ended(); t('…repeat one still repeats', calls.join() === 'seek,again', calls.join());
+  let promoted = 0; const e = { currentTime: 10, paused: false, duration: NaN }; const tk = make({ autoPause: true, audio: e, audioEl: e, mode: 'element', ctx: { currentTime: 0 }, transition: { mode: 'gapless' }, _wantPlay: true, plan: null, speed: 1, keyLock: false, video: null, localOut: true, _commit() {}, _promote() { promoted++; } });
+  Object.defineProperty(tk, 'playing', { get: () => true }); tk._tick(); t('…and nothing is prepared to follow (no gapless or crossfade)', promoted === 0 && !tk.plan);
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall mixer tests pass'); process.exit(bad ? 1 : 0);

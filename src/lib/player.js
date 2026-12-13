@@ -8,6 +8,7 @@
 // Speed (the deck's varispeed, docs/plugins/DECKS.md) is one rate for every track until it is changed, like a pitch fader.
 // Key lock keeps the pitch, which only the element can do (time stretch): while it is on away from normal speed, tracks stay
 // on the element, so they follow each other without gapless or crossfade.
+// Auto pause (the deck's single play, after the Studer D730): at the end of a track the next one is cued, paused.
 import { StemDeck } from './stems.js';
 import { BufDeck, decodable, fadeGain, matchRate, transitionStart } from './mixer.js';
 
@@ -25,7 +26,7 @@ export class Player extends EventTarget {
     this.audio = new Audio(); this.audio.crossOrigin = 'anonymous'; this.audio.preload = 'auto'; this.deck = new StemDeck(feed);
     this.mode = 'element'; this._failed = new WeakSet(); this._lt = 0; this._sn = 0; this._tok = 0; this._ptok = 0; this._wantPlay = false; this.lastError = ''; this.stemsState = 'none'; this.stemPolicy = 'visualizer'; this.hooks = {}; this.queue = []; this.index = -1; this.order = []; this.shuffle = false; this.repeat = 'off'; this.loading = null;
     this.transition = transitionOf('gapless'); this.plan = null; this.dj = false; this.x = 0; this.auto = null; this._fadingUntil = 0;
-    this.speed = 1; this.keyLock = (() => { try { return localStorage.getItem('bootleg.keyLock') === '1'; } catch { return false; } })();
+    this.autoPause = false; this.speed = 1; this.keyLock = (() => { try { return localStorage.getItem('bootleg.keyLock') === '1'; } catch { return false; } })();
     // the graph: every source → its own fade gain → out (analysed) → volume → [limiter] → bus (extension inserts) → speakers
     this.out = ctx.createGain(); this.vol = ctx.createGain(); this.out.connect(this.vol);
     this.lim = ctx.createDynamicsCompressor(); this.lim.threshold.value = -1.5; this.lim.knee.value = 0; this.lim.ratio.value = 20; this.lim.attack.value = 0.002; this.lim.release.value = 0.12;   // two decks summed must not clip
@@ -81,8 +82,9 @@ export class Player extends EventTarget {
   setRepeat(v) { this.repeat = v; this._invalidate(); this._emit(); }
   async jump(i) { if (this.dj) return this.djLoadIdle(this.queue[i]); this.index = i; this._rebuild(); await this._playCurrent(); }
   // Loads queue track i paused at `at` seconds, the way a deck cues a track: nothing plays until play(). → false if refused or overtaken.
-  async cue(i, at = 0) {
-    if (this.dj || !this.queue[i]) return false; this.index = i; this._rebuild(); this.ended = false; this._wantPlay = false; const item = this.item;
+  async cue(i, at = 0) { if (this.dj || !this.queue[i]) return false; this.index = i; this._rebuild(); return this._cueCurrent(at); }
+  async _cueCurrent(at = 0) {      // (the order is kept: auto pause cues the next track of a shuffled queue this way)
+    this.ended = false; this._wantPlay = false; const item = this.item;
     if ((await this._load(item)) === false || this.item !== item) return false; if (at > 0) this.seek(at); this._emit(); return true;
   }
   // the queue position that plays after the current one (or null), following shuffle and repeat
@@ -236,12 +238,12 @@ export class Player extends EventTarget {
   setVolume(v) { this.dispatchEvent(new CustomEvent('volume', { detail: v })); this.volume = v; this.vol.gain.setTargetAtTime(v, this.ctx.currentTime, 0.01); try { localStorage.setItem('bootleg.volume', String(v)); } catch { /* private mode */ } this._emit(); }
   next() { if (this.dj) return this.djLoadNext(); this._step(1, false); }
   prev() { if (this.dj) return this.djMain()?.seek(0); if (this.pos() > 3) this.seek(0); else this._step(-1, false); }
-  _step(dir, natural) {
+  _step(dir, natural, cueOnly = false) {
     if (!this.queue.length) return; let p = this.order.indexOf(this.index) + dir;
     if (p >= this.order.length) { if (this.repeat === 'all' || !natural) p = 0; else { this.ended = true; this.stop(); return; } } if (p < 0) p = this.order.length - 1;
-    this.index = this.order[p]; this._playCurrent();
+    this.index = this.order[p]; if (cueOnly) this._cueCurrent(); else this._playCurrent();
   }
-  _ended() { if (this.repeat === 'one') { this.seek(0); this.play(); } else this._step(1, true); }
+  _ended() { if (this.repeat === 'one') { this.seek(0); this.play(); } else this._step(1, true, this.autoPause); }
   _deckEnded(d) { this._commit(); if (this.dj) { this._emit(); return; } if (d === this.main && this.mode === 'buf' && !this.plan) this._ended(); }
   _media(item) { if (!('mediaSession' in navigator)) return; navigator.mediaSession.metadata = new MediaMetadata({ title: item.title || '', artist: item.artist || '', album: item.album || '', artwork: item.coverUrl ? [{ src: item.coverUrl }] : [] }); }
 
@@ -250,6 +252,7 @@ export class Player extends EventTarget {
   speedOk() { return !this.dj && this.mode !== 'deck'; }
   setSpeed(r) { if (this.dj) return false; this.speed = Math.max(0.5, Math.min(1.5, +r || 1)); this._applySpeed(); this._emit(); return true; }
   setKeyLock(on) { this.keyLock = !!on; try { localStorage.setItem('bootleg.keyLock', on ? '1' : '0'); } catch { /* private mode */ } this._applySpeed(); this._emit(); }
+  setAutoPause(on) { this.autoPause = !!on; this._invalidate(); this._emit(); }      // nothing is scheduled to follow while it is on
   _rate() { return this.dj ? 1 : this.speed; }
   _locked() { return !this.dj && this.keyLock && Math.abs(this.speed - 1) > 1e-4; }
   _applySpeed() {
@@ -274,7 +277,7 @@ export class Player extends EventTarget {
     this._commit();
     if (this.dj) { const a = this.auto; if (a && this.ctx.currentTime >= a.t0 + a.len) { this.auto = null; a.from.pause(); this.setX(a.to === this.B ? 1 : 0, true); } return; }
     if (this.transition.mode === 'off' || !this._wantPlay || !this.playing || this.plan || this.localOut === false || !this.item || this.video) return;   // no gapless/crossfade out of a video
-    if (this._locked()) return;                                                       // key lock away from normal speed: the element keeps the track
+    if (this._locked() || this.autoPause) return;                                     // key lock away from normal speed: the element keeps the track; auto pause: nothing follows
     if (this.mode === 'element' && this.audio.currentTime > PROMOTE_AFTER) this._promote();
     const o = this._cur(); if (!o) return;
     const ni = this.peekNext(); if (ni == null) return; const next = this.queue[ni]; if (this._failed.has(next) || !decodable(next) || this.videoOf(next)) return;   // …or into one
