@@ -1,6 +1,6 @@
 # Decks: playback panels modeled on pro hardware
 
-Status: **phase 1 built, unreleased** (2026-12-12): the CD deck on Now playing for any track, with speed and key lock in the player. The rest is design. The owner's decisions are at the end. A clickable mockup of the CD deck and a Record deck was shared with the owner on 2026-12-12. It is not in this repository.
+Status: **phases 1 and 2 built, unreleased** (2026-12-12): the CD deck on Now playing for any track, with speed and key lock in the player, then cues and the broadcast functions. The rest is design. The owner's decisions are at the end. A clickable mockup of the CD deck and a Record deck was shared with the owner on 2026-12-12. It is not in this repository.
 
 ## The idea
 - **A deck is a playback interface for the whole app** (owner, 2026-12-12: "ripping to archive and tuning playback to your own taste are different things"). It is a front panel over the main player, chosen on Now playing, and works for any track: files, servers, and later a disc in the drive.
@@ -39,6 +39,20 @@ Facts come from the makers' manuals and guides ([Studer D730/D731 operating inst
   - With key lock on away from normal speed, the track plays from the audio element, because only it can keep the pitch. So gapless and crossfade are off while that lasts; they come back at normal speed or with key lock off.
 - **Not tested here:** how well `preservesPitch` sounds in WKWebView and WebKitGTK (the tests run in Chrome).
 
+## What phase 2 built (2026-12-12)
+- **Cues:** three cue keys per track. An empty key sets a start cue where the track is; a set key goes there (playing on if it was playing). *Edit stop*, then a cue key, sets that cue's stop. Holding a key (or Shift-click) clears it. The display shows the three cues and the one in use.
+- **Kept as notes:** each cue is a timeline note of kind `cue` with a `slot` (1 to 3), `at` the start and `to` the stop (an addition to `bootleg-notes` v1, described in `src/lib/notes.js`). So cues show on the timeline and under the seek bar, sync and export with the other notes, and two computers' cues merge like any note: the newest note of a slot counts.
+- **Last cue:** back to where play last started (the play key, a cue, the keypad), paused.
+- **Cue play:**
+  - *Loop* plays the cue in use from its start to its stop, round and round.
+  - *Auto pause* pauses at the cue's stop and, through the player, at the end of each track with the next one cued, paused. Nothing is prepared to follow while it is on, so there is no gapless or crossfade. It only works while the deck is the Now playing panel.
+  - *Auto cue* moves a new start cue to the first sound and a new stop cue to where the sound ends, at a level that can be set (−60 to −36 dBFS, −48 by default). The track is read once into a peak per CD frame, so a cue lands on a frame.
+  - *Review start* plays 3 s from the start cue; *Review end* plays the last 7 s before the stop cue (3 s more for each press). Both then go back to the start cue, paused.
+  - *Intro scan* plays the first 10 s of each track in turn, once round the queue; *Play* keeps the track you hear.
+- **Display:** *To cue* counts down to the stop cue, and the end-of-music flash comes 15 s before the stop cue while it is ahead.
+- **Precision:** loops, stops and reviews are checked every 40 ms, so they land within about 40 ms of the cue (more at high speed). Loops exact to the sample need the audio window of phase 3.
+- **Not built:** mid review (its exact behavior on the Studer is still to be read in the manual); cue sequences; keyboard keys for the cues (phase 5).
+
 ## CD deck: feature map
 *Player* means bootleg's main player; *deck* means `deck-ui.js`; *drive* means native reads from a disc; *notes* means the notes store.
 
@@ -49,12 +63,12 @@ Facts come from the makers' manuals and guides ([Studer D730/D731 operating inst
 | 3 | Key lock: time stretch keeps the pitch | BC-1 | `setKeyLock`: `preservesPitch` on the media element | 1, built |
 | 4 | Repeat one or all, random; a program is the queue | Technics, BC-1 | player | 1, built |
 | 5 | Jog DIAL and SHUTTLE, silent | Studer, Technics, BC-1 | deck | 1, built |
-| 6 | **Cues:** three per track, each a start with an optional stop. Press an empty key to set it and a set key to jump; hold to clear. *Edit start / stop* picks which half the keys set. LAST CUE. Remaining time to the stop cue. | Studer pairs, BC-1 keys | timeline notes of kind `cue` on the track (an addition to `bootleg-notes` v1), so they show on the timeline, sync and export with the other notes. On a disc: kept on `cd:<disc id>/<track>` and moved to the files when it is ripped (CD.md, Provides) | 2 |
-| 7 | Auto cue: a new start cue snaps to the first sound and a new stop cue to the last; the threshold can be set | Studer, Technics | a scan of the decoded track (the waveform peaks are already there) | 2 |
-| 8 | Auto pause at the stop cue or the end of the track (single play) | Studer | deck | 2 |
-| 9 | Loop from the stop cue back to the start cue | Studer | deck | 2 |
-| 10 | Review start (3 s from the start cue), review end (the last 7 s before the stop, 3 s more for each press), mid review | Studer | deck | 2 |
-| 11 | Intro scan: the first seconds of each track | Technics (music scan), Studer (intro mode) | deck | 2 |
+| 6 | **Cues:** three per track, each a start with an optional stop. Press an empty key to set it and a set key to jump; hold to clear. *Edit stop* sets a stop. LAST CUE. Remaining time to the stop cue. | Studer pairs, BC-1 keys | timeline notes of kind `cue` with a `slot` on the track (an addition to `bootleg-notes` v1), so they show on the timeline, sync and export with the other notes. On a disc: kept on `cd:<disc id>/<track>` and moved to the files when it is ripped (CD.md, Provides) | 2, built |
+| 7 | Auto cue: a new start cue snaps to the first sound and a new stop cue to the last; the threshold can be set | Studer, Technics | a peak per CD frame of the decoded track | 2, built |
+| 8 | Auto pause at the stop cue or the end of the track (single play) | Studer | deck; `setAutoPause` in the player | 2, built |
+| 9 | Loop from the stop cue back to the start cue | Studer | deck | 2, built |
+| 10 | Review start (3 s from the start cue), review end (the last 7 s before the stop, 3 s more for each press), mid review | Studer | deck | 2, built; mid review not yet |
+| 11 | Intro scan: the first seconds of each track | Technics (music scan), Studer (intro mode) | deck | 2, built |
 | 12 | Jog and search with sound | Studer, Technics, BC-1 | a short window of decoded audio around the position (about ±2 s) through its own buffer source into the player's bus | 3 |
 | 13 | Instant start from a cue | Studer | the audio at each cue decoded ahead | 3 |
 | 14 | **A disc as a source:** play the disc in the drive, track after track; eject | all | see "Playing a disc" | 4 |
@@ -110,7 +124,7 @@ Panels for any track, like the CD deck, for listening the way those machines are
 
 ## Phases
 1. **The CD deck for any track, with speed and key lock in the player.** Built 2026-12-12, unreleased.
-2. **Cues and broadcast functions:** three cues per track kept as notes of kind `cue`, auto cue, auto pause, loop, review, the time to the stop cue, intro scan.
+2. **Cues and broadcast functions:** three cues per track kept as notes of kind `cue`, auto cue, auto pause, loop, review, the time to the stop cue, intro scan. Built 2026-12-12, unreleased (mid review not yet).
 3. **Sound while cueing:** jog and search with sound, instant start.
 4. **A disc as a source:** macOS through the mounted disc first, then raw secure reads with the quality light, indexes and pregaps, the EMPH light, de-emphasis, the rip tag, and the automatic switch to the CD deck.
 5. **Remotes:** the keyboard, MIDI, the control pad and the Car Thing.
