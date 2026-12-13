@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - varispeed (±8%, ±10%, ±16% or 50–150%) with key lock;
   - four display colors.
   It changes playback only; rips and recordings never pass through it. Design and next phases: `docs/plugins/DECKS.md`.
+- **Cues on the CD deck.** Three cue keys per track: set a start where the track is, go to it, set a stop with *Edit stop*, hold to clear. Cues are kept as timeline notes of kind `cue`, so they show on the timeline and travel with the notes. With them come the broadcast functions:
+  - *Loop* between a cue's start and stop;
+  - *Auto pause* at the stop and at the end of each track, with the next track cued;
+  - *Auto cue*, which snaps a new cue to the first sound or the end of the sound;
+  - *Review start* and *Review end*, *Intro scan* and *Last cue*;
+  - a *To cue* time display.
 - **Playback speed and key lock in the player.** The speed holds across tracks until it is reset, and the bottom bar shows it while it isn't normal (click to reset). With key lock on away from normal speed the track plays from the audio element, which keeps the pitch, so gapless and crossfade pause until the speed is normal again. DJ mode keeps its own tempo per deck; stem sets play at normal speed.
 
 ## [0.7.2] - 2026-12-12

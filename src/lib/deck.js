@@ -1,11 +1,12 @@
 // The CD deck (docs/plugins/DECKS.md): a front panel over the player, modeled on broadcast CD players. These are its pure
 // parts, tested without a page (tests/deck.test.mjs): time code to the frame, what the display shows, the keypad, the track
-// grid, the varispeed ranges and the level meter. deck-ui.js draws them.
+// grid, the varispeed ranges and the level meter, and (phase 2) the cues: slots, auto cue, review and intro scan. deck-ui.js
+// draws them.
 
 export const FPS = 75;                                   // a CD's frames per second: the display counts to the frame
 export const SEGMENTS = 'abcdefg';
 export const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', ' ': '' };
-export const TIME_MODES = ['elapsed', 'remain', 'total'];
+export const TIME_MODES = ['elapsed', 'remain', 'total', 'cue'];      // cue: the time to the stop cue, when there is one
 export const LEDS = { amber: 'Amber', red: 'Red', green: 'Green', blue: 'Blue' };
 // Varispeed ranges in percent. ±8 is the Technics SL-P1200's, ±10 the Studer D730's; 50 means the wide 50–150 % range.
 export const RANGES = [8, 10, 16, 50];
@@ -22,16 +23,18 @@ export function timecode(s) {
   return [p2(Math.floor(t / 60) % 100), p2(t % 60), p2(f)];
 }
 
-// What the time display shows. `mode`: elapsed | remain (to the end of this track) | total (to the end of the queue).
-// `disc` counts across the queue, the way a CD player's disc time counts across the disc.
-export function shownTime({ pos = 0, dur = 0, mode = 'elapsed', disc = false, before = 0, total = 0 }) {
+// What the time display shows. `mode`: elapsed | remain (to the end of this track) | total (to the end of the queue) | cue
+// (to the stop cue; without one, as remain). `disc` counts across the queue, as a CD player's disc time counts across the disc.
+export function shownTime({ pos = 0, dur = 0, mode = 'elapsed', disc = false, before = 0, total = 0, stop = null }) {
+  if (mode === 'cue' && stop != null) return { secs: Math.max(0, stop - pos), minus: true };
   if (mode === 'total') return { secs: Math.max(0, total - before - pos), minus: true };
-  if (mode === 'remain') return { secs: Math.max(0, disc ? total - before - pos : dur - pos), minus: true };
+  if (mode === 'remain' || mode === 'cue') return { secs: Math.max(0, disc ? total - before - pos : dur - pos), minus: true };
   return { secs: disc ? before + pos : pos, minus: false };
 }
-// The end-of-music warning: the time flashes for the last 15 seconds of a track (Studer: 15 s before the pause).
+// The end-of-music warning: the time flashes for the last 15 seconds before the stop cue, or before the end of the track
+// (Studer: 15 s before the pause).
 export const EOM_SECONDS = 15;
-export const eom = ({ pos, dur, playing }) => !!playing && dur > 0 && dur - pos <= EOM_SECONDS;
+export const eom = ({ pos, dur, playing, stop = null }) => { const end = stop != null && stop > pos ? stop : dur; return !!playing && end > 0 && end - pos <= EOM_SECONDS; };
 
 // Queue durations → the time before the current track and the whole queue (unknown lengths count as 0).
 export function queueTimes(queue, index) {
@@ -80,3 +83,40 @@ export const meterZone = j => (j < 10 ? 'ok' : j < 16 ? 'warn' : 'bad');
 
 // ---- the display's digits: a string → for each character, the segments that light
 export const digits = str => [...str].map(ch => SEG[ch] ?? '');
+
+// ---- cues (phase 2): three per track, kept as timeline notes of kind `cue` with a `slot` (notes.js). `at` is the start cue,
+// `to` the stop cue. Two computers may each have set a slot: the newest note of a slot is the one that counts.
+export const CUE_KIND = 'cue', CUE_SLOTS = [1, 2, 3];
+export function cueSlots(notes) {
+  const out = { 1: null, 2: null, 3: null };
+  for (const n of notes || []) if (n && n.kind === CUE_KIND && n.at != null && CUE_SLOTS.includes(n.slot) && (!out[n.slot] || (n.created || 0) > (out[n.slot].created || 0))) out[n.slot] = n;
+  return out;
+}
+// a position moved past a point between two readings (loops, stop cues and reviews are checked on a timer)
+export const crossed = (prev, pos, t) => prev < t && pos >= t;
+
+// ---- auto cue (Studer, Technics): a new start cue moves to the first sound, a new stop cue to the end of the last sound.
+// The track is read once into a peak per CD frame (1/75 s), so the cue lands on a frame, as the display counts.
+export const AUTO_CUE_DB = [-60, -54, -48, -42, -36], DEFAULT_AUTO_CUE_DB = -48;
+export function envelope(chans, rate) {
+  const a = chans[0], b = chans[1] || a, per = rate / FPS, n = Math.ceil(a.length / per), env = new Float32Array(n);
+  for (let k = 0; k < n; k++) { let pk = 0; for (let i = Math.floor(k * per), e = Math.min(a.length, Math.floor((k + 1) * per)); i < e; i++) { const x = Math.abs(a[i]), y = Math.abs(b[i]); if (x > pk) pk = x; if (y > pk) pk = y; } env[k] = pk; }
+  return env;
+}
+// → seconds, or null when there is no sound that way. dir 1: from `from` onward, the start of the first frame at the level;
+// dir -1: from `from` back, the end of the last frame at the level.
+export function findSound(env, from, db, dir = 1) {
+  const thr = 10 ** (db / 20), k0 = Math.max(0, Math.min(env.length, Math.floor(from * FPS + 1e-6)));
+  if (dir > 0) { for (let k = k0; k < env.length; k++) if (env[k] >= thr) return k / FPS; return null; }
+  for (let k = Math.min(env.length - 1, k0); k >= 0; k--) if (env[k] >= thr) return (k + 1) / FPS; return null;
+}
+
+// ---- review (Studer): start review plays the first seconds from the start cue, end review the last seconds before the stop
+// cue (or the end of the track), 3 s more for each press; then the deck goes back to the start cue, paused.
+export const REVIEW_START = 3, REVIEW_END = 7, REVIEW_MORE = 3;
+export const reviewEndFrom = (stop, presses = 1, start = 0) => Math.max(start, stop - REVIEW_END - REVIEW_MORE * Math.max(0, presses - 1));
+
+// ---- intro scan (Technics music scan, Studer intro mode): the first seconds of each track in turn.
+export const INTRO_SECONDS = 10;
+// → 'play' (keep playing), 'next' (go to `next`), or 'done' (the queue has been round once, or there is nothing next)
+export function scanStep({ pos, next, first }) { if (pos < INTRO_SECONDS) return 'play'; return next == null || next === first ? 'done' : 'next'; }

@@ -8,6 +8,9 @@
 // wall-clock times were read in). Collecting from a source again replaces its entry, so nothing is counted twice.
 // `resume` (added 2026-12-11, additive v1): the place kept in a long recording, { at (seconds; 0 = cleared), dur, ts (ms), player }.
 // The newer `ts` wins whichever record is newer; setting it never moves `updated`.
+// Cue points (added 2026-12-12, additive v1; docs/plugins/DECKS.md): timeline notes of kind `cue` with a `slot` (1–3) set by
+// the CD deck's cue keys: `at` is the start cue and `to`, if set, the stop cue. Merged like any note (by id); the deck uses the
+// newest note of each slot.
 
 import { withLove, mergeLove, LOVED_TAG } from './love-merge.js';
 import { newerResume } from './resume.js';
@@ -112,7 +115,7 @@ export class NotesStore extends EventTarget {
   }
   async setFingerprint(key, fp) { const r = await this.get(key); r.fingerprint = fp; return this._save(r); }
   // A note with `at` (seconds) lives on the timeline; with `to` it covers a range; without either it is a note on the whole recording.
-  async addNote(key, { text, at = null, to = null, kind = 'note' }) { const r = await this.get(key), n = { id: uid(), text, at, to, kind, created: Date.now() }; r.notes.push(n); await this._save(r); return n; }
+  async addNote(key, { text, at = null, to = null, kind = 'note', slot = null }) { const r = await this.get(key), n = { id: uid(), text, at, to, kind, created: Date.now(), ...(slot != null ? { slot } : {}) }; r.notes.push(n); await this._save(r); return n; }
   async editNote(key, id, patch) { const r = await this.get(key), n = r.notes.find(x => x.id === id); if (n) Object.assign(n, patch, { id }); return this._save(r); }
   async removeNote(key, id) { const r = await this.get(key); r.notes = r.notes.filter(x => x.id !== id); return this._save(r); }
   async timeline(key) { return (await this.get(key)).notes.filter(n => n.at != null).sort((a, b) => a.at - b.at); }

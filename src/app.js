@@ -231,7 +231,7 @@ $('#search').oninput = () => { gridLimit = 300; renderAll(); };
 const libs = new Libraries(store), secrets = new Secrets({ invoke: TAURI ? (c, a) => TAURI.core.invoke(c, a) : null, store, explain: (retry, moving) => { store.set('permissionsExplained', true); return explainKeychain(h, retry, moving); } }); lib.scope = libs.active; player.hooks.loadClips = r => lib.loadClips(r);
 let metaChosen; try { metaChosen = new Chosen(SELF || !window.indexedDB ? new MapKV() : new IdbKV('bootleg-metadata', ['chosen'])); } catch { metaChosen = new Chosen(new MapKV()); }      // the release chosen for each album (metadata.js)
 if (TAURI) lib.nativeReader = makeNativeTagReader(() => [...lib._covers.keys()]); else lib.tagPool = makeTagPool();      // desktop: tags are read in Rust; web: in workers
-const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true, nowPanel: 'standard', deckRange: 8, deckTime: 'elapsed', deckDisc: false, deckJog: 'dial', deckJogFast: false, deckLed: 'amber' };
+const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true, nowPanel: 'standard', deckRange: 8, deckTime: 'elapsed', deckDisc: false, deckJog: 'dial', deckJogFast: false, deckLed: 'amber', deckAutoPause: false, deckAutoCue: false, deckAutoCueDb: -48 };
 const settings = { ...DEFAULTS, ...store.get('settings', {}) };
 const themes = initThemes({ h, store, toast, get: () => settings.theme, set: id => { settings.theme = id; applySettings(); } });      // Settings → Appearance
 let cache; try { cache = SELF ? new LibCache('bootleg-selftest-' + Date.now()) : settings.cacheEnabled ? new LibCache() : new NullCache(); } catch { cache = new NullCache(); }
@@ -756,7 +756,7 @@ const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fm
     return () => p.openInComposer(ses, id).then(() => toast('Sent to Composer — it opens there'), e => toast(String(e.message || e), true));
   },
   search: q => { $('#search').value = q; show('tracks'); $('#search').oninput(); }, openQueue: () => { if ($('#queue').hidden) $('#qToggle').click(); } });
-deckUI = initDeck({ player, h, settings, onSettings: patch => { Object.assign(settings, patch); applySettings(); }, isShown: () => view === 'now', root: $('#nowDeck'), switchEl: $('#nowPanelSw'), chip: $('#speedChip') });
+deckUI = initDeck({ player, h, settings, onSettings: patch => { Object.assign(settings, patch); applySettings(); }, isShown: () => view === 'now', root: $('#nowDeck'), switchEl: $('#nowPanelSw'), chip: $('#speedChip'), notes: notes.store, keyOf: trackKey });
 // music videos: linked to tracks across every source; they play (with their own sound) on Now playing
 let videoKV; try { videoKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV('bootleg-videos', ['links']); } catch { videoKV = new MapKV(); }
 const videoLinks = new VideoLinks(videoKV);
@@ -995,5 +995,5 @@ notes.store.addEventListener('change', () => repaintSplitPane());
     if (TAURI) openFromOS().catch(e => toast(String(e), true));        // launched by opening a file: it plays before the library finishes loading
     startLibrary().catch(e => toast(String(e), true));      // and, in every case, the library: from the cache at once, then a look for changes
   }
-  window.__bootleg = { navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
+  window.__bootleg = { deckUI, navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
 })();

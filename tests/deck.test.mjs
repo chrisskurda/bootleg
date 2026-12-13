@@ -1,5 +1,5 @@
 // The CD deck's pure parts (src/lib/deck.js): time code, the display, the keypad, the track grid, varispeed, the meter.
-import { timecode, shownTime, eom, queueTimes, entryDigit, entryNext, entryTarget, grid, rangeLimits, clampSpeed, speedText, pctOf, toDb, meterLit, meterZone, digits, SEG, FPS } from '../src/lib/deck.js';
+import { timecode, shownTime, eom, queueTimes, entryDigit, entryNext, entryTarget, grid, rangeLimits, clampSpeed, speedText, pctOf, toDb, meterLit, meterZone, digits, SEG, FPS, cueSlots, crossed, envelope, findSound, reviewEndFrom, scanStep, INTRO_SECONDS } from '../src/lib/deck.js';
 let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
 const J = JSON.stringify;
 
@@ -38,5 +38,21 @@ const m = meterLit(-6.5, -2.5);
 t('the meter lights up to the level and holds the peak (−2.5 holds on the −3 segment)', m.lit === 13 && m.hold === 16 && meterLit(-Infinity, -Infinity).lit === 0 && meterLit(-Infinity, -Infinity).hold === -1, J(m));
 t('meter zones: green to −12, amber to −4, red above', meterZone(9) === 'ok' && meterZone(10) === 'warn' && meterZone(16) === 'bad');
 t('every digit lights the right segments (8 all, 1 the right side, minus the middle)', SEG[8] === 'abcdefg' && SEG[1] === 'bc' && J(digits('0-')) === J(['abcdef', 'g']) && digits(' ')[0] === '');
+
+// ---- phase 2: cues
+t('time to the stop cue, and as remain without one', shownTime({ pos: 30, dur: 200, mode: 'cue', stop: 45 }).secs === 15 && shownTime({ pos: 30, dur: 200, mode: 'cue', stop: 45 }).minus && shownTime({ pos: 30, dur: 200, mode: 'cue' }).secs === 170);
+t('end of music counts to the stop cue while it is ahead, then to the end of the track', eom({ pos: 31, dur: 200, playing: true, stop: 45 }) && !eom({ pos: 20, dur: 200, playing: true, stop: 45 }) && !eom({ pos: 50, dur: 200, playing: true, stop: 45 }));
+const cs = cueSlots([{ kind: 'cue', slot: 1, at: 5, created: 1 }, { kind: 'cue', slot: 1, at: 9, created: 3 }, { kind: 'cue', slot: 3, at: 2, to: 4, created: 2 }, { kind: 'note', at: 1, slot: 2 }, { kind: 'cue', slot: 7, at: 1 }, { kind: 'cue', slot: 2, at: null }]);
+t('cue slots: the newest cue note of each slot; other notes, other slots and untimed notes are ignored', cs[1].at === 9 && cs[2] === null && cs[3].to === 4, J(cs));
+t('crossing a point between two readings', crossed(9.98, 10.02, 10) && !crossed(10, 10.04, 10) && !crossed(10.1, 10.2, 10) && crossed(3, 12, 10));
+const R = 7500, sig = new Float32Array(R * 3); for (let i = Math.round(R * 1.2); i < Math.round(R * 2.4); i++) sig[i] = 0.5 * Math.sin(i / 3); for (let i = 0; i < sig.length; i++) sig[i] += i % 2 ? 0.0005 : -0.0005;      // hiss at −66 dB
+const env = envelope([sig], R);
+t('the envelope has one peak per CD frame', env.length === 3 * FPS && env[0] < 0.001 && env[Math.round(1.5 * FPS)] > 0.4, String(env.length));
+t('auto cue: a start set in the silence moves forward to the first sound (on a frame)', Math.abs(findSound(env, 0.3, -48, 1) - 1.2) < 1 / FPS + 1e-9, String(findSound(env, 0.3, -48, 1)));
+t('…a start set in the music stays where it is', Math.abs(findSound(env, 1.8, -48, 1) - 1.8) < 1 / FPS + 1e-9);
+t('…a stop set after the music moves back to where the sound ends', Math.abs(findSound(env, 2.9, -48, -1) - 2.4) < 1 / FPS + 1e-9, String(findSound(env, 2.9, -48, -1)));
+t('…the hiss counts as sound only when the level is set below it, and nothing found is null', findSound(env, 0, -70, 1) === 0 && findSound(env, 2.5, -48, 1) === null && findSound(env, 1.1, -48, -1) === null);
+t('end review: 7 s before the stop, 3 s more for each press, never before the start cue', reviewEndFrom(60) === 53 && reviewEndFrom(60, 3) === 47 && reviewEndFrom(10, 2, 4) === 4);
+t('intro scan: play the first seconds, then the next track, and stop once round the queue', scanStep({ pos: INTRO_SECONDS - 1, next: 3, first: 1 }) === 'play' && scanStep({ pos: INTRO_SECONDS, next: 3, first: 1 }) === 'next' && scanStep({ pos: 12, next: 1, first: 1 }) === 'done' && scanStep({ pos: 12, next: null, first: 0 }) === 'done');
 
 console.log(bad ? `\n${bad} FAILED` : '\nall deck tests pass'); process.exit(bad ? 1 : 0);

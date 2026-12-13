@@ -132,7 +132,7 @@ try {
   await pg.waitForFunction(() => /CAFÉ/.test(document.querySelector('#nowDeck .dk-msg').textContent));
   // (a 4 s track is always in the last 15 s, so the time blinks its end-of-music warning: wait for a lit frame)
   const lit = await pg.waitForFunction(() => document.querySelectorAll('#nowDeck .dk-time polygon.on').length > 10, null, { timeout: 3000 }).then(() => true, () => false);
-  const dk0 = await ev(() => { const d = document.getElementById('nowDeck'); return { shown: !d.hidden, cells: d.querySelectorAll('.dk-cell').length, cur: d.querySelector('.dk-cell.cur')?.textContent, off: d.querySelectorAll('.dk-cell.off').length, track: d.querySelectorAll('.dk-row:not(.dk-time) polygon.on').length, saved: JSON.parse(localStorage.getItem('bootleg.settings')).nowPanel }; });
+  const dk0 = await ev(() => { const d = document.getElementById('nowDeck'); return { shown: !d.hidden, cells: d.querySelectorAll('.dk-cal .dk-cell').length, cur: d.querySelector('.dk-cal .dk-cell.cur')?.textContent, off: d.querySelectorAll('.dk-cal .dk-cell.off').length, track: d.querySelectorAll('.dk-row:not(.dk-time) polygon.on').length, saved: JSON.parse(localStorage.getItem('bootleg.settings')).nowPanel }; });
   t('the CD deck: chosen on Now playing, it shows the queue as a track grid, the track and its time code, and is remembered', lit && dk0.shown && dk0.cells === 20 && dk0.cur === '01' && dk0.off === 17 && dk0.track === 16 &&      /* track 01, index 01 */ dk0.saved === 'cd', JSON.stringify({ lit, ...dk0 }));
   await pg.locator('#nowDeck .dk-slider').fill('4');
   const dk1 = await ev(() => { const p = window.__bootleg.player; return { speed: p.speed, rate: p.mode === 'buf' ? p.main.rate : p.audioEl.playbackRate, chip: document.getElementById('speedChip').hidden ? null : document.getElementById('speedChip').textContent }; });
@@ -155,6 +155,40 @@ try {
   await pg.click('#speedChip'); await pg.locator('#nowDeck .dk-key', { hasText: 'Key lock' }).click();
   const dk3 = await ev(() => { const p = window.__bootleg.player; return { speed: p.speed, lock: p.keyLock, chip: document.getElementById('speedChip').hidden }; });
   t('…the bottom bar\'s speed button goes back to normal speed', dk3.speed === 1 && !dk3.lock && dk3.chip, JSON.stringify(dk3));
+  // ---- the deck's cues (phase 2): kept as timeline notes of kind cue; loop, review and auto pause
+  {
+  const cueSt = () => ev(() => { const c = window.__bootleg.deckUI._cues(); return { ...c, cues: Object.fromEntries(Object.entries(c.cues).map(([k, n]) => [k, n && { at: n.at, to: n.to }])) }; });
+  const dkey = name => pg.locator('#nowDeck .dk-key', { hasText: new RegExp('^' + name + '$') });
+  const until = (fn, arg, ms = 6000) => pg.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false);
+  await ev(async () => { await window.__bootleg.player.cue(0, 1.0); });
+  await until(() => { const p = window.__bootleg.player; return p.index === 0 && !p.playing && Math.abs(p.pos() - 1) < 0.02; });
+  await dkey('Cue 1').click(); const c1 = await until(() => { const c = window.__bootleg.deckUI._cues(); return c.active === 1 && Math.abs(c.cues[1]?.at - 1) < 0.02; });
+  const cueNotes = await ev(async () => { const B = window.__bootleg; return (await B.notes.store.get(B.deckUI._cues().key)).notes.filter(n => n.kind === 'cue').map(n => ({ slot: n.slot, at: +n.at.toFixed(2), text: n.text })); });
+  t('deck cues: an empty cue key sets a start cue where the track is, kept as a timeline note of kind cue', c1 && cueNotes.length === 1 && cueNotes[0].slot === 1 && cueNotes[0].at === 1 && cueNotes[0].text === 'Cue 1', JSON.stringify({ c1, cueNotes }));
+  await ev(() => window.__bootleg.player.seek(2.5)); await dkey('Edit stop').click(); await dkey('Cue 1').click();
+  const c2 = await until(() => Math.abs(window.__bootleg.deckUI._cues().cues[1]?.to - 2.5) < 0.02);
+  t('…Edit stop, then the cue key, sets its stop, and the cue shows as a range on the timeline', c2 && await until(() => !!document.querySelector('#timeline .tlrange[title*="Cue 1"]')), JSON.stringify(await cueSt()));
+  if (shots) await pg.screenshot({ path: path.join(shots, 'cd-deck-cues.png') });
+  await ev(() => window.__bootleg.player.seek(0)); await dkey('Cue 1').click(); await dkey('Loop').click(); await ev(() => window.__bootleg.player.play());
+  const lp = await ev(async () => { const p = window.__bootleg.player, idx = new Set(); let last = p.pos(), max = 0, wraps = 0; const t0 = performance.now(); while (performance.now() - t0 < 3500) { await new Promise(r => setTimeout(r, 30)); const x = p.pos(); if (x < last - 0.5) wraps++; max = Math.max(max, x); idx.add(p.index); last = x; } return { max: +max.toFixed(3), wraps, idx: [...idx], playing: p.playing }; });
+  t('…a cue key goes to its start, and Loop plays from the start to the stop, round and round', lp.wraps >= 1 && lp.max < 2.5 + 0.15 && lp.idx.join() === '0' && lp.playing, JSON.stringify(lp));
+  await dkey('Loop').click(); await ev(() => window.__bootleg.player.pause());
+  await dkey('Review start').click(); const rvPlaying = await until(() => window.__bootleg.player.playing, null, 1500);
+  const rv = await until(() => { const p = window.__bootleg.player, c = window.__bootleg.deckUI._cues(); return !c.review && !p.playing && p.index === 0 && Math.abs(p.pos() - 1) < 0.05; }, null, 7000);
+  t('…Review start plays from the start cue, then goes back to it, paused', rvPlaying && rv, JSON.stringify(await cueSt()));
+  await dkey('Auto pause').click(); await dkey('Cue 1').click(); await ev(() => window.__bootleg.player.play());
+  const apStop = await until(() => { const p = window.__bootleg.player; return !p.playing && p.index === 0 && Math.abs(p.pos() - 2.5) < 0.1; }, null, 5000);
+  t('…Auto pause stops at the cue\'s stop', apStop, String(await ev(() => window.__bootleg.player.pos())));
+  await ev(() => { const p = window.__bootleg.player; p.seek(3.0); p.play(); });
+  const apEnd = await until(() => { const p = window.__bootleg.player; return p.autoPause && p.index === 1 && p.item.title === 'Second Quarter' && !p.playing && p.pos() < 0.2; }, null, 6000);
+  t('…and at the end of a track it stops with the next one cued, paused', apEnd, JSON.stringify(await ev(() => { const p = window.__bootleg.player; return { i: p.index, playing: p.playing, pos: p.pos(), auto: p.autoPause }; })));
+  await dkey('Auto pause').click(); t('…and turning it off gives continuous play back', !(await ev(() => window.__bootleg.player.autoPause)));
+  await ev(async () => { await window.__bootleg.player.cue(0); }); await until(() => !!window.__bootleg.deckUI._cues().cues[1]);
+  await dkey('Cue 1').hover(); await pg.mouse.down(); await sleep(800); await pg.mouse.up();
+  const cleared = await until(() => !window.__bootleg.deckUI._cues().cues[1]);
+  const left = await ev(async () => { const B = window.__bootleg; return (await B.notes.store.get(B.deckUI._cues().key)).notes.filter(n => n.kind === 'cue').length; });
+  t('…holding a cue key clears it, and its note', cleared && left === 0, JSON.stringify({ cleared, left }));
+  }
   if (shots) await pg.screenshot({ path: path.join(shots, 'cd-deck.png') });
   await pg.locator('#nowPanelSw button', { hasText: 'Standard' }).click(); t('…and Standard puts the usual Now playing back', await ev(() => document.getElementById('nowDeck').hidden));
   await pg.click('.nav[data-view="tracks"]');

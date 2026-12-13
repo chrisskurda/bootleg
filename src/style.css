@@ -387,6 +387,7 @@ input[type=range].dt-vslider { writing-mode: vertical-lr; direction: rtl; height
 .dk-cal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 8px 0 10px; }
 .dk-cell { height: 20px; border-radius: calc(3px * var(--r, 1)); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: var(--led); }
 .dk-cell.played { color: color-mix(in srgb, var(--led) 45%, transparent); } .dk-cell.off { color: var(--ghost); } .dk-cell.cur { background: var(--led); color: var(--stage); }
+.dk-cues { display: grid; grid-template-columns: auto repeat(3, 22px); justify-content: start; gap: 4px; align-items: center; margin-top: 10px; } .dk-cues .dk-small { margin-right: 4px; } .dk-cell.stop:not(.cur) { box-shadow: inset 0 -2px 0 var(--led); }
 .dk-read { display: flex; flex-direction: column; gap: 8px; min-width: 0; } .dk-legs { display: flex; gap: 12px; flex-wrap: wrap; }
 .dk-digits { display: flex; align-items: flex-end; gap: 20px; } .dk-row { display: flex; gap: 3px; align-items: flex-end; } .dk-time { gap: 4px; margin-left: 6px; }
 .dk-dig { transform: skewX(-7deg); } .dk-dig polygon { fill: var(--ghost); } .dk-dig polygon.on { fill: var(--led); } .dk-dig.sm { width: 24px; height: 42px; } .dk-dig.lg { width: 34px; height: 58px; }
