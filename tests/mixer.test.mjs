@@ -45,4 +45,27 @@ t('a stem set needs a mix or stems', decodable({ kind: 'render', mix: {}, stems:
   const one = q._load({ kind: 'render', title: 'set', stems: [1] }); await q._load({ kind: 'track', title: 'next', src: {} }); clips(); const went = await one;
   t('a track picked while stems were on their way wins', went === false && !decoded.length && q.mode === 'element', JSON.stringify([went, decoded, q.mode]));
 }
+// ---- speed and key lock (the deck's varispeed, docs/plugins/DECKS.md)
+{
+  const { Player } = await import('../src/lib/player.js');
+  const el = () => ({ playbackRate: 1, defaultPlaybackRate: 1, preservesPitch: true, paused: false, currentTime: 0, readyState: 4, play: async function () { this.paused = false; }, pause() { this.paused = true; } });
+  const deck = (pos = 42) => ({ rate: 1, playing: true, pos: () => pos, setRate(r) { this.rate = r; }, pause() { this.playing = false; } });
+  const make = o => Object.assign(Object.create(Player.prototype), { dj: false, speed: 1, keyLock: false, mode: 'element', main: null, video: null, queue: [{ title: 'one', src: {} }], index: 0, _invalidate() {}, _solo() {}, _emit() {}, _commit() {}, transition: { mode: 'gapless' }, _wantPlay: true, plan: null, ...o });
+  const a = el(), v = el(), p = make({ audio: a, audioEl: a, videoEl: v });
+  p.setSpeed(1.034);
+  t('speed sets both media elements, and their default so a new track keeps it', a.playbackRate === 1.034 && a.defaultPlaybackRate === 1.034 && v.playbackRate === 1.034);
+  t('without key lock the pitch moves with the speed, like a deck', a.preservesPitch === false && v.preservesPitch === false);
+  p.setSpeed(3); t('speed stays within 50–150 %', p.speed === 1.5); p.setSpeed(0.1); t('…at both ends', p.speed === 0.5); p.setSpeed(1);
+  const b = el(), D = deck(), q = make({ audio: b, audioEl: b, videoEl: el(), mode: 'buf', main: D });
+  q.setSpeed(0.95); t('on a decoded deck the speed is the deck\'s rate', D.rate === 0.95 && q.mode === 'buf');
+  const r = make({ audio: el(), audioEl: el(), videoEl: el(), dj: true });
+  t('DJ mode refuses it (each deck has its own tempo)', r.setSpeed(1.1) === false && r.speed === 1 && r._rate() === 1);
+  // key lock away from normal speed: the element keeps the track (only it can stretch time)
+  const c = el(), D2 = deck(42), it = { title: 'one', src: {} }, k = make({ audio: c, audioEl: c, videoEl: el(), mode: 'buf', main: D2, queue: [it], _elItem: it });
+  k.speed = 1.05; k.setKeyLock(true); await new Promise(res => setTimeout(res, 0));
+  t('key lock moves a decoded track back onto the element, in place and playing', k.mode === 'element' && c.currentTime === 42 && !D2.playing && !c.paused && c.preservesPitch === true, JSON.stringify({ mode: k.mode, at: c.currentTime }));
+  let promoted = 0; const e2 = el(); e2.currentTime = 10; e2.duration = NaN; const kk = make({ audio: e2, audioEl: e2, videoEl: el(), ctx: { currentTime: 0 }, speed: 1.05, keyLock: true, _promote() { promoted++; } });
+  kk._tick(); t('…and while it is on, a track is not moved onto a deck', promoted === 0);
+  kk.speed = 1; kk._tick(); t('at normal speed key lock changes nothing: tracks move onto decks as usual', promoted === 1);
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall mixer tests pass'); process.exit(bad ? 1 : 0);
