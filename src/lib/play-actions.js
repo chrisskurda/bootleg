@@ -18,7 +18,8 @@ export function playActions(player, { model, toast = () => {}, plural = (n, w) =
   const pick = (list, i, one) => (one ? [list[i]] : list.slice(i)).filter(Boolean);
   return {
     // ▶ buttons, playlists, files opened from the OS: start playing this now.
-    now(list, i = 0, one = false) { if (!list.length) return; if (model() === 'queue') return player.playNow(pick(list, i, one)); return player.playList(list, i); },
+    // `from`: what this was started from, when it is a playlist (player.from)
+    now(list, i = 0, one = false, from = null) { if (!list.length) return; if (model() === 'queue') return player.playNow(pick(list, i, one), 0, from && { ...from, items: list }); return player.playList(list, i, from && { ...from, items: list }); },
     // double-click (or a click, where that is set to play): in queue mode this only adds, unless nothing is playing.
     activate(list, i = 0, one = false) {
       if (!list.length) return; if (model() !== 'queue') return player.playList(list, i);

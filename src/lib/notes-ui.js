@@ -26,7 +26,7 @@ export function stars(h, value, onset) {
   return el;
 }
 
-export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, show, saveText, $, playNow = (ts, i = 0) => player.playList(ts, i), shareOpts = () => SHARE_DEFAULTS, offline = () => null }) {
+export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, show, saveText, $, playNow = (ts, i = 0, from = null) => player.playList(ts, i, from), shareOpts = () => SHARE_DEFAULTS, offline = () => null }) {
   const drafts = new Map(); let backend = given; if (!backend) try { backend = new IdbBackend(); } catch { backend = new MemoryBackend(); }
   const store = new NotesStore(backend), history = new PlayHistory(backend instanceof IdbBackend ? new IdbHistoryBackend() : new MemoryHistoryBackend()), loves = new Loves(store); let cur = null, curKey = null, rangeFrom = null;
   store.addEventListener('rekey', e => history.rekey(e.detail).catch(err => toast('Play history: ' + (err.message || err), true)));
@@ -190,7 +190,7 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
             p.server ? h('button', { class: 'mini', title: hid ? 'Show it in this list again' : 'Hide it from this list (it stays on the server)', onclick: () => { hid ? hidden.delete(p.id) : hidden.add(p.id); lsSet('hiddenPlaylists', [...hidden]); paintPlaylists(); } }, hid ? 'unhide' : 'hide') : del)),
         h('div', { class: 'plsum muted small', onclick: toggle }, sum.artists || (p.items.length ? 'None of its tracks are in the library right now.' : 'Empty.')),
         q && hits.length && !isOpen ? h('div', { class: 'plhits small', onclick: toggle }, h('b', {}, `${hits.length} matching: `), hits.slice(0, 4).map(t => `${t.title}${t.artist ? ' — ' + t.artist : ''}`).join(' · ') + (hits.length > 4 ? ' …' : '')) : '',
-        isOpen ? h('ol', { class: 'pltracks' }, ...ts.map((t, i) => h('li', { class: q && hit.has(t) ? 'hit' : '', title: 'Play from here', ondblclick: () => playNow(ts, i), onclick: () => playNow(ts, i) }, h('span', { class: 'tt' }, t.title), h('span', { class: 'muted' }, t.artist || ''), h('span', { class: 'muted mono small' }, t.duration ? fmt(t.duration) : '')))) : '');
+        isOpen ? h('ol', { class: 'pltracks' }, ...ts.map((t, i) => h('li', { class: q && hit.has(t) ? 'hit' : '', title: 'Play from here', ondblclick: () => playNow(ts, i, plFrom(p)), onclick: () => playNow(ts, i, plFrom(p)) }, h('span', { class: 'tt' }, t.title), h('span', { class: 'muted' }, t.artist || ''), h('span', { class: 'muted mono small' }, t.duration ? fmt(t.duration) : '')))) : '');
     }), found.length > shown.length ? h('button', { class: 'btn', onclick: () => { plLimit += 100; paintPlaylists(); } }, `Show more (${(found.length - shown.length).toLocaleString()} left)`) : '',
       all.length && !found.length ? h('div', { class: 'empty' }, q ? `No playlist has “${q}” in its name or its tracks.` : 'No playlists here.') : '');
     $('#emptyPl').hidden = all.length > 0;
@@ -211,7 +211,8 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
 
   // ---- playlists
   const resolve = p => { const m = byKey(); return p.items.map(k => m.get(k)).filter(Boolean); };
-  async function playPlaylist(p) { const ts = resolve(p); if (!ts.length) { toast('None of this playlist’s tracks are in the library right now', true); return; } if (ts.length < p.items.length) toast(`${p.items.length - ts.length} track(s) not in the library`); playNow(ts); }
+  async function playPlaylist(p) { const ts = resolve(p); if (!ts.length) { toast('None of this playlist’s tracks are in the library right now', true); return; } if (ts.length < p.items.length) toast(`${p.items.length - ts.length} track(s) not in the library`); playNow(ts, 0, plFrom(p)); }
+  const plFrom = p => ({ kind: 'playlist', id: p.id, name: p.name });      // what playback came from (player.from): the CD deck counts across it
   const m3uTrack = t => ({ title: t.title, artist: t.artist, album: t.album, duration: t.duration, path: t.src?.path || t.title });
   const exportM3U = p => saveText(p.name.replace(/[^\w .-]+/g, '_') + '.m3u8', toM3U(p.name, resolve(p).map(m3uTrack)), 'audio/x-mpegurl');
   $('#plSave').onclick = async () => { const name = $('#plName').value.trim() || 'Playlist ' + new Date().toLocaleDateString(); if (!player.queue.length) { toast('The queue is empty — add some tracks first', true); return; } await store.savePlaylist({ name, items: player.queue.map(trackKey) }); $('#plName').value = ''; toast(`Saved “${name}”`); };

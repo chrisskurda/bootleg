@@ -729,7 +729,7 @@ async function saveText(name, text, mime, fullPath) {
   if (TAURI?.dialog && TAURI?.fs?.writeTextFile) { const p = await TAURI.dialog.save({ defaultPath: fullPath || name }); if (!p) return; await TAURI.fs.writeTextFile(p, text); toast('Saved ' + p.split('/').pop()); return; }
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove(); toast('Saved ' + name);
 }
-const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0) => acts.now(ts, i), shareOpts: () => settings, offline: () => offline });
+const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0, from = null) => acts.now(ts, i, false, from), shareOpts: () => settings, offline: () => offline });
 const trackStats = new TrackStats({ history: notes.history, notes: notes.store });
 statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, loves: notes.loves, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
 notes.loves.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } });

@@ -9,6 +9,8 @@
 // Key lock keeps the pitch, which only the element can do (time stretch): while it is on away from normal speed, tracks stay
 // on the element, so they follow each other without gapless or crossfade.
 // Auto pause (the deck's single play, after the Studer D730): at the end of a track the next one is cued, paused.
+// `from` says what playback was started from, when that was a playlist: { kind: 'playlist', id, name, items } (the CD deck
+// counts across it); playing anything else clears it.
 import { StemDeck } from './stems.js';
 import { BufDeck, decodable, fadeGain, matchRate, transitionStart } from './mixer.js';
 
@@ -26,7 +28,7 @@ export class Player extends EventTarget {
     this.audio = new Audio(); this.audio.crossOrigin = 'anonymous'; this.audio.preload = 'auto'; this.deck = new StemDeck(feed);
     this.mode = 'element'; this._failed = new WeakSet(); this._lt = 0; this._sn = 0; this._tok = 0; this._ptok = 0; this._wantPlay = false; this.lastError = ''; this.stemsState = 'none'; this.stemPolicy = 'visualizer'; this.hooks = {}; this.queue = []; this.index = -1; this.order = []; this.shuffle = false; this.repeat = 'off'; this.loading = null;
     this.transition = transitionOf('gapless'); this.plan = null; this.dj = false; this.x = 0; this.auto = null; this._fadingUntil = 0;
-    this.autoPause = false; this.speed = 1; this.keyLock = (() => { try { return localStorage.getItem('bootleg.keyLock') === '1'; } catch { return false; } })();
+    this.autoPause = false; this.from = null; this.speed = 1; this.keyLock = (() => { try { return localStorage.getItem('bootleg.keyLock') === '1'; } catch { return false; } })();
     // the graph: every source → its own fade gain → out (analysed) → volume → [limiter] → bus (extension inserts) → speakers
     this.out = ctx.createGain(); this.vol = ctx.createGain(); this.out.connect(this.vol);
     this.lim = ctx.createDynamicsCompressor(); this.lim.threshold.value = -1.5; this.lim.knee.value = 0; this.lim.ratio.value = 20; this.lim.attack.value = 0.002; this.lim.release.value = 0.12;   // two decks summed must not clip
@@ -58,7 +60,7 @@ export class Player extends EventTarget {
 
   // ---- queue
   _rebuild() { const idx = this.queue.map((_, i) => i); if (this.shuffle) { for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; } const k = idx.indexOf(this.index); if (k > 0) { idx.splice(k, 1); idx.unshift(this.index); } } this.order = idx; }
-  async playList(items, start = 0) { if (this.dj) return this.djLoadIdle(items[start]); this.queue = items.slice(); this.index = Math.max(0, Math.min(start, items.length - 1)); this._rebuild(); await this._playCurrent(); }
+  async playList(items, start = 0, from = null) { if (this.dj) return this.djLoadIdle(items[start]); this.from = from; this.queue = items.slice(); this.index = Math.max(0, Math.min(start, items.length - 1)); this._rebuild(); await this._playCurrent(); }
   _insert(at, items) { this.queue = this.queue.slice(0, at).concat(items, this.queue.slice(at)); }      // not splice(at, 0, ...items): a whole library as arguments overflows the stack (WebKit stops at 65,536)
   // Adds to the queue. Starts playing (and returns true) when there was nothing to continue: an empty queue, or one that ran out.
   enqueue(items, next = false) {
@@ -68,9 +70,9 @@ export class Player extends EventTarget {
     this._invalidate(); this._rebuild(); this._emit(); return false;
   }
   // Plays these at once without throwing the queue away: they go in after the current track, the first of them starts.
-  async playNow(items, start = 0) {
+  async playNow(items, start = 0, from = null) {
     if (!items.length) return; if (this.dj) return this.djLoadIdle(items[Math.max(0, Math.min(start, items.length - 1))]);
-    if (this.index < 0 || !this.queue.length) return this.playList(items, start);
+    if (this.index < 0 || !this.queue.length) return this.playList(items, start, from); this.from = from;
     const at = this.index + 1; this._insert(at, items); this.index = at + Math.max(0, Math.min(start, items.length - 1)); this._rebuild(); await this._playCurrent();
   }
   remove(i) {
@@ -82,6 +84,8 @@ export class Player extends EventTarget {
   setRepeat(v) { this.repeat = v; this._invalidate(); this._emit(); }
   async jump(i) { if (this.dj) return this.djLoadIdle(this.queue[i]); this.index = i; this._rebuild(); await this._playCurrent(); }
   // Loads queue track i paused at `at` seconds, the way a deck cues a track: nothing plays until play(). → false if refused or overtaken.
+  // Makes these the queue with track `start` cued at `at`, paused (the CD deck loading an album or playlist as its disc).
+  async loadList(items, start = 0, at = 0, from = this.from) { if (this.dj || !items.length) return false; this.from = from; this.queue = items.slice(); this.index = Math.max(0, Math.min(start, items.length - 1)); this._rebuild(); return this._cueCurrent(at); }
   async cue(i, at = 0) { if (this.dj || !this.queue[i]) return false; this.index = i; this._rebuild(); return this._cueCurrent(at); }
   async _cueCurrent(at = 0) {      // (the order is kept: auto pause cues the next track of a shuffled queue this way)
     this.ended = false; this._wantPlay = false; const item = this.item;

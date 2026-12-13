@@ -81,4 +81,15 @@ t('a stem set needs a mix or stems', decodable({ kind: 'render', mix: {}, stems:
   let promoted = 0; const e = { currentTime: 10, paused: false, duration: NaN }; const tk = make({ autoPause: true, audio: e, audioEl: e, mode: 'element', ctx: { currentTime: 0 }, transition: { mode: 'gapless' }, _wantPlay: true, plan: null, speed: 1, keyLock: false, video: null, localOut: true, _commit() {}, _promote() { promoted++; } });
   Object.defineProperty(tk, 'playing', { get: () => true }); tk._tick(); t('…and nothing is prepared to follow (no gapless or crossfade)', promoted === 0 && !tk.plan);
 }
+// ---- what playback came from (player.from: the CD deck follows a playlist) and loading a list cued (the deck's disc)
+{
+  const { Player } = await import('../src/lib/player.js');
+  const calls = [], a = { title: 'a' }, b = { title: 'b' }, c = { title: 'c' };
+  const make = o => Object.assign(Object.create(Player.prototype), { dj: false, queue: [], index: -1, order: [], shuffle: false, from: null, _invalidate() {}, _emit() {}, _playCurrent() { calls.push('play ' + this.item?.title); }, _cueCurrent(at) { calls.push('cue ' + this.item?.title + ' ' + at); return true; }, ...o });
+  const p = make({}), pl = { kind: 'playlist', name: 'Mix', items: [a, b] };
+  await p.playList([a, b], 1, pl); t('playing a playlist remembers it', p.from === pl && p.item === b);
+  await p.playList([c], 0); t('…playing anything else forgets it', p.from === null);
+  await p.playNow([a, b], 0, pl); t('…and playing it now (keeping the queue) remembers it too', p.from === pl && p.queue.length === 3 && p.item === a, p.queue.map(x => x.title).join());
+  calls.length = 0; const ok = await p.loadList([b, c], 1, 12); t('loadList makes a list the queue with a track cued, not playing, and keeps where it came from', ok && p.item === c && calls.join() === 'cue c 12' && p.from === pl, calls.join());
+}
 console.log(bad ? `\n${bad} FAILED` : '\nall mixer tests pass'); process.exit(bad ? 1 : 0);
