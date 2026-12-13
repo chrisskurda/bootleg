@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - a *To cue* time display.
 - **Playback speed and key lock in the player.** The speed holds across tracks until it is reset, and the bottom bar shows it while it isn't normal (click to reset). With key lock on away from normal speed the track plays from the audio element, which keeps the pitch, so gapless and crossfade pause until the speed is normal again. DJ mode keeps its own tempo per deck; stem sets play at normal speed.
 
+### Fixed
+- Tests: the stem mixer's "all muted" check left the hats stem playing, so it passed only while hats read quiet against everything played before it in the run. It now mutes every stem, as its name says.
+
 ## [0.7.2] - 2026-12-12
 
 ### Fixed

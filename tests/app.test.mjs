@@ -225,9 +225,10 @@ try {
   await pg.locator('#stemRows .stem').filter({ hasText: 'hats' }).locator('.ms.s').click(); await sleep(400);
   const so = await ev(() => { const d = window.__bootleg.player.deck; return d.stems.map(s => [s.name, +s.fader.gain.value.toFixed(3)]); }); t('solo leaves only that stem audible', so.filter(([, v]) => v > 0.01).map(x => x[0]).join() === 'hats', JSON.stringify(so));
   // mute everything: the mix goes quiet, but each stem's own visual still follows its tap (pre-fader)
-  for (const n of ['hats', 'keys', 'snare', 'sub']) { const row = pg.locator('#stemRows .stem').filter({ hasText: n }); if (n === 'hats') await row.locator('.ms.s').click(); else await row.locator('.ms.m').click(); }
+  for (const n of ['hats', 'keys', 'snare', 'sub']) { const row = pg.locator('#stemRows .stem').filter({ hasText: n }); if (n === 'hats') await row.locator('.ms.s').click(); await row.locator('.ms.m').click(); }      // hats: solo off, then muted like the rest
   await sleep(900); const q = await ev(() => { const A = document.querySelector('#vizStage iframe').contentWindow.__AUDIO; return { mix: A.level, kick: A.stem('kick').level, kickAudible: A.stem('kick').audible, maxStem: Math.max(...A.stems.map(s => s.level)) }; });
   t('all muted: the mix is silent but a muted stem still drives its visual (tap is before the fader)', q.mix < 0.08 && q.maxStem > 0.15 && q.kickAudible === false, JSON.stringify(q));
+  await pg.locator('#stemRows .stem').filter({ hasText: 'hats' }).locator('.ms.m').click();      // hats back as it was before
   await pg.locator('#stemRows .stem').locator('.ms.m.on').first().click(); // unmute one to hear again
   // ---- a visualizer screen (second window) follows the player
   const sp = await pg.context().newPage(); sp.on('pageerror', e => errs.push('screen: ' + e.message)); await sp.goto(`http://127.0.0.1:${PORT}/screen.html`); await sp.waitForFunction(() => document.getElementById('msg').hidden, null, { timeout: 15000 }); await sleep(800);
