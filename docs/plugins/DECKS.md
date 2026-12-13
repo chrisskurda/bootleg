@@ -53,6 +53,16 @@ Facts come from the makers' manuals and guides ([Studer D730/D731 operating inst
 - **Precision:** loops, stops and reviews are checked every 40 ms, so they land within about 40 ms of the cue (more at high speed). Loops exact to the sample need the audio window of phase 3.
 - **Not built:** mid review (its exact behavior on the Studer is still to be read in the manual); cue sequences; keyboard keys for the cues (phase 5).
 
+## The disc: following the album or playlist (owner feedback, 2026-12-12; built)
+The owner: "have the readouts and controls follow either the album or playlist so track numbers and timers are correct". So the deck's disc, what it counts across and moves through, is the album or playlist being played, not the queue.
+- **Follow** (a key on the deck, kept in the settings): *auto* (the default) follows the playlist playback came from, else the track's album; *album*, *playlist* and *queue* choose one. When there is none to follow (a stem set, a track without an album, a playlist that does not hold the track), the deck follows the queue.
+- **An album counts one disc**, as a CD player does: on an album with disc numbers, the disc the track is on.
+- **Readouts:** the track number is the album's track number (from the tags; a playlist's is the place in it), the grid shows the disc's tracks, and disc time, total remaining and the line under the grid (ALBUM, PLAYLIST or QUEUE, elapsed / total) count across the disc.
+- **A length nobody knows yet** shows dashes, not a wrong time. The deck learns a track's length when it plays, for tracks whose tags do not give one (an MP3 without a length header, for one).
+- **Keys:** previous and next, stop pressed twice, the keypad (on an album it takes the track number), intro scan and a click on the grid move through the disc. When the disc is the queue, previous and next are the player's own, so shuffle and repeat work as always.
+- **A track the queue does not hold** is brought in the way *Play* works in Settings → Playing: by default the album or playlist becomes the queue; when you build the queue yourself, the track goes in after the current one and the rest of the queue is kept.
+- **Where playback came from:** the player remembers a playlist played from the Playlists list (`player.from`). It is not kept across a restart; after one, the deck follows the album until the playlist is played again.
+
 ## CD deck: feature map
 *Player* means bootleg's main player; *deck* means `deck-ui.js`; *drive* means native reads from a disc; *notes* means the notes store.
 
@@ -138,3 +148,4 @@ Each phase is tested against generated fixtures and the simulator backends. Noth
 3. **Varispeed starts at ±8%.**
 4. **Pre-emphasis:** rips keep the audio as pressed and carry a tag; playback applies de-emphasis by default, with a switch to turn it off ("good call on emphasis").
 5. **Decks are playback interfaces for the whole app; Rip and Record stay archival.** Turntable and reel-to-reel become later playback panels ("I like your proposals … proceed as proposed").
+6. **The deck follows the album or playlist being played**, so track numbers and times are right (owner feedback, 2026-12-12). The agent chose: *auto* by default, one disc of a multi-disc album, dashes for unknown lengths, and bringing a missing track in the way Settings → Playing says.
