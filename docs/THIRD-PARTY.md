@@ -12,3 +12,9 @@
 ## symphonia (audio decoding)
 
 * Pure Rust, MPL-2.0, used unmodified from crates.io for decoding before conversion (and by the checker and AcoustID plugins).
+
+## Protocols implemented from published descriptions (no code copied)
+
+* **DAAP request validation** (`plugins/daap/daap-logic.js`): the hash old iTunes (4.2 to 6.x) checks on every request, written for bootleg from the algorithm David Hammerton published with libopendaap (2004), as kept in GNOME's libdmapsharing (LGPL-2.1, https://gitlab.gnome.org/GNOME/libdmapsharing). The constants and strings in it are facts of the protocol; the MD5 is our own. Checked against libdmapsharing's own test value.
+* **PEARL, the Rio Karma's network protocol** (`plugins/karma/native/src/pearl.rs`): written for bootleg from Cliff Biffle's protocol notes and libkarma's behaviour (GPL-2.0, https://www.freakysoft.de/libkarma/). No libkarma code is used or linked.
+* **md-5** (MIT/Apache-2.0, crates.io), for the Karma's sign-in; it was already in the app through other crates.

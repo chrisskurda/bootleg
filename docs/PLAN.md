@@ -202,6 +202,12 @@ Owner, 2026-12-03: "I'd like to see if we can get other legacy devices working, 
   - A legacy player whose storage isn't plain files and playlists gets a device handler plugin (spec §6.1) and a hardware log, like the iPod plugin.
   - One that shows up as plain storage needs only a device profile.
 
+### Shares and players on the network: an iTunes share and a Rio Karma (built 2026-12-14, unreleased)
+Owner, 2026-12-14: "could we add a few more unique library sources. One is pretty old school, itunes shared library. Second is obscure but we have access to it now, Rio Karma shared library." Both were on the owner's network and offline at the time. Owner's answers the same day: the iTunes share is **old iTunes (4.x–6.x)**; the Karma is on its **Ethernet dock**, and the source is **read-only**.
+- **Built:** two source plugins, `daap` (JS) and `karma` (JS + native), and in the core the spec's `Media` streams, `api.media.proxy` (a proxy route with request headers), `api.net.browse` (Bonjour), and "Find on this network" on the connect form. Details, limits and the hardware log: [plugins/SHARES.md](plugins/SHARES.md).
+- **Found while researching (sources in SHARES.md):** iTunes 7.0 and later only let iTunes read their shares (a certificate-based check no one has published); iTunes 4.2–6.x use a hash that was published in 2004. The Karma's network protocol (PEARL, TCP 8302, found over SSDP) is documented by libkarma; the *agent notes* above are confirmed for the network route. Neither share answered on 2026-12-14 (no `_daap._tcp` on Bonjour, no SSDP answer for the Karma).
+- **Next, for the owner to choose:** keeping offline copies of, or importing from, either one (today both only stream); the Karma's USB route (OMFS, macOS has no driver); writing play counts back to the Karma (never, unless asked: the rule today is read-only).
+
 ## Performances: live and studio recordings (desktop built 2026-11-27, unreleased; mobile next)
 Amateur recordings of shows and sessions, with setlist, place, taper and lineage, photos, video and the story of the night, built on the live-recording community's own conventions (etree filesets and info files, ffp checksums, the Live Music Archive's fields, MusicBrainz events and setlists) plus a `bootleg.json` sidecar for what bootleg adds. Sharing goes where people already are: LMA / Taper's Section, MusicBrainz, trading sites. Design and slices: [PERFORMANCES.md](PERFORMANCES.md).
 

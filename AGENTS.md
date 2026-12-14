@@ -15,7 +15,7 @@ A music player for large libraries: a web app (`src/`, plain ES modules, no bund
 * **Install / Setup:** `npm install` (CI uses `npm ci`). Tests also need Chrome and `ffmpeg`; the desktop build needs Rust.
 * **Lint & Typecheck:** none yet
 * **Unit Tests:** `npm test` (version check, unit tests, plugin tests, and the browser end-to-end test, as one hand-listed chain)
-* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, `plugins/ipod/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
+* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, `plugins/ipod/native`, `plugins/karma/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
 * **Live Dev Integration Tests:** `scripts/selftest.sh <built app binary>` (headless desktop self-test against generated fixtures and local mock servers); `scripts/linux/test.sh` (the same in a Linux container)
 * **Performance budget:** `npm run perf`
 * **Full Build:** `./build.sh --all`: none yet (gap 19). Today: `scripts/release-build.sh` (the desktop app for this host, with tests, native tests, the self-test and a release manifest in `release/`; on a Mac it also replaces `/Applications/bootleg.app`, `--no-install` skips that); `pwsh scripts/release-build.ps1` on Windows; `npm run release:all` for the whole release set across repositories (`docs/RELEASING.md`). Development builds: `npm run build` (web app into `dist/`), `npx tauri build` (desktop app). Each target's command is in Build targets below.
@@ -100,13 +100,13 @@ They stay where they are; this layer does not restate them.
 | Package / crate names | `bootleg` (npm and Cargo), `bootleg-plugin-api` (`src-tauri/plugin-api`) |
 | Configuration and data directory | the operating system's app-data folder for the identifier; IndexedDB inside the webview. No path is defined in the repository. |
 | Keychain account names | `source/<plugin>/<connection>`, `plugin/<id>/<name>`, `link/identity` (this computer's link key) |
-| Environment variable prefix | `BOOTLEG_` (`BOOTLEG_SELFTEST*`, `BOOTLEG_SECRETS`, `BOOTLEG_CD_*`, `BOOTLEG_CAPTURE_*`, `BOOTLEG_CHECK_OFFLINE`, `BOOTLEG_LAN_LOG`, `BOOTLEG_JELLYFIN_*`, `BOOTLEG_PLEX_URL`); `SELFTEST_ALLOW_NO_AUTOPLAY` is the one without it |
-| Ports | 8800 dev server (loopback, `scripts/serve.mjs`); 8899 Car Thing bridge (the extension dials out); 8897 bootleg-pod players' link (dialled out; found by mDNS `_bootleg-link._tcp`); LAN media server and media proxy take an ephemeral port; 8766 is the stem server's |
+| Environment variable prefix | `BOOTLEG_` (`BOOTLEG_SELFTEST*`, `BOOTLEG_SECRETS`, `BOOTLEG_CD_*`, `BOOTLEG_CAPTURE_*`, `BOOTLEG_CHECK_OFFLINE`, `BOOTLEG_LAN_LOG`, `BOOTLEG_JELLYFIN_*`, `BOOTLEG_PLEX_URL`, `BOOTLEG_DAAP_URL`, `BOOTLEG_DAAP_PASS`); `SELFTEST_ALLOW_NO_AUTOPLAY` is the one without it |
+| Ports | 8800 dev server (loopback, `scripts/serve.mjs`); 8899 Car Thing bridge (the extension dials out); 8897 bootleg-pod players' link (dialled out; found by mDNS `_bootleg-link._tcp`); LAN media server and media proxy take an ephemeral port; 8766 is the stem server's; dialled out to: 3689 iTunes shares (DAAP, found by mDNS `_daap._tcp`), 8302 a Rio Karma's dock (PEARL, found by SSDP `urn:empeg-com:protocol2`) |
 | Tag patterns | `v<x.y.z>` (app); `plugin/<id>/v…` and `ext/<id>/v…` are planned in `docs/UPDATES.md` and not in use |
 | On removable media | `.bootleg/` at the volume root; managed folder default `Music/bootleg` |
 | File formats | `bootleg-stem` (manifest `format`), `.bstem`, `.bsong`, `bootleg-notes` v1 |
 | IndexedDB databases | `bootleg-notes`, `bootleg-plays` (play history), `bootleg-now` |
-| Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `ipod`, `jellyfin`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
+| Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `daap`, `ipod`, `jellyfin`, `karma`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
 
 ## Component version table
 Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enforces any row except the first.
@@ -114,7 +114,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 |---|---|---|---|---|
 | App | 0.6.0 | `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (checked by `scripts/check-version.mjs`) | `CHANGELOG.md` | `v0.6.0` |
 | Plugin spec | 2.0 | `PLUGIN_SPEC` in `src/lib/extensions.js`; `SPEC` in `src-tauri/plugin-api/src/lib.rs` | `docs/PLUGIN-SPEC.md` §1 | none |
-| Nine plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
+| Eleven plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
 | Extension `equalizer` | 0.2.0 | `extensions/equalizer/extension.json` | none | none yet |
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
@@ -131,7 +131,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | stem set | one piece of music delivered as stems plus a mix; one library item | stem render, render, set |
 | plugin | a spec 2.0 package under `plugins/<id>/` | |
 | extension | a spec 1, JS-only add-on under `extensions/<id>/` | spec 1 plugin |
-| source plugin | supplies library tracks (Subsonic, stem server, Jellyfin, Plex) | source, connection |
+| source plugin | supplies library tracks (Subsonic, stem server, Jellyfin, Plex, an iTunes share, a Rio Karma) | source, connection |
 | pack | a visualizer from bootleg-vizualizer | visualizer pack |
 | medium | a paired card or drive, identified by the id in its `device.toml`; **user-facing text says "device"** (owner, 2026-11-28) | card, playback medium, device |
 | player | the hardware a medium is used in | device |
@@ -170,6 +170,12 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
     * The copier opens every file on the iPod read-only (`copy_verified` in `plugins/ipod/native/src/copy.rs`; `device::open` reads only).
     * `imports_from_a_read_only_ipod_and_changes_nothing_on_it` in `plugins/ipod/native/tests/import.rs` imports from a read-only folder and compares every file, byte for byte and time for time. Planting write access fails it (checked 2026-12-03).
     * The eject refusal is `guard::platform().hold` in the import job (`plugins/ipod/native/src/plugin.rs`). The `Hold` value is released by drop: `guard::tests::a_hold_ends_when_dropped_even_after_a_panic` (sim backend). Only a volume's own mount point is held: `a_folder_on_this_macs_own_disk_is_not_held`. The real DiskArbitration refusal is tested by the opt-in `macos_guard_refuses_eject_while_held`, on a throwaway disk image. Planting "approve everything" fails it (checked 2026-12-03).
+* `[SAFE-BOOTLEG-018]` **Reading a Rio Karma never writes to it: bootleg sends only the commands that read, and takes only the read lock.** Owner, 2026-12-14: chose the Karma's Ethernet dock, offered as a read-only network (PEARL) source (`docs/PLAN.md`, "Shares and players on the network"; `docs/plugins/SHARES.md`).
+  * *Enforcement, branch `legacy-sources`:*
+    * `Pearl::send` in `plugins/karma/native/src/pearl.rs` refuses any command outside `READ_ONLY` before a byte goes out; `lock_for_reading` is the only lock request, with lock type `LOCK_READ`.
+    * `pearl::tests::commands_that_could_change_the_karma_never_leave` checks both: every changing command is refused with nothing sent, and the lock request on the wire is the read lock. Adding `WRITE_FILE_CHUNK` to `READ_ONLY`, or asking for `LOCK_WRITE`, fails it (checked 2026-12-14).
+    * `nothing_that_could_change_the_karma_is_ever_sent` in `plugins/karma/native/tests/karma.rs` signs in, reads the details and a file from the simulated Karma (`src/sim.rs`), and requires its counts of changing commands and write locks to be zero.
+    * Not yet checked on a real Karma (`docs/plugins/SHARES.md`, Hardware log).
 
 ## Contract gaps
 Most serious first. All found 2026-11-28 by reading; nothing was run.

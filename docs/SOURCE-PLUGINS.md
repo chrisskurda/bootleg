@@ -16,6 +16,10 @@ export const myService = {
   coverUrl(session, item, px) → url,           // optional
   fetch(session, url, init) → Response,        // optional: authenticated fetch (blob fallback)
   playlists(session) → [{ id, name, owner, items: [itemId] }],  // optional: copies shown in Playlists, refreshed each sync
+  async mediaUrl(session, item) → url,         // optional: what the player loads when a stream must be opened first — a native
+                                               //   stream (api.media.url) or a proxy route with headers (api.media.proxy). Wins over cors: false
+  async discover() → [{ label, detail?, values }],   // optional: services found on this network ("Find on this network" fills
+                                               //   the connect form with `values`); api.net.browse gives Bonjour
   setRating(session, itemId, stars),           // optional: whole stars 0–5; bootleg ratings then sync both ways
   setStarred(session, itemId, on),             // optional: the server's star/favourite ↔ a love in bootleg (the tag "starred")
   halfStars: true,                             // optional: the service keeps half stars (setRating gets 3.5; otherwise whole stars)
@@ -38,6 +42,8 @@ Register it in `src/lib/sources/index.js` (`registerSource(myService)`). That's 
 **As a packaged plugin** (its own version, turned on and off in Settings → Plugins): `plugins/<id>/plugin.json` with `"provides": ["source"]`, and `activate(api)` calls `api.sources.register(source)` and returns its unregister function as `stop` ([PLUGIN-SPEC.md](PLUGIN-SPEC.md)). Jellyfin and Plex (`plugins/jellyfin`, `plugins/plex`, [docs/plugins/SERVERS.md](plugins/SERVERS.md)) work this way; build the source in a plain module (`net` = `api.net.fetch`) so it can be tested in node.
 
 **Music videos:** Items with `kind: 'video'` (title, artist, year, duration, coverId, suffix) become library videos, matched to tracks from every source ([VIDEOS.md](VIDEOS.md)). `streamUrl` must give something a `<video>` element plays: MP4/H.264 + AAC is the safe choice, so ask the server to convert when it can.
+
+**Shares and players on this network:** the iTunes shared library plugin (`plugins/daap`, DAAP) and the Rio Karma plugin (`plugins/karma`, a native part speaking the Karma's PEARL protocol) are read-only sources for things that sit on the home network ([docs/plugins/SHARES.md](plugins/SHARES.md)). Both use `discover` for "Find on this network" and `mediaUrl` for playback: DAAP through the proxy with each request's validation headers, the Karma as a native media stream (plugin spec §5.3 `Media`).
 
 **`cors: false`:** for a server that doesn't allow other web origins (Plex). The desktop app then plays its media through a loopback proxy that adds CORS (`src-tauri/src/proxy.rs`); the web build can't play it.
 
