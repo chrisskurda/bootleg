@@ -24,6 +24,11 @@
 //     async setStarred(session, itemId, on)            // optional: the server's favourite/star ↔ the bootleg tag "starred"
 //     async reportPlay(session, itemId, atMs)          // optional: tell the server of a play (only when the user turned that on)
 //     async rescan(session)                            // optional: ask the server to re-read its files (after bootleg wrote tags)
+//     async mediaUrl(session, item) → URL               // optional: what the player loads, when a stream must be opened first: a
+//                                                         //   native plugin's stream (api.media.url, the Karma) or a proxy route that
+//                                                         //   sends headers (api.media.proxy, an iTunes share). Wins over `cors: false`.
+//     async discover() → [{ label, detail?, values }]     // optional: services found on this network; picking one fills the connect
+//                                                         //   form with `values` (api.net.browse for Bonjour, a plugin's own search)
 //     cors: false                                        // optional: the server doesn't allow other origins (Plex). The desktop app
 //                                                         //   then plays its media through a loopback proxy (src-tauri/src/proxy.rs).
 //     offline: true                                      // optional: the service allows keeping copies on this computer (offline

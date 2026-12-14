@@ -2,12 +2,15 @@
 // its major.minor is the spec version it implements.
 //   Jobs: long-running work on its own thread, reporting over a Tauri Channel, cancellable from JS by id.
 //   Secrets: the OS credential store (`secrets::plugin(id)` for a plugin's own; secrets.rs).
-//   (Media, Paths and Tags from §5.3 join here as their first users arrive.)
+//   Media: streams a native plugin registers and the core serves to <audio> with Range support (media.rs; first user: Karma).
+//   (Paths and Tags from §5.3 join here as their first users arrive.)
 use serde::Serialize;
 use std::{collections::HashMap, sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex, OnceLock}};
 use tauri::ipc::Channel;
 
+pub mod media;
 pub mod secrets;
+pub use media::{media, MediaSource};
 
 pub const SPEC: &str = "2.0";
 

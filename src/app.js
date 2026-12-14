@@ -13,6 +13,7 @@ import { albumKey } from '/lib/album-details.js';
 import { initNotes, trackKey, stars, migrateRemoteKeys } from '/lib/notes-ui.js';
 import { getSource, listSources, registerSource, unregisterSource } from '/lib/sources/index.js';
 import { scanConnection, fromIndexEntry, indexAfterScan, rootKey } from '/lib/sources/remote.js';
+import { findRow } from '/lib/sources/find.js';
 import { RemoteAnnotations } from '/lib/sources/annotations.js'; import { PlaySync, startPlayReporting } from '/lib/sources/play-sync.js';
 import { openTagEditor } from '/lib/tag-editor.js';
 import { TagFiles } from '/lib/tag-files.js';
@@ -306,7 +307,7 @@ let libraryStarted = false;
 async function startLibrary() { libraryStarted = true; await refreshHere(); await restoreFromCache(); if (settings.scanOnStart || (!lib.tracks.length && !lib.renders.length)) await syncAll(true); }
 // A new connection: its secret fields (the source plugin's `secrets`) go to the keychain, the rest is saved with the library.
 async function addConnection(L, p, vals, id = 'c' + Date.now().toString(36), reach = null) {
-  const r = await p.connect(vals), { config, secret } = splitConfig(p, r.config), conn = { id, plugin: p.id, title: r.title, config, reach: reach || suggestReach(config.url || vals.url || '') };
+  const r = await p.connect(vals), { config, secret } = splitConfig(p, r.config), conn = { id, plugin: p.id, title: r.title, config, reach: reach || suggestReach(config.url || config.host || vals.url || vals.host || '') };
   await secrets.setJSON(connKey(conn), secret); libs.addConnection(L.id, conn); return conn;
 }
 async function removeConnection(L, c) { libs.removeConnection(L.id, c.id); await secrets.delete(connKey(c)).catch(e => console.warn('secret', e)); await cache.delIndex(`${c.plugin}:${c.id}`).catch(() => {}); await remoteAnn.forget(c.plugin, c.id); }
@@ -503,7 +504,9 @@ const extApi = (id, meta = {}) => ({
     mine: { get: () => ({ ids: [], variants: {}, ...store.get('headphones.mine', {}) }), set: v => store.set('headphones.mine', v) } },
   ...(meta.kind === 'plugin' ? {
     platform: { ...pluginRuntime, appVersion: pluginRuntime.appVersion || build?.version || '', status: extensions.availability(id).status },
-    net: { fetch: netFetch },
+    net: { fetch: netFetch, ...(TAURI ? { browse: (type, secs) => TAURI.core.invoke('mdns_browse', { service: type, secs }) } : {}) },      // browse: Bonjour, e.g. '_daap._tcp'
+    // media: a native stream's loopback URL (spec §5.3), or a remote URL through the loopback proxy with request headers
+    ...(TAURI ? { media: { url: id => TAURI.core.invoke('media_url', { id }), proxy: (url, headers) => TAURI.core.invoke('media_proxy', { url, headers }) } } : {}),
     sources: { register: p => registerPluginSource(p) },      // returns the function that unregisters it (call it in stop())
     metadata: { register: p => registerProvider(p), lookup: (q, o) => lookupAll(q, o), get providers() { return listProviders().map(p => ({ id: p.id, name: p.name })); } },      // register returns the function that unregisters it (call it in stop())
     ...(TAURI && meta.native && pluginRuntime.native.includes(id) ? { native: nativeApi(TAURI, id) } : {}),
@@ -564,11 +567,12 @@ const reachPick = c => h('select', { 'aria-label': 'Where it can be reached', ti
 function connectForm(L) {
   const wrap = h('div', { class: 'connect' }); if (!formOpen.has(L.id)) { wrap.append(h('button', { class: 'link', id: 'connectOpen-' + L.id, onclick: () => { formOpen.add(L.id); paintSettings(); } }, '＋ Connect a server or service…')); return wrap; }
   const plugins = listSources(), sel = h('select', { 'aria-label': 'Service' }, ...plugins.map(p => h('option', { value: p.id }, p.name))), fields = h('div', { class: 'cfields' }), err = h('div', { class: 'err', role: 'alert' }), vals = {};
-  const draw = () => { const p = getSource(sel.value); fields.replaceChildren(h('div', { class: 'muted small' }, p.description || ''), ...p.fields.map(f => h('label', { class: 'f' }, h('span', {}, f.label + (f.required ? ' *' : '')), h('input', { type: f.type === 'password' ? 'password' : f.type === 'url' ? 'url' : 'text', name: f.key, placeholder: f.placeholder || '', autocomplete: 'off', oninput: e => { vals[f.key] = e.target.value; } }), f.hint ? h('small', { class: 'muted' }, f.hint) : ''))); };
+  const fill = v => { for (const [k, x] of Object.entries(v || {})) { vals[k] = x; const i = fields.querySelector(`input[name="${k}"]`); if (i) i.value = x; } fields.dispatchEvent(new Event('input')); };
+  const draw = () => { const p = getSource(sel.value); fields.replaceChildren(h('div', { class: 'muted small' }, p.description || ''), findRow({ h, plugin: p, fill }), ...p.fields.map(f => h('label', { class: 'f' }, h('span', {}, f.label + (f.required ? ' *' : '')), h('input', { type: f.type === 'password' ? 'password' : f.type === 'url' ? 'url' : 'text', name: f.key, placeholder: f.placeholder || '', autocomplete: 'off', oninput: e => { vals[f.key] = e.target.value; } }), f.hint ? h('small', { class: 'muted' }, f.hint) : ''))); };
   // home network only? suggested from the address (a private IP, .local, one word…) until the person ticks it themselves
   const home = h('input', { type: 'checkbox' }); let touched = false; home.onchange = () => { touched = true; };
   const reachRow = h('label', { class: 'small', style: 'display:block;margin:6px 0' }, home, ' Only reachable on my home network (or a VPN into it): not checked anywhere else, so no errors away from home. Tracks kept offline still play.');
-  fields.addEventListener('input', () => { if (!touched) home.checked = suggestReach(vals.url || '') === 'home'; });
+  fields.addEventListener('input', () => { if (!touched) home.checked = suggestReach(vals.url || vals.host || '') === 'home'; });
   sel.onchange = () => { touched = false; home.checked = false; draw(); }; draw();
   const go = h('button', { class: 'btn primary', onclick: async () => {
     const p = getSource(sel.value); err.textContent = ''; for (const f of p.fields) if (f.required && !vals[f.key]) { err.textContent = `${f.label} is required`; return; }

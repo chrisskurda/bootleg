@@ -416,3 +416,6 @@ button.dk-cell { border: 0; padding: 0; font: inherit; font-weight: 700; font-si
 .dk-foot { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .speedchip { font: 11.5px var(--mono); color: var(--warn-ink); border-color: var(--warn-line); background: var(--warn-bg); }
 @media (max-width: 1180px) { .dk-disp { grid-template-columns: 150px minmax(0, 1fr); } .dk-met { grid-column: 1 / -1; } }
+/* "Find on this network" on the connect form (src/lib/sources/find.js) */
+.cfind { margin: 4px 0 8px; }
+.cfound .btn { margin: 4px 6px 0 0; }

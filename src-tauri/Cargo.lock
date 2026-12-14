@@ -442,6 +442,7 @@ dependencies = [
  "bootleg-sync",
  "if-addrs",
  "lofty",
+ "mdns-sd",
  "mp3lame-encoder",
  "rusb",
  "serde",

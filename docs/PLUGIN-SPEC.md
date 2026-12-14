@@ -5,11 +5,11 @@ Status: **draft, partly implemented** (2026-11-26). The first plugin built on it
 **Implemented so far:**
 - the manifest and `plugins/` packages (§2, §3), and the platform levels and confirmation (§4)
 - native code compiled in behind a Cargo feature, and the capability added at run time (§5.1, §5.4)
-- `bootleg-plugin-api` with `SPEC`, `Jobs` and `secrets` (§5.3)
+- `bootleg-plugin-api` with `SPEC`, `Jobs`, `secrets` and `Media` (§5.3; `Media` since 2026-12-14, first used by the Rio Karma plugin: streams are served at `/s/<id>` on the loopback media proxy; serving them to cast targets through the LAN media server is not built yet)
 - these parts of §6: `api.platform`, `api.native.invoke`/`job`, `api.net.fetch`, `api.secrets`, `api.ui.openExternal`, `api.metadata.register` / `lookup` / `providers` (album lookups, the album pane and the tag editor), `api.dialog.folder`, `api.listening` (2026-12-04), `api.library.import`/`annotate` (with `removeTags`, and since 2026-12-03 `rating` and `plays`)/`defects.clear`/`roots`, `api.devices.volumes` (2026-12-03), `secret` settings, and defects (stored, timeline bands, the ⚠ badge, `has:defects`)
 - the desktop self-test scenario (§7.3)
 
-**Not implemented yet:** `Media`, `Paths`, `Tags` (§5.3), `api.native.on`, `api.sources.attach`, `api.outputs.register`, metadata queries of kind `recording`, `api.media`, `api.devices.register`, `api.transcode`, and the *Damaged* smart list. The built-in portable player sync is the first user of the `device` kind (§6.1), and §9 is the draft of **2.1**.
+**Not implemented yet:** `Paths`, `Tags` (§5.3), `api.native.on`, `api.sources.attach`, `api.outputs.register`, metadata queries of kind `recording`, `api.devices.register`, `api.transcode`, and the *Damaged* smart list. The built-in portable player sync is the first user of the `device` kind (§6.1), and §9 is the draft of **2.1**.
 
 Spec 1 is what exists today: JS-only extensions ([EXTENSIONS.md](EXTENSIONS.md)) plus the source and output contracts that are compiled into the app ([SOURCE-PLUGINS.md](SOURCE-PLUGINS.md)). Spec 2.0 keeps all of that working and adds:
 
@@ -155,7 +155,9 @@ Spec 2.0 adds:
 | `api.outputs.register(output)` | the existing output contract |
 | `api.metadata.lookup(query)` → `{ candidates, errors }`, `api.metadata.providers` | ask every registered provider (as the album pane does), for a plugin that needs titles, like the Record plugin |
 | `api.metadata.register(provider) → unregister` | a **metadata provider** (call `unregister` in `stop()`): `{ id, name, lookup(query, { signal }) → Candidate[] }`, shapes in `src/lib/metadata.js`. Lookups only happen when the user asks (*Find details online…*); the release they pick is remembered per album. `query.kind` is one of `disc` (TOC / disc ids), `album`, `recording`. A Candidate's facts feed the album-details merge (`src/lib/album-details.js`) with the provider as their source chip, and are offered to the tag editor |
-| `api.media.url(streamId)` | a URL `<audio>` can play for a stream the native side registered |
+| `api.media.url(streamId)` | a URL `<audio>` can play for a stream the native side registered (implemented 2026-12-14). Desktop only |
+| `api.media.proxy(url, headers)` | *(additive, 2026-12-14)* a loopback URL that streams a remote `http(s)` URL with CORS and sends these request headers with every request (an iTunes share wants its validation headers on the song request). `Host`, `Range` and hop-by-hop headers are refused. Desktop only |
+| `api.net.browse(type, secs)` | *(additive, 2026-12-14)* services of a Bonjour type found on this network (`'_daap._tcp'`): `[{ name, host, addrs, port, txt }]`. It only listens; nothing is announced. Desktop only |
 | `api.library.import(paths, { provenance, notes, tags, defects, rating, plays })` | adds files the plugin wrote (inside a library folder) to the library at once, without waiting for a rescan, together with their provenance, notes and tags. `defects` is described under *Defects* below |
 | `api.dialog.folder({ title })` | the desktop folder picker. The picked folder is added to the file scope |
 | `api.devices.register(handler)` | a **device handler** for a kind of portable player (§6.1) |
@@ -179,7 +181,7 @@ Defects are stored alongside notes, keyed by the recording, and the library show
 
 A plugin can clear a recording's defects (`api.library.defects.clear(path)`). It does this when a later re-rip or repair fixes the damage.
 
-The browser build exposes the same API without `api.native`, `api.media`, `api.dialog`, `api.devices` and `api.transcode`. Plugins test for them instead of checking the OS.
+The browser build exposes the same API without `api.native`, `api.media`, `api.net.browse`, `api.dialog`, `api.devices` and `api.transcode`. Plugins test for them instead of checking the OS.
 
 ### 6.1 Device handlers
 Syncing to portable players (USB-storage players, SD cards, bootleg-pod devices) is a core feature. Its on-device format (the `.bootleg/` folder: `device.toml`, manifest, journal, outbox) is specified in bootleg-pod's [`contracts/device_format.md`](../../bootleg-pod/contracts/device_format.md). The core owns everything that is the same for every player:
