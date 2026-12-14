@@ -1,0 +1,15 @@
+{
+  "spec": "2.0",
+  "id": "daap",
+  "name": "iTunes shared library",
+  "version": "0.1.0",
+  "description": "Music shared over the network by iTunes 4.x–6.x (\"Share my library on my local network\") or a DAAP server such as OwnTone: find shares here, browse, play and see their playlists. Read-only. iTunes 7 and later only let iTunes in.",
+  "entry": "index.js",
+  "provides": ["source"],
+  "platforms": {
+    "macos":   { "status": "experimental" },
+    "linux":   { "status": "experimental" },
+    "windows": { "status": "experimental" },
+    "web":     { "status": "unavailable", "why": "DAAP shares don't allow other web origins and need headers a browser's player can't send." }
+  }
+}
