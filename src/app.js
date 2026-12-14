@@ -839,6 +839,24 @@ async function selfTestPlex() {
   await player.watch(v); await waitFor(() => player.video && player.playing && player.pos() > 0.7 && player.videoEl.videoWidth > 0, 15000); out.videoPeak = await peakNow();
   out.ok = out.proxied && out.trackPeak > 0.1 && out.videoPeak > 0.1; player.pause(); return out;
 }
+// An iTunes share (tests/mock-daap.mjs: it checks every request's validation, as iTunes 4.5–6.x do) and a simulated Rio
+// Karma (plugins/karma/native/examples/sim.rs): connect, scan, play one track (through the proxy with its headers / as
+// a native media stream) and hear it; the playlists arrive too.
+async function selfTestShares() {
+  const one = async (kind, make, vals, title) => {
+    const at = await TAURI.core.invoke('selftest_share', { kind }); if (!at) return { skipped: 'no mock' };
+    if (!getSource(kind)) registerSource(await make());
+    const L = libs.target(), conn = await addConnection(L, getSource(kind), vals(at), kind + 'st'), r = await syncConnection(conn, L), o = { ok: false, total: r.total };
+    const t = lib.tracks.find(x => x.src.remote?.plugin === kind && x.title === title); if (!t) return { ...o, error: 'no tracks' };
+    o.playlists = (await getSource(kind).playlists(getSource(kind).session(fullConfig(secrets, conn)))).map(p => `${p.name}:${p.items.length}`).join(',');
+    await player.playList([t], 0); await waitFor(() => player.playing && player.pos() > 0.7, 20000);
+    o.src = (player.audio.src.match(/\/(p|s)\/[0-9a-f]{32}$/) || [])[1] || player.audio.src.slice(0, 40); o.peak = await peakNow(); player.pause();
+    o.ok = r.total >= 1 && o.peak > 0.1 && o.src === (kind === 'karma' ? 's' : 'p') && /:\d/.test(o.playlists); return o;
+  };
+  const daap = await one('daap', async () => (await import('/plugins/daap/daap-logic.js')).daap(netFetch, { proxy: (url, headers) => TAURI.core.invoke('media_proxy', { url, headers }) }), at => ({ host: at }), 'Shared 1').catch(e => ({ error: String(e?.message || e) }));
+  const karma = !pluginRuntime.native.includes('karma') ? { skipped: 'not in this build' } : await one('karma', async () => (await import('/plugins/karma/karma-logic.js')).karma(nativeApi(TAURI, 'karma'), { media: id => TAURI.core.invoke('media_url', { id }) }), at => ({ host: at }), 'karma1').catch(e => ({ error: String(e?.message || e) }));
+  return { daap, karma };
+}
 async function selfTestCapture() {
   if (!pluginRuntime.native.includes('capture')) return { skipped: 'not in this build' };
   const n = nativeApi(TAURI, 'capture'), bi = await n.invoke('backend_info'); if (bi.backend !== 'sim') return { skipped: 'backend ' + bi.backend };
@@ -945,6 +963,7 @@ async function selfTest(dir) {
     out.ipod = await selfTestIpod(dir).catch(e => ({ error: String(e?.message || e) }));
     out.video = await selfTestVideo().catch(e => ({ error: String(e?.message || e) }));
     out.plex = await selfTestPlex().catch(e => ({ error: String(e?.message || e) }));
+    out.shares = await selfTestShares().catch(e => ({ error: String(e?.message || e) }));
     // syncing to a player: pair a card folder that already holds a file of the user's, mirror one track and a playlist onto it,
     // then mirror nothing — bootleg's copy goes, the user's file stays (the shell checks the files on disk afterwards)
     try {

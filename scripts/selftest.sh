@@ -6,7 +6,7 @@ set -euo pipefail
 # GNU `timeout` is not on stock macOS (nor on GitHub's macOS runners): use it when there, else a small portable stand-in
 run_timeout() { local s=$1; shift; if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"; else "$@" & local p=$!; ( sleep "$s"; kill "$p" 2>/dev/null ) & local k=$!; wait "$p"; local rc=$?; kill "$k" 2>/dev/null || true; return $rc; fi; }
 BIN="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; cd "$(dirname "$0")/.."
-T="$(mktemp -d)"; trap 'kill ${MOCK:-} ${DLNA:-} ${PLEX:-} 2>/dev/null || true; wait ${MOCK:-} ${DLNA:-} ${PLEX:-} 2>/dev/null || true; rm -rf "$T"' EXIT; mkdir -p "$T/L/A" "$T/S"
+T="$(mktemp -d)"; trap 'kill ${MOCK:-} ${DLNA:-} ${PLEX:-} ${DAAPM:-} ${KARMA:-} 2>/dev/null || true; wait ${MOCK:-} ${DLNA:-} ${PLEX:-} ${DAAPM:-} ${KARMA:-} 2>/dev/null || true; rm -rf "$T"' EXIT; mkdir -p "$T/L/A" "$T/S"
 mkdir -p "$T/card/Music/bootleg/Tester" && echo mine > "$T/card/Music/bootleg/Tester/mine.txt"   # a card with a file of the user's on it (device sync must leave it alone)
 ffmpeg -v error -y -f lavfi -i color=c=0xcc5533:s=200x200:d=1 -frames:v 1 "$T/c.png"
 ffmpeg -v error -y -f lavfi -i sine=frequency=330:duration=6 -i "$T/c.png" -map 0:a -map 1:v -c:a flac -c:v mjpeg -disposition:v attached_pic -metadata title="Self Test" -metadata artist=Tester "$T/L/A/st.flac"
@@ -22,6 +22,15 @@ mkdir -p "$T/V"; for f in "$T/L/A/Tester - Self Test (Official Video).mp4" "$T/V
 node tests/mock-plex.mjs "$T/S/s1.flac" "$T/V/plex.mp4" "$T/c.png" > "$T/plex.log" & PLEX=$!
 for _ in $(seq 1 30); do grep -q 'plex:' "$T/plex.log" && break; sleep 0.2; done
 export BOOTLEG_SELFTEST_PLEX="$(sed 's/plex: //' "$T/plex.log")"
+# shares: an iTunes share (mock: checks the validation on every request, as iTunes 4.5–6.x do) and a simulated Rio Karma
+node tests/mock-daap.mjs "$T/S/s1.flac" "$T/S/s2.flac" > "$T/daap.log" & DAAPM=$!
+for _ in $(seq 1 30); do grep -q 'daap:' "$T/daap.log" && break; sleep 0.2; done
+export BOOTLEG_SELFTEST_DAAP="$(sed 's/daap: //' "$T/daap.log")"
+mkdir -p "$T/K" && ffmpeg -v error -y -f lavfi -i sine=frequency=440:duration=6 -c:a flac "$T/K/karma1.flac"
+cargo build -q --example sim --manifest-path plugins/karma/native/Cargo.toml
+plugins/karma/native/target/debug/examples/sim "$T/K/karma1.flac" > "$T/karma.log" & KARMA=$!
+for _ in $(seq 1 30); do grep -q 'karma:' "$T/karma.log" && break; sleep 0.2; done
+export BOOTLEG_SELFTEST_KARMA="$(sed 's/karma: //' "$T/karma.log")"
 node tests/mock-dlna.mjs "$T/dlna.log" > "$T/dlna.out" & DLNA=$!
 for _ in $(seq 1 30); do grep -q 'dlna:' "$T/dlna.out" && break; sleep 0.2; done
 export BOOTLEG_SELFTEST_DLNA="$(sed 's/dlna: //' "$T/dlna.out")"
@@ -51,5 +60,8 @@ if (!(r.capture && (r.capture.ok || r.capture.skipped))) bad.push("capture: " + 
 if (!(r.ipod && (r.ipod.ok || r.ipod.skipped === "not in this build"))) bad.push("ipod: " + JSON.stringify(r.ipod));
 if (!skip && !(r.video && r.video.ok)) bad.push("video: " + JSON.stringify(r.video));
 if (!skip && !(r.plex && r.plex.ok)) bad.push("plex: " + JSON.stringify(r.plex));
+const sh = r.shares || {};
+if (!skip && !(sh.daap && sh.daap.ok)) bad.push("daap: " + JSON.stringify(sh.daap || r.shares));
+if (!skip && !(sh.karma && (sh.karma.ok || sh.karma.skipped === "not in this build"))) bad.push("karma: " + JSON.stringify(sh.karma || r.shares));
 const fs = require("fs"), card = process.argv[3]; if (!(fs.readFileSync(card + "/Music/bootleg/Tester/mine.txt", "utf8").trim() === "mine" && fs.existsSync(card + "/.bootleg/device.toml") && !fs.existsSync(card + "/Music/bootleg/Playlists/Road.m3u8"))) bad.push("device sync touched the wrong files");
 if (bad.length) { console.error("SELF-TEST FAILED:", bad.join(", "), r.error || ""); process.exit(1); } console.log("self-test passed");' "$T/out.json" "$T/dlna.log" "$T/card"
