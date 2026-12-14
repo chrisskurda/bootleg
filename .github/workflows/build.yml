@@ -83,7 +83,9 @@ jobs:
         run: cargo test --manifest-path plugins/capture/native/Cargo.toml
       - name: AcoustID fingerprint tests
         run: cargo test --manifest-path plugins/acoustid/native/Cargo.toml
-      - name: Plugin API tests (jobs, secrets)
+      - name: Rio Karma tests (the read-only PEARL client against the simulated Karma)
+        run: cargo test --manifest-path plugins/karma/native/Cargo.toml
+      - name: Plugin API tests (jobs, secrets, media streams)
         run: cargo test --manifest-path src-tauri/plugin-api/Cargo.toml
       - name: Device sync tests (vendored bootleg-sync; its home repository has no CI, so this is where it runs on each OS)
         run: cargo test --manifest-path vendor/bootleg-sync/Cargo.toml

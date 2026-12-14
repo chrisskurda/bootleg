@@ -439,6 +439,7 @@ dependencies = [
  "bootleg-plugin-cd",
  "bootleg-plugin-checker",
  "bootleg-plugin-ipod",
+ "bootleg-plugin-karma",
  "bootleg-sync",
  "if-addrs",
  "lofty",
@@ -561,6 +562,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tauri",
+ "tauri-plugin",
+]
+
+[[package]]
+name = "bootleg-plugin-karma"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bootleg-plugin-api",
+ "md-5",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-plugin",
 ]

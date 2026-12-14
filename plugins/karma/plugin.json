@@ -1,0 +1,16 @@
+{
+  "spec": "2.0",
+  "id": "karma",
+  "name": "Rio Karma",
+  "version": "0.1.0",
+  "description": "The music on a Rio Karma docked on this network (its Ethernet dock): find it here, browse, play, its playlists and play counts. Read-only: nothing is ever written to the Karma.",
+  "entry": "index.js",
+  "provides": ["source"],
+  "platforms": {
+    "macos":   { "status": "experimental", "arch": ["aarch64", "x86_64"] },
+    "linux":   { "status": "experimental" },
+    "windows": { "status": "experimental" },
+    "web":     { "status": "unavailable", "why": "A browser can't open the Karma's network connection." }
+  },
+  "native": { "crate": "native", "feature": "plugin-karma" }
+}

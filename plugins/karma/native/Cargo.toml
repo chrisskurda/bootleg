@@ -1,0 +1,23 @@
+[package]
+name = "bootleg-plugin-karma"
+version = "0.1.0"
+description = "bootleg Rio Karma plugin: a docked Rio Karma's music over its network protocol (PEARL), read-only (plugin spec 2.0)"
+license = "MIT"
+edition = "2021"
+publish = false
+links = "bootleg-karma"
+
+[features]
+tauri = ["dep:tauri", "dep:bootleg-plugin-api", "dep:tauri-plugin", "dep:base64", "dep:serde_json"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
+base64 = { version = "0.22", optional = true }
+# MIT/Apache-2.0: the Karma's sign-in is an MD5 of its salt and the password (already in the app through other crates).
+md-5 = "0.10"
+tauri = { version = "2", optional = true }
+bootleg-plugin-api = { path = "../../../src-tauri/plugin-api", optional = true }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"], optional = true }
