@@ -12,7 +12,7 @@ param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
-$NativeTestManifests = @('plugins/cd/native', 'plugins/checker/native', 'plugins/capture/native', 'plugins/acoustid/native', 'src-tauri/plugin-api')
+$NativeTestManifests = @('src-tauri/features/cd', 'plugins/checker/native', 'src-tauri/features/capture', 'plugins/acoustid/native', 'src-tauri/plugin-api')
 $Out = 'release'
 $ManifestPath = Join-Path $Out 'release-manifest.json'
 $Version = (Get-Content package.json -Raw | ConvertFrom-Json).version

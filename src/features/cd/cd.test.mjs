@@ -1,4 +1,4 @@
-// node plugins/cd/cd.test.mjs — the CD plugin's page logic (the native part has its own tests: cargo test in native/).
+// node src/features/cd/cd.test.mjs — the CD page's logic (the native part has its own tests: cargo test in src-tauri/features/cd).
 import assert from 'node:assert/strict';
 import { mbDiscUrl, releaseChoices, metaFromRelease, blankMeta, findOffset, annotations } from './cd-logic.js';
 

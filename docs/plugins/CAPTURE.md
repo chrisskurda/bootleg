@@ -1,6 +1,6 @@
 # Record plugin (vinyl and tape)
 
-`plugins/capture`: a JS page plus a native part (`plugins/capture/native`, crate `bootleg-plugin-capture`, Cargo feature `plugin-capture`), plugin spec 2.0. Its own version and [CHANGELOG](../../plugins/capture/CHANGELOG.md). Desktop only. It is experimental until it has been used with real decks and interfaces (hardware log below).
+`src/features/capture`: a JS page plus a native part (`src-tauri/features/capture`, crate `bootleg-plugin-capture`, Cargo feature `plugin-capture`), plugin spec 2.0. Its own version and [CHANGELOG](../../plugins/capture/CHANGELOG.md). Desktop only. It is experimental until it has been used with real decks and interfaces (hardware log below).
 
 ## Using it
 Turn it on in *Settings → Plugins*. On the **Record** page:
@@ -44,12 +44,12 @@ macOS asks for permission to use the input the first time (the app's `Info.plist
 - Recordings over 4 GB (the WAV limit: about 3 hours of 96 kHz stereo).
 
 ## Testing
-- `cargo test --manifest-path plugins/capture/native/Cargo.toml`:
+- `cargo test --manifest-path src-tauri/features/capture/Cargo.toml`:
   - clicks found and repaired (at least 90% of injected clicks, repaired to within 0.08 of the original), with none found in clean music or on drum hits
   - splits on a constructed side
   - a whole side recorded from the simulated turntable, split and saved, with tags and 24-bit FLAC checked; and a cancelled recording deleted
 - `cargo test … -- --ignored list_system_inputs` lists the real inputs. It opens nothing.
-- `node plugins/capture/capture.test.mjs` covers splits, numbering, titles from a release (side B), provenance, and the page's flow with a mocked native side.
+- `node src/features/capture/capture.test.mjs` covers splits, numbering, titles from a release (side B), provenance, and the page's flow with a mocked native side.
 - The desktop self-test records a simulated side in the real app, saves it, imports it and deletes the raw recording.
 
 ## Hardware log

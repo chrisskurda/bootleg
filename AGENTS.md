@@ -8,14 +8,14 @@
 **Project contract:** `projects/bootleg.md` in the same `agents.md` repository (since 2026-12-04): every version of bootleg across its repositories with its tier, the build hosts, the home of each shared spec, and the project's decisions. It is kept there, not here, because this repository is public.
 
 ## What this is
-A music player for large libraries: a web app (`src/`, plain ES modules, no bundler) that also runs as a desktop app through Tauri 2 (`src-tauri/`, Rust) on macOS, Linux, and Windows. It plays ordinary files and stem sets, hosts visualizer packs from the vendored bootleg-vizualizer, syncs to portable players through the vendored `bootleg-sync` crate, and loads plugins (`plugins/`, spec 2.0 draft) and spec 1 extensions (`extensions/`). State as of commit `a022fdb` (2026-11-28): app version 0.6.0 is the last tag; a large `[Unreleased]` section sits on `main`. **Production** is the public repository on the public host and the desktop builds its CI attaches to `v*` tags; a push to `origin` reaches the public host at once (see Kickoff answers).
+A music player for large libraries: a web app (`src/`, plain ES modules, no bundler) that also runs as a desktop app through Tauri 2 (`src-tauri/`, Rust) on macOS, Linux, and Windows. It plays ordinary files and stem sets, hosts visualizer packs from the vendored bootleg-vizualizer, syncs to portable players through the vendored `bootleg-sync` crate, and loads plugins (`plugins/`, spec 2.0 draft) and spec 1 extensions (`extensions/`). Parts a person can turn off but that are core code (CD, Record, Equalizer) live in `src/features/` with their Rust parts in `src-tauri/features/`; the model is `docs/PLUGIN-SPEC.md` §0. State as of commit `a022fdb` (2026-11-28): app version 0.6.0 is the last tag; a large `[Unreleased]` section sits on `main`. **Production** is the public repository on the public host and the desktop builds its CI attaches to `v*` tags; a push to `origin` reaches the public host at once (see Kickoff answers).
 
 ## Quick Command Matrix
 *Run from the repository root. There is no Makefile; `package.json` scripts are the task runner.*
 * **Install / Setup:** `npm install` (CI uses `npm ci`). Tests also need Chrome and `ffmpeg`; the desktop build needs Rust.
 * **Lint & Typecheck:** none yet
 * **Unit Tests:** `npm test` (version check, unit tests, plugin tests, and the browser end-to-end test, as one hand-listed chain)
-* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path plugins/cd/native/Cargo.toml`, the same for `plugins/checker/native`, `plugins/capture/native`, `plugins/acoustid/native`, `plugins/ipod/native`, `plugins/karma/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
+* **Native tests (run by CI, not by `npm test`):** `cargo test --manifest-path src-tauri/features/cd/Cargo.toml`, the same for `src-tauri/features/capture`, `plugins/checker/native`, `plugins/acoustid/native`, `plugins/ipod/native`, `plugins/karma/native`, and `cargo test --manifest-path src-tauri/plugin-api/Cargo.toml`
 * **Live Dev Integration Tests:** `scripts/selftest.sh <built app binary>` (headless desktop self-test against generated fixtures and local mock servers); `scripts/linux/test.sh` (the same in a Linux container)
 * **Performance budget:** `npm run perf`
 * **Full Build:** `./build.sh --all`: none yet (gap 19). Today: `scripts/release-build.sh` (the desktop app for this host, with tests, native tests, the self-test and a release manifest in `release/`; on a Mac it also replaces `/Applications/bootleg.app`, `--no-install` skips that); `pwsh scripts/release-build.ps1` on Windows; `npm run release:all` for the whole release set across repositories (`docs/RELEASING.md`). Development builds: `npm run build` (web app into `dist/`), `npx tauri build` (desktop app). Each target's command is in Build targets below.
@@ -106,7 +106,7 @@ They stay where they are; this layer does not restate them.
 | On removable media | `.bootleg/` at the volume root; managed folder default `Music/bootleg` |
 | File formats | `bootleg-stem` (manifest `format`), `.bstem`, `.bsong`, `bootleg-notes` v1 |
 | IndexedDB databases | `bootleg-notes`, `bootleg-plays` (play history), `bootleg-now` |
-| Plugin and extension ids | `acoustid`, `capture`, `cd`, `checker`, `daap`, `ipod`, `jellyfin`, `karma`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`, `equalizer` |
+| Plugin and extension ids | `acoustid`, `checker`, `daap`, `ipod`, `jellyfin`, `karma`, `musicbrainz`, `plex`, `scrobble`; `bridge-thing`. Core features (`src/features/`): `cd`, `capture`, `equalizer`; the Tauri plugin and Cargo feature names of the first two (`bootleg-cd`, `plugin-cd`, …) did not change. |
 
 ## Component version table
 Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enforces any row except the first.
@@ -114,9 +114,8 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 |---|---|---|---|---|
 | App | 0.6.0 | `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (checked by `scripts/check-version.mjs`) | `CHANGELOG.md` | `v0.6.0` |
 | Plugin spec | 2.0 | `PLUGIN_SPEC` in `src/lib/extensions.js`; `SPEC` in `src-tauri/plugin-api/src/lib.rs` | `docs/PLUGIN-SPEC.md` §1 | none |
-| Eleven plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
+| Nine plugins | 0.1.0 each | `plugins/<id>/plugin.json` | `plugins/<id>/CHANGELOG.md` | none yet |
 | Extension `bridge-thing` | 0.2.0 | `extensions/bridge-thing/extension.json` | none | none yet |
-| Extension `equalizer` | 0.2.0 | `extensions/equalizer/extension.json` | none | none yet |
 | Vendored bootleg-vizualizer | 0.10.1 | `vendor/bootleg-vizualizer/VERSION` | its own | annotated tag `v0.10.1` upstream (local, not pushed, 2026-11-28) |
 | Vendored theme and skin formats, standard themes and skins | each format 1 | `vendor/bootleg-ui/SOURCE.json` (source commit); `THEME_VERSION` in `src/lib/themes.js`, `SKIN_VERSION` in `src/lib/skins.js` | bootleg-pod's | upstream has no tags |
 | Vendored bootleg-sync | 0.1.0 | `vendor/bootleg-sync/Cargo.toml` | bootleg-pod's | upstream has no tags |
@@ -130,6 +129,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 |---|---|---|
 | stem set | one piece of music delivered as stems plus a mix; one library item | stem render, render, set |
 | plugin | a spec 2.0 package under `plugins/<id>/` | |
+| core feature | a part of the app that a person can turn off in Settings, written as core code under `src/features/<id>/` (CD, Record, Equalizer); it follows no plugin spec | feature |
 | extension | a spec 1, JS-only add-on under `extensions/<id>/` | spec 1 plugin |
 | source plugin | supplies library tracks (Subsonic, stem server, Jellyfin, Plex, an iTunes share, a Rio Karma) | source, connection |
 | pack | a visualizer from bootleg-vizualizer | visualizer pack |
@@ -139,7 +139,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 | stem server | bootleg-stemserver, a library source | bootleg stem server |
 | music server | the machine that runs the stem server and the engine (context profile) | "the server" |
 | Car Thing bridge | the `bridge-thing` extension, which connects out to the bootleg-bridge-thing app or a bootleg-pod handheld | bridge, bridgething |
-| Record plugin | plugin id `capture` | capture |
+| Record | the core feature with id `capture` | capture, Record plugin |
 | theme | a color scheme in theme format 1: 22 color roles, nothing else | color scheme, colorscheme |
 | skin | a file in skin format 1: a theme plus choices from fixed lists (font family, corners, wordmark treatment, effects, cover placeholder) | |
 | look | what a window is wearing: a theme or a skin | |

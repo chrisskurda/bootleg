@@ -27,6 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Find on this network** in the connect form for a source that can look for itself: iTunes shares over Bonjour, a Karma over SSDP. Picking one fills in its address.
 - Plugin spec: **media streams** (§5.3 `Media`, now implemented). A native plugin registers a file it reads itself, and the player gets a loopback address with Range for seeking (`api.media.url`). The media proxy can also send a source's own request headers (`api.media.proxy`), and plugins can browse mDNS (`api.net.browse`).
 
+### Changed
+- **CD, Record and the Equalizer are part of the app, not plugins.** They moved to `src/features/` (Rust parts to `src-tauri/features/`), follow no plugin spec, and are switched in Settings like everything else. What was turned on stays on. Their history is in the old changelogs there; their changes now go here. The plugin spec (`docs/PLUGIN-SPEC.md` §0) now describes only what a third-party plugin would be.
+
 ### Fixed
 - Tests: the stem mixer's "all muted" check left the hats stem playing, so it passed only while hats read quiet against everything played before it in the run. It now mutes every stem, as its name says.
 

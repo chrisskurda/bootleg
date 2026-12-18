@@ -1,6 +1,6 @@
-# Changelog: CD plugin
+# Changelog: CD (history)
 
-All notable changes to this plugin. It is versioned on its own, apart from the app ([docs/UPDATES.md](../../docs/UPDATES.md)). Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+This was the changelog of the CD plugin. CD is part of the app now (2026-12-17, plugin spec §0): from here on its changes go in the app's [CHANGELOG.md](../../../CHANGELOG.md), and this file is kept as history. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 

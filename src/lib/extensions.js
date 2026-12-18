@@ -1,6 +1,8 @@
 // Extensions and plugins: optional add-ons that use a small, stable API instead of reaching into the app.
 //   spec 1 (docs/EXTENSIONS.md): extensions/<id>/extension.json + an ES module exporting `activate(api)` → { stop?, status? }
 //   spec 2 (docs/PLUGIN-SPEC.md): plugins/<id>/plugin.json — the same activate(api), plus platforms, native code, stability
+//   features (docs/PLUGIN-SPEC.md §0): src/features/<id>/feature.json — parts of the app itself (CD, Record, Equalizer) that a person can turn
+//   off. Same activate(api) and the same switch, but core code: no spec check, and no `platforms` means everywhere.
 // Nothing here knows about any particular one, and nothing runs unless the user turns it on.
 export const PLUGIN_SPEC = '2.0';
 const [SPEC_MAJOR, SPEC_MINOR] = PLUGIN_SPEC.split('.').map(Number);
@@ -10,9 +12,10 @@ export function specOk(spec) { const [M, m] = String(spec || '1.0').split('.').m
 
 /// Where a plugin stands on this target (spec §4): { status, why, native, can } — `can` = it may be turned on here.
 export function availability(meta, rt) {
-  if (!meta.spec || String(meta.spec).startsWith('1')) return { status: 'supported', why: '', can: true };      // spec 1: JS only, everywhere
-  if (!specOk(meta.spec)) return { status: 'unavailable', why: `written for plugin spec ${meta.spec}; this bootleg implements ${PLUGIN_SPEC}`, can: false };
-  const p = meta.platforms?.[rt.os] || { status: 'unavailable' };
+  const feature = meta.kind === 'feature';
+  if (!feature && (!meta.spec || String(meta.spec).startsWith('1'))) return { status: 'supported', why: '', can: true };      // spec 1: JS only, everywhere
+  if (!feature && !specOk(meta.spec)) return { status: 'unavailable', why: `written for plugin spec ${meta.spec}; this bootleg implements ${PLUGIN_SPEC}`, can: false };
+  const p = feature && !meta.platforms ? { status: 'supported' } : meta.platforms?.[rt.os] || { status: 'unavailable' };
   const experimental = meta.stability === 'experimental';
   if (p.status === 'unavailable') return { status: 'unavailable', why: p.why || `not available on ${rt.os}`, can: false };
   if (meta.native && !rt.native.includes(meta.id)) return { status: 'missing', why: 'not included in this build', can: false };
@@ -23,8 +26,8 @@ export class Extensions extends EventTarget {
   constructor({ store, api, runtime }) { super(); this.store = store; this.api = api; this.runtime = runtime || { os: 'web', arch: '', native: [], spec: PLUGIN_SPEC }; this.list = []; this.running = new Map(); this.errors = new Map(); }
   async init() {
     const get = async u => { try { return await (await fetch(u)).json(); } catch { return []; } };
-    const [ext, plug] = await Promise.all([get('/extensions.json'), get('/plugins.json')]);
-    this.list = [...plug.map(p => ({ ...p, kind: 'plugin' })), ...ext.filter(e => !plug.some(p => p.id === e.id)).map(e => ({ ...e, spec: '1.0', kind: 'extension' }))];
+    const [ext, plug, feat] = await Promise.all([get('/extensions.json'), get('/plugins.json'), get('/features.json')]);
+    this.list = [...feat.map(f => ({ ...f, kind: 'feature' })), ...plug.map(p => ({ ...p, kind: 'plugin' })), ...ext.filter(e => !plug.some(p => p.id === e.id)).map(e => ({ ...e, spec: '1.0', kind: 'extension' }))];
     await Promise.all(this.list.filter(e => this.enabled(e.id) && this.availability(e.id).can).map(e => this.start(e.id)));
   }
   meta(id) { return this.list.find(e => e.id === id); }

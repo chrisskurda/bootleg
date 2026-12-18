@@ -502,7 +502,7 @@ const extApi = (id, meta = {}) => ({
   // headphone EQ profiles (docs/EXTENSIONS.md): the catalog, the name of the output in use (desktop app), the matching, the filters, and "My headphones" (Devices page)
   headphones: { catalog: HP.loadCatalog, output: () => (TAURI ? TAURI.core.invoke('audio_output').catch(() => null) : Promise.resolve(null)), detect: HP.detect, search: HP.search, vendorOf: HP.vendorOf, coeffs: HP.coeffs, peakDb: HP.peakDb, describe: HP.describe, kinds: HP.KINDS,
     mine: { get: () => ({ ids: [], variants: {}, ...store.get('headphones.mine', {}) }), set: v => store.set('headphones.mine', v) } },
-  ...(meta.kind === 'plugin' ? {
+  ...(meta.kind === 'plugin' || meta.kind === 'feature' ? {
     platform: { ...pluginRuntime, appVersion: pluginRuntime.appVersion || build?.version || '', status: extensions.availability(id).status },
     net: { fetch: netFetch, ...(TAURI ? { browse: (type, secs) => TAURI.core.invoke('mdns_browse', { service: type, secs }) } : {}) },      // browse: Bonjour, e.g. '_daap._tcp'
     // media: a native stream's loopback URL (spec §5.3), or a remote URL through the loopback proxy with request headers
@@ -860,11 +860,11 @@ async function selfTestShares() {
 async function selfTestCapture() {
   if (!pluginRuntime.native.includes('capture')) return { skipped: 'not in this build' };
   const n = nativeApi(TAURI, 'capture'), bi = await n.invoke('backend_info'); if (bi.backend !== 'sim') return { skipped: 'backend ' + bi.backend };
-  const { tracksFrom, importInfo } = await import('/plugins/capture/capture-logic.js'), devs = await n.invoke('devices'); let lv = 0;
+  const { tracksFrom, importInfo } = await import('/features/capture/capture-logic.js'), devs = await n.invoke('devices'); let lv = 0;
   const rec = await n.job('record', { device: devs[0].id, rate: 0, name: 'selftest' }, e => { if (e.type === 'event') lv++; }).done;
   const a = await n.invoke('analyze', { path: rec.path, points: 400 }), tracks = tracksFrom(a, 1).map((t, i) => ({ ...t, title: ['Low', 'High'][i] || 'x' }));
   const dest = libs.allRoots()[0].root.replace(/[\\/][^\\/]+$/, '') + '/Captured', saved = await n.job('save', { request: { recording: rec.path, dest, album: 'Self Test LP', albumArtist: 'Tester', tracks, bits: 24, declick: true, source: 'vinyl' } }, () => {}).done;
-  const api = extApi('capture', { kind: 'plugin', native: {} }); await api.library.import(saved.map(s => s.path), importInfo(saved, { source: 'vinyl', deck: 'Sim deck', input: devs[0].name, meta: { album: 'Self Test LP' } }));
+  const api = extApi('capture', { kind: 'feature', native: {} }); await api.library.import(saved.map(s => s.path), importInfo(saved, { source: 'vinyl', deck: 'Sim deck', input: devs[0].name, meta: { album: 'Self Test LP' } }));
   const lt = lib._byPath.get(saved[1].path), r = lt && await notes.store.get(trackKey(lt)); const kept = await n.invoke('recordings'); await n.invoke('discard', { path: rec.path }); const after = await n.invoke('recordings');
   return { seconds: Math.round(rec.seconds), levels: lv, splits: a.splits.map(x => +x.toFixed(1)).join(','), saved: saved.length, title: lt?.title, prov: r?.provenance?.kind, kept: kept.length, discarded: after.length === kept.length - 1,
     ok: Math.abs(rec.seconds - 53.5) < 0.5 && lv > 10 && a.splits.length === 1 && Math.abs(a.splits[0] - 24.5) < 0.6 && saved.length === 2 && lt?.title === 'High' && r?.provenance?.kind === 'vinyl-rip' && after.length === kept.length - 1 };
@@ -886,11 +886,11 @@ async function selfTestIpod(dir) {
 async function selfTestCd(dir) {
   if (!pluginRuntime.native.includes('cd')) return { skipped: 'not in this build' };
   const cdn = nativeApi(TAURI, 'cd'), bi = await cdn.invoke('backend_info'); if (bi.backend !== 'sim') return { skipped: 'backend ' + bi.backend };
-  const { annotations } = await import('/plugins/cd/cd-logic.js'), drives = await cdn.invoke('drives'), drive = drives.find(d => d.id === 'sim:Damaged'); if (!drive) return { error: 'no sim:Damaged disc' };
+  const { annotations } = await import('/features/cd/cd-logic.js'), drives = await cdn.invoke('drives'), drive = drives.find(d => d.id === 'sim:Damaged'); if (!drive) return { error: 'no sim:Damaged disc' };
   const disc = await cdn.invoke('disc', { drive: drive.id }), dest = dir + '/CD', events = [];
   const meta = { album: 'Sim Album', albumArtist: 'Sim Artist', tracks: [{ number: 2, title: 'Scratched' }] };
   const job = cdn.job('rip', { drive: drive.id, request: { dest, meta, secure: { offset: 6, cache_defeat: 80, max_rounds: 12 } } }, ev => events.push(ev.type));
-  const r = await job.done, api = extApi('cd', { kind: 'plugin', native: {} });
+  const r = await job.done, api = extApi('cd', { kind: 'feature', native: {} });
   await api.library.import(r.tracks.map(t => t.path), annotations(r, drive));
   const t2 = r.tracks.find(t => t.number === 2), lt = lib._byPath.get(t2.path), rec = lt && await notes.store.get(trackKey(lt));
   return { tracks: r.tracks.length, mb: disc.musicbrainzId, statuses: r.tracks.map(t => t.status).join(','), progress: events.includes('progress'), libTitle: lt?.title, defects: rec?.defects?.length || 0, tags: rec?.tags?.join(',') || '', prov: rec?.provenance?.kind || '', badge: damaged.has(trackKey(lt)),

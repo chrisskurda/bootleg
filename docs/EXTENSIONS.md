@@ -26,7 +26,7 @@ extensions/<id>/
 | `api.id` | this extension's id |
 Return `stop()` to release everything (listeners, timers, sockets, `onFrame` subscriptions): it runs when the user turns the extension off or changes one of its settings (the extension restarts with the new value). `status()` is a short string shown under the extension in Settings.
 
-## Included: Equalizer (`extensions/equalizer`)
+## Included: Equalizer (`src/features/equalizer`, a core feature since 2026-12-17)
 Ten filters (shelves at 31 Hz and 16 kHz, peaking bands between) and a preamp, inserted with `api.audio.insert`, on a page added with `api.ui.addView`. Presets: Flat, Bass boost, Treble boost, Vocal, Loudness, Night. The curve is kept in the extension's settings. Since 0.2.0 a **headphone profile** (`api.headphones`) runs ahead of the bands as IIR filters, with the profile's preamp as a ceiling and the measured peak of the filters as the limit; it is picked by hand (search, or the headphones chosen on the Devices page) or by the output's name, and remembered per output. The name is read every 15 seconds in the desktop app.
 
 ## Included: Car Thing bridge (`extensions/bridge-thing`)

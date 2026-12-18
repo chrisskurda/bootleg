@@ -1,5 +1,5 @@
 // CD plugin (docs/plugins/CD.md): the Rip page. The reading, verification and encoding happen in the native part
-// (plugins/cd/native, `api.native`); this page picks the drive and release, sets the output, runs the rip as a job,
+// (src-tauri/features/cd, `api.native`); this page picks the drive and release, sets the output, runs the rip as a job,
 // and puts the result in the library with its provenance, tags and any damage.
 import { mbDiscUrl, releaseChoices, metaFromRelease, blankMeta, findOffset, annotations, fmtT } from './cd-logic.js';
 

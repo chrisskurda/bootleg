@@ -19,7 +19,7 @@ Status: **0.1 implemented, `experimental` on macOS** (2026-11-26). It has not ru
 - remembering raw reads for later re-rips
 - the Linux and Windows backends
 
-The code lives in `plugins/cd/`: `index.js` is the page, `cd-logic.js` its logic, and `native/` the Rust part (`toc`, `backend/{sim,macos}`, `secure`, `salvage`, `accuraterip`, `output`, `rip`, `plugin`).
+The code lives in `src/features/cd/` (`index.js` is the page, `cd-logic.js` its logic) and `src-tauri/features/cd/` (the Rust part (`toc`, `backend/{sim,macos}`, `secure`, `salvage`, `accuraterip`, `output`, `rip`, `plugin`).
 
 ## Trying it
 **Without a drive:**
@@ -27,7 +27,7 @@ The code lives in `plugins/cd/`: `index.js` is the page, `cd-logic.js` its logic
 2. Start bootleg with `BOOTLEG_CD_BACKEND=sim BOOTLEG_CD_SIM=/tmp/cdsim`, then turn on the plugin in Settings → Plugins.
 3. Two simulated drives appear. *Clean* rips secure. *Damaged* has a light scratch that recovers, 10 dead sectors that are salvaged and flagged, and sectors that only read slowly.
 
-To try the engine alone: `cargo run --example rip_sim -- /tmp/cdsim sim:Damaged /tmp/out` in `plugins/cd/native`.
+To try the engine alone: `cargo run --example rip_sim -- /tmp/cdsim sim:Damaged /tmp/out` in `src-tauri/features/cd`.
 
 **With a drive (the milestone 1 spike):**
 1. Connect the drive, insert an audio CD, open the CD page and press **Check drive**.

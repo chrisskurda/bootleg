@@ -1,6 +1,6 @@
 // Capture plugin (docs/plugins/CAPTURE.md): the Record page. Record a side of a record or tape from an audio input, see
 // where the tracks are, adjust the splits, name the tracks (by hand or from a metadata lookup), and save them as FLAC
-// into the library with their provenance. Recording, analysis and saving are native (plugins/capture/native).
+// into the library with their provenance. Recording, analysis and saving are native (src-tauri/features/capture).
 import { SOURCES, fmtT, tracksFrom, addSplit, removeSplit, moveSplit, sideQuery, fillFrom, importInfo } from './capture-logic.js';
 
 export function activate(api) {

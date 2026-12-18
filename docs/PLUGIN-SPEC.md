@@ -11,6 +11,20 @@ Status: **draft, partly implemented** (2026-11-26). The first plugin built on it
 
 **Not implemented yet:** `Paths`, `Tags` (§5.3), `api.native.on`, `api.sources.attach`, `api.outputs.register`, metadata queries of kind `recording`, `api.devices.register`, `api.transcode`, and the *Damaged* smart list. The built-in portable player sync is the first user of the `device` kind (§6.1), and §9 is the draft of **2.1**.
 
+## 0. The plugin model (decided 2026-12-17; built in part)
+
+**Everything bootleg ships is core.** This spec is the contract a *third-party* plugin would be written against; no third-party plugin exists, and nothing here promises one soon. The first-party plugins in `plugins/` are the reference implementations of that contract, not a separate tier. Ships with the app is the only install method: there is no download, no update feed and no loader for a user folder (the signed index in [UPDATES.md](UPDATES.md) stays a draft until a third-party plugin exists).
+
+**Three template shapes** define what a plugin is. Each has one reference plugin that the guide points to, and each follows the same layout: `plugin.json`, a thin `index.js` (`activate(api)` registers and returns `{ stop, status }`, no logic), a pure `<id>-logic.js`, and a `<id>.test.mjs` that runs against a fake `api`.
+
+| Shape | Registers | Reference plugin | Native variant |
+|---|---|---|---|
+| Provider | `api.metadata.register` | `plugins/musicbrainz` | `plugins/acoustid` |
+| Source | `api.sources.register` | `plugins/jellyfin` | `plugins/karma` |
+| Page | `api.ui.addView`, `api.listening`, `api.secrets` | `plugins/scrobble` | |
+
+A plugin reaches the app only through `api.*`. Code the app is wired to by name (`app.js`, `devices-tabs.js`, the deck, the notes and library code) is not a plugin. **Features that do not fit a shape are merged into core**, with no plugin manifest; they appear in the Features list below like any core feature: the CD plugin, the Record (capture) plugin and the equalizer extension, which the core already names by id. *Done 2026-12-17:* they now live in `src/features/<id>/` (a small `feature.json`, not a `plugin.json`: no spec, no `provides`, no version of their own) with their Rust parts in `src-tauri/features/<id>/`. `Extensions` still starts and stops them, so the same off-until-turned-on switch holds, and the core still names them by id: that is now allowed, because they are core. Their Tauri plugin names and Cargo features did not change (`bootleg-cd`, `plugin-cd`). The other plugins are judged against the shapes when they are next touched, and merged the same way if they do not fit.
+
 Spec 1 is what exists today: JS-only extensions ([EXTENSIONS.md](EXTENSIONS.md)) plus the source and output contracts that are compiled into the app ([SOURCE-PLUGINS.md](SOURCE-PLUGINS.md)). Spec 2.0 keeps all of that working and adds:
 
 1. **One package format** for every kind of plugin (source, output, metadata, view, audio), so a single plugin can provide several kinds. The CD plugin, for example, is a source (play the disc), a metadata provider (disc lookup) and a view (the Rip page).
