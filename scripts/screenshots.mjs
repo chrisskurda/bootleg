@@ -8,6 +8,7 @@ spawnSync('node', [path.join(root, 'scripts/build.mjs')], { stdio: 'ignore', cwd
 const srv = spawn('node', ['scripts/serve.mjs', '--port', String(PORT)], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise(ok => srv.stdout.on('data', d => /bootleg:/.test(d) && ok()));
 const browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const pg = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 })).newPage(), sleep = ms => new Promise(r => setTimeout(r, ms)), ev = f => pg.evaluate(f);
+await pg.addInitScript(() => { try { localStorage.setItem('bootleg.features.chosen', 'true'); } catch { /* ignore */ } });      // not a first run: no setup dialog in the way
 const shot = async name => { await pg.screenshot({ path: path.join(out, name + '.jpg'), type: 'jpeg', quality: 90 }); console.log('shot', name); };
 const tall = async h => { await pg.setViewportSize({ width: 1440, height: h }); await sleep(500); }, normal = () => tall(900);
 await pg.goto(`http://127.0.0.1:${PORT}/`); await pg.waitForFunction(() => window.__bootleg && window.__bootleg.viz.packs.length > 30);

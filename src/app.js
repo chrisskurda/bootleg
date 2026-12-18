@@ -49,6 +49,8 @@ import { initVideos } from '/lib/videos-ui.js';
 import { startRemoteLinks } from '/lib/remote-link.js';
 import { initShows } from '/lib/shows-ui.js';
 import { initArtists } from '/lib/artists-ui.js';
+import { createFeatures, PAGES } from '/lib/features.js';
+import { featureRows, openSetup } from '/lib/features-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -517,6 +519,10 @@ const extApi = (id, meta = {}) => ({
 });
 const extensions = new Extensions({ store, api: extApi, runtime: pluginRuntime });
 extensions.addEventListener('change', () => { for (const r of [...extViews.values()]) if (!extensions.running.has(r.extId)) r.remove(); if (view === 'settings') paintSettings(); });
+// Features (src/lib/features.js): the one list of what a person uses. Plugins are switched through `extensions`; pages (Artists, Shows, …) are hidden here.
+const features = createFeatures({ store, extensions });
+function applyPages() { for (const p of PAGES) { const b = document.querySelector(`.nav[data-view="${p.view}"]`); if (b) b.hidden = !features.pageShown(p.view); } if (!features.pageShown(view)) show('tracks'); }
+features.addEventListener('change', applyPages);
 const STATUS_LABEL = { supported: '', experimental: 'experimental here', unavailable: 'not available here', missing: 'not in this build' };
 // A `secret` setting (a token, a password, a key): goes to the keychain (api.secrets, under the setting's key), never into
 // settings, and is never shown again; the field only says whether one is saved. Clearing it deletes the secret.
@@ -527,9 +533,9 @@ function secretInput(id, f) {
   const paint = async () => { const has = !!(await sc.get(f.key).catch(() => null)); inp.placeholder = has ? 'saved (type to replace)' : (f.placeholder || 'not set'); rm.hidden = !has; };
   paint(); return h('span', {}, inp, ' ', rm);
 }
-function extensionRows() {
-  if (!extensions.list.length) return [h('div', { class: 'muted small' }, 'No plugins installed.')];
-  return extensions.list.flatMap(e => {
+function extensionRows(list = extensions.list) {
+  if (!list.length) return [h('div', { class: 'muted small' }, 'No plugins installed.')];
+  return list.flatMap(e => {
     const on = extensions.enabled(e.id), st = extensions.status(e.id), av = extensions.availability(e.id), badge = STATUS_LABEL[av.status];
     const toggle = async ev => {
       const want = ev.target.checked, warn = want && extensions.needsConfirm(e.id);
@@ -658,7 +664,7 @@ async function paintSettings() {
     h('h3', {}, 'Shows (live recordings)'),
     row('Find shows', 'Folders kept the way tapers keep them (etree names like ph2000-04-20.aud.flac16, an info .txt, ffp/md5 checksums, bootleg.json) are listed on the Shows page.', chk('usePerf')),
     row('Name tracks from the info file', 'Tags in the files win; the setlist names bare files (d1t01…), and the album becomes “YYYY-MM-DD - Venue”, as on the Live Music Archive.', chk('perfFill')),
-    h('h3', {}, 'Plugins'), ...extensionRows(),
+    h('h3', {}, 'Features'), ...featureRows({ h, features, pluginRows: id => extensionRows(extensions.list.filter(e => e.id === id)), repaint: paintSettings }),
     h('div', { class: 'srow' }, h('span', {}, h('b', {}, 'Secrets'), h('small', {}, `Passwords, tokens and keys (servers’ and plugins’) are kept ${secrets.where}.`)), h('span', { class: 'cbtns' }, secrets.locked ? h('button', { class: 'btn', onclick: async () => { if (await secrets.unlock()) { await secrets.preload(libs.allConnections().map(x => connKey(x.conn))); toast('Keychain unlocked; looking at your servers again'); syncAll(true); } paintSettings(); } }, 'Unlock') : '',
       secrets.status.store === 'macOS Keychain' ? h('button', { class: 'btn', onclick: () => explainPermissions(h) }, 'What macOS asks') : '',
       secrets.secure && !secrets.locked ? h('span', { class: 'pbadge ok' }, 'secure') : secrets.locked ? h('span', { class: 'pbadge warn' }, 'locked') : h('span', { class: 'pbadge warn' }, 'not encrypted'))),
@@ -1009,9 +1015,13 @@ notes.store.addEventListener('change', () => repaintSplitPane());
   loadDamaged('*').catch(() => {});
   if (TAURI) try { Object.assign(pluginRuntime, await TAURI.core.invoke('plugin_runtime')); } catch (e) { console.warn('plugin runtime', e); }
   await secrets.init();
-  if (secrets.status.store === 'macOS Keychain' && !window.__BOOTLEG_SELFTEST && !store.get('permissionsExplained', false)) { store.set('permissionsExplained', true); explainPermissions(h); }      // a Mac's first run: what macOS may ask, before it does
+  let firstRun = null;
+  if (secrets.status.store === 'macOS Keychain' && !window.__BOOTLEG_SELFTEST && !store.get('permissionsExplained', false)) { store.set('permissionsExplained', true); firstRun = explainPermissions(h); }      // a Mac's first run: what macOS may ask, before it does
   await migrateConnections(secrets, libs, getSource).catch(e => console.warn('secret migration', e)); await secrets.preload(libs.allConnections().map(x => connKey(x.conn)));      // before any connection's session is built
   await Promise.all([viz.init(), lib.attachCache(cache).catch(() => {}), window.__BOOTLEG_SELFTEST ? null : extensions.init()]);
+  applyPages();
+  // First run: choose what to use (everything optional starts off). An install that already has music or plugins is not asked.
+  if (!window.__BOOTLEG_SELFTEST && !features.chosen()) { if (libs.allRoots().length || libs.allConnections().length || extensions.list.some(e => extensions.enabled(e.id))) features.markChosen(); else Promise.resolve(firstRun).then(() => openSetup({ h, features, extensions })); }
   await migrateRemoteKeys(notes.store).catch(e => console.warn('key migration', e));
   if (tagFiles && settings.tagWrite) await tagFiles.allowFolders();      // the share folders chosen for writing are opened again      // before any server sync reads ratings
   const selfDir = TAURI ? await TAURI.core.invoke('selftest_config') : null; if (selfDir) selfTest(selfDir);

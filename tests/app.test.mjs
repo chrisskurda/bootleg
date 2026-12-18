@@ -24,6 +24,7 @@ spawnSync('node', [path.join(root, 'vendor/bootleg-vizualizer/tests/make-fixture
 const srv = spawn('node', ['scripts/serve.mjs', '--port', String(PORT)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }); await new Promise((ok, no) => { srv.stdout.on('data', d => /bootleg:/.test(d) && ok()); srv.on('exit', () => no(new Error('server exited'))); setTimeout(() => no(new Error('server did not start')), 10000); });
 const browser = await chromium.launch({ channel: 'chrome', args: ['--autoplay-policy=no-user-gesture-required'] }), pg = await (await browser.newContext({ viewport: { width: 1500, height: 920 } })).newPage(), errs = [];
 await pg.addInitScript(() => { try { if (!localStorage.getItem('bootleg.settings')) localStorage.setItem('bootleg.settings', JSON.stringify({ includeRenders: false })); } catch { /* ignore */ } });
+await pg.addInitScript(() => { try { localStorage.setItem('bootleg.features.chosen', 'true'); } catch { /* ignore */ } });      // not a first run: no setup dialog in the way
 pg.on('pageerror', e => errs.push(e.message)); pg.on('console', m => m.type() === 'error' && errs.push(m.text() + ' @' + (m.location().url || '')));
 const finish = async () => { try { await browser.close(); } catch { /* closed */ } srv.kill(); fs.rmSync(tmp, { recursive: true, force: true }); console.log(bad ? `\n${bad} FAILED` : '\nall app tests pass'); process.exit(bad ? 1 : 0); };
 const ev = fn => pg.evaluate(fn);

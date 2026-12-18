@@ -129,7 +129,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 |---|---|---|
 | stem set | one piece of music delivered as stems plus a mix; one library item | stem render, render, set |
 | plugin | a spec 2.0 package under `plugins/<id>/` | |
-| core feature | a part of the app that a person can turn off in Settings, written as core code under `src/features/<id>/` (CD, Record, Equalizer); it follows no plugin spec | feature |
+| core feature | a part of the app that a person can turn off in Settings → Features, written as core code under `src/features/<id>/` (CD, Record, Equalizer); it follows no plugin spec | feature |
 | extension | a spec 1, JS-only add-on under `extensions/<id>/` | spec 1 plugin |
 | source plugin | supplies library tracks (Subsonic, stem server, Jellyfin, Plex, an iTunes share, a Rio Karma) | source, connection |
 | pack | a visualizer from bootleg-vizualizer | visualizer pack |
@@ -153,7 +153,7 @@ Copied from `docs/UPDATES.md` §1 and the manifests at `a022fdb`. No check enfor
 * `[SAFE-BOOTLEG-002]` **Nothing is written to a volume before the user pairs it.** Enforced by `Device::is_paired` checks in `src-tauri/src/devices.rs`.
 * `[SAFE-BOOTLEG-003]` **Every copy to a medium is read back from the medium, past the OS cache.** Enforced by `read_back_hash` in `vendor/bootleg-sync/src/apply.rs`.
 * `[SAFE-BOOTLEG-004]` **Secrets rest only in the OS credential store; tests never touch the real one.** Store: `src-tauri/plugin-api/src/secrets.rs`; `BOOTLEG_SECRETS=memory` and `BOOTLEG_SELFTEST` select an in-memory store there; `tests/secrets.test.mjs`. Stated exception in `docs/SECRETS.md`: with no store (browser build, Linux without a keyring) secrets fall back to app storage and the UI says so. *Amendment, owner, 2026-11-30 (`docs/adr/2026-11-30-server-connections-on-devices.md`): a connection chosen for a device also rests on that device's storage, sealed to its player's key; see SAFE-BOOTLEG-016.*
-* `[SAFE-BOOTLEG-005]` **Extensions and plugins are off until the user turns them on.** `enabled(id)` in `src/lib/extensions.js`.
+* `[SAFE-BOOTLEG-005]` **Extensions and plugins are off until the user turns them on.** `enabled(id)` in `src/lib/extensions.js`. *Amendment, owner, 2026-12-17 (tightens nothing, widens the rule's reach): the parts of the app that were plugins and are now core features (CD, Record, Equalizer: `src/features/`) are held to the same rule: off until the user turns them on, in Settings → Features or in the first-run setup (`src/lib/features-ui.js`). A feature that is off is not loaded.*
 * `[SAFE-BOOTLEG-006]` **Writing tag edits into files is off by default, reviewed per edit, and replaces a file in one rename.** Stated in `README.md` ("Editing tags") and the header of `src/lib/tag-files.js`; `tests/tag-files.test.mjs`. The enforcing function was not traced in this audit.
 * `[SAFE-BOOTLEG-007]` **The LAN media server serves only files the user already opened, each under a random token address.** `share` and `token` in `src-tauri/src/lan.rs`. It binds every interface; see Contract gaps.
 * `[SAFE-BOOTLEG-008]` **The media proxy binds loopback only.** The `Server::http` call in `src-tauri/src/proxy.rs` (line 43) names the loopback address.

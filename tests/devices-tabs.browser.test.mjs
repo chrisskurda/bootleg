@@ -8,6 +8,7 @@ spawnSync('node', ['scripts/build.mjs'], { cwd: root, stdio: 'inherit' });
 const srv = spawn('node', ['scripts/serve.mjs', '--port', String(PORT)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }); await new Promise((ok, no) => { srv.stdout.on('data', d => /bootleg:/.test(d) && ok()); srv.on('exit', () => no(new Error('server exited'))); });
 const browser = await chromium.launch({ channel: 'chrome' }), pg = await (await browser.newContext({ viewport: { width: 1300, height: 900 }, colorScheme: 'dark' })).newPage(), errs = [];
 pg.on('pageerror', e => errs.push(e.message));
+await pg.addInitScript(() => { try { localStorage.setItem('bootleg.features.chosen', 'true'); } catch { /* ignore */ } });      // not a first run: no setup dialog in the way
 await pg.goto(`http://127.0.0.1:${PORT}/`); await pg.waitForSelector('#trackList', { state: 'attached' });
 await pg.evaluate(async () => {
   const { eqStore } = await import('/lib/eq.js'), { initDeviceTabs } = await import('/lib/devices-tabs.js'), { buildPlayers, buildOutputs, makeOutput, outputFromProfile, outputFromProfiles, mergeRecords, dropProfileFrom, profilesOf, specOf } = await import('/lib/devices-model.js'), { h } = await import('/lib/controls.js');

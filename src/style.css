@@ -419,3 +419,7 @@ button.dk-cell { border: 0; padding: 0; font: inherit; font-weight: 700; font-si
 /* "Find on this network" on the connect form (src/lib/sources/find.js) */
 .cfind { margin: 4px 0 8px; }
 .cfound .btn { margin: 4px 6px 0 0; }
+
+/* Features list and first-run setup (src/lib/features-ui.js) */
+.farea { margin: 14px 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #888); }
+.setupdlg { max-width: 640px; width: 92vw; max-height: 86vh; overflow-y: auto; }
