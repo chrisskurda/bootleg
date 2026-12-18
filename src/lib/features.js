@@ -13,10 +13,11 @@ export const AREAS = [
   { id: 'other', name: 'Other' },
 ];
 
-/// Pages a person may hide. `view` is the nav button's data-view. Tracks, Albums, Playlists, Now playing, Devices and Settings stay:
+/// Pages a person may hide (the Videos button already appears only when there are videos). `view` is the nav button's data-view. Tracks, Albums, Playlists, Now playing, Devices and Settings stay:
 /// a library with none of them, or no way back to this list, is not a usable app.
 export const PAGES = [
   { id: 'page:artists', view: 'artists', name: 'Artists', text: 'A page of artists, with their albums and tracks.' },
+  { id: 'page:renders', view: 'renders', name: 'Stem sets', text: 'Music delivered as stems plus a mix, for playing with the parts.' },
   { id: 'page:shows', view: 'shows', name: 'Shows', text: 'Live and studio recordings: setlists, sources, the story, sharing.' },
   { id: 'page:notes', view: 'notes', name: 'Notes', text: 'Ratings, notes at a moment in a song, tags and where a recording came from, in one feed.' },
   { id: 'page:history', view: 'history', name: 'History', text: 'What you have played, and when.' },
