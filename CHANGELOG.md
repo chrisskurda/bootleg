@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Play on a bootleg-pod.** A handheld or TV running bootleg-pod with *Cast target* on appears in *Play on* as a bootleg-pod; the first time, the pairing code shows here and on the player (press A there). The track goes to the player through the encrypted link (checked by SHA-256 there; no address is shared from this computer) and plays while it arrives; pause, resume, stop, seek and volume follow, and the next track is sent when you skip on. Only files on this computer for now (not server tracks). Needs bootleg-pod from the cast-target build; tried against the pod's own test sender, not yet from this app to a real player.
 - **Settings → Features, and a first-run setup.** One list of what you can turn on or off, by area: plugins and CD, Record and the Equalizer are loaded only while on, and Artists, Stem sets, Shows, Notes, History and Visualizer can be hidden from the left pane. A new install is asked once what to use; everything optional starts off, and the setup can be skipped. Existing installs are not asked.
 - **The CD deck on Now playing.** A *Panel* switch on Now playing chooses Standard or CD deck, for any track. The deck is a front panel modeled on broadcast CD players:
   - a display with a track grid, the track, index and time to the frame, elapsed, remaining and total remaining, disc time across the queue, the end-of-music flash, and left and right level meters with peak hold;

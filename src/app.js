@@ -710,9 +710,10 @@ async function artFor(item) {
     else if (u.startsWith('blob:') && TAURI) { const b = await (await fetch(u)).blob(), buf = new Uint8Array(await b.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000)); out = await TAURI.core.invoke('lan_share_bytes', { dataB64: btoa(bin), mime: b.type || 'image/jpeg' }); }
   } catch { out = null; } artCache.set(u, out); return out;
 }
-const outputs = new Outputs(player, { resolveUrl: async item => {
-  const src = item.kind === 'render' ? item.mix : item.src; if (!src) return null; const art = await artFor(item);
-  if (src.kind === 'tauri') return { url: await TAURI.core.invoke('lan_share', { path: src.path }), mime: await TAURI.core.invoke('lan_mime', { path: src.path }), art };
+const outputs = new Outputs(player, { resolveUrl: async (item, plugin) => {
+  const src = item.kind === 'render' ? item.mix : item.src; if (!src) return null; const art = plugin === 'pod' ? null : await artFor(item);
+  if (src.kind === 'tauri' && plugin === 'pod') return { path: src.path };      // the file goes through the link, so no LAN address is made for it
+  if (src.kind === 'tauri') return { path: src.path, url: await TAURI.core.invoke('lan_share', { path: src.path }), mime: await TAURI.core.invoke('lan_mime', { path: src.path }), art };
   if (src.kind === 'remote') return { url: src.url(), mime: SUFFIX_MIME[(src.name.split('.').pop() || '').toLowerCase()] || 'audio/mpeg', art };
   return null;      // browser files live only in this tab: the device cannot reach them
 } });
@@ -727,7 +728,8 @@ function paintOutMenu() {
     /Mac/.test(navigator.platform) && TAURI ? h('div', { class: 'muted small opad' }, 'AirPlay: pick AirPlay speakers in the macOS sound menu (Control Center) — everything bootleg plays, stems included, follows it.') : '',
     TAURI ? h('div', { class: 'oadd' }, addIn, h('button', { class: 'btn', onclick: async () => { const v = addIn.value.trim(); if (!v) return; try { await outputs.addByAddress('dlna', v); const list = store.get('outputs', []); if (!list.some(x => x.input === v)) { list.push({ plugin: 'dlna', input: v }); store.set('outputs', list); } } catch (e) { outputs.error = String(e.message || e); paintOutMenu(); } } }, 'Add')) : '');
 }
-const getOutputName = id => ({ dlna: 'DLNA' }[id] || id);
+const getOutputName = id => ({ dlna: 'DLNA', pod: 'bootleg-pod' }[id] || id);
+window.addEventListener('bootleg-pod-cast', e => { const d = e.detail; if (d.kind === 'code') toast(`Pairing with ${d.name}: press A on it if it shows ${d.code}`); else if (d.kind === 'paired') toast(`Paired with ${d.name}`); });
 async function scanOutputs() { if (!TAURI) { paintOutMenu(); return; } await outputs.scan(store.get('outputs', [])); }
 async function pickOutput(d) { await outputs.select(d); paintOutMenu(); if (d && !outputs.error) toast(`Playing on ${d.name}`); }
 outputs.addEventListener('change', paintOutMenu);

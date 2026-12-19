@@ -30,7 +30,7 @@ export class Outputs extends EventTarget {
     const p = this.player, item = p.item; if (!this.active || !item) return; this._itemId = item.id; this._playing = p.playing;
     const tok = ++this._castTok;      // skipping on while an address is still being worked out must not send the older track last
     try {
-      const m = await this.resolveUrl(item); if (tok !== this._castTok) return; if (!m) throw new Error('This item cannot be sent to a device (open it from the desktop app, or from a server)');
+      const m = await this.resolveUrl(item, this.active?.plugin); if (tok !== this._castTok) return; if (!m) throw new Error('This item cannot be sent to a device (open it from the desktop app, or from a server)');
       const dev = this.active, plug = getOutput(dev.plugin);
       await plug.play(dev, { ...m, title: item.title, artist: item.artist, album: item.album, duration: p.dur() }); // the device keeps its own volume until the user moves the slider while casting
       if (tok !== this._castTok) return;

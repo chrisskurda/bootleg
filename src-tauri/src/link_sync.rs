@@ -49,9 +49,9 @@ fn claim(inbox: &Inbox, handle: u64, tx: mpsc::Sender<Value>) -> bool {
 
 /// One exchange on a device's session: send `msg` (and any binary pieces via `send_bin` before waiting), then wait for
 /// a reply of type `want`; progress messages go to `on_other`. A `sync.error` is an error.
-struct Session<'a> { app: &'a AppHandle, handle: u64, rx: mpsc::Receiver<Value> }
+pub(crate) struct Session<'a> { app: &'a AppHandle, handle: u64, rx: mpsc::Receiver<Value> }
 impl<'a> Session<'a> {
-    fn open(app: &'a AppHandle, id: &str) -> Result<Session<'a>, String> {
+    pub(crate) fn open(app: &'a AppHandle, id: &str) -> Result<Session<'a>, String> {
         let links = app.state::<Links>();
         let handle = *links.ids.lock().unwrap().get(id).ok_or("the device isn't connected (is it on the network, with Pair with bootleg on?)")?;
         let (tx, rx) = mpsc::channel(); let start = std::time::Instant::now();
@@ -62,12 +62,13 @@ impl<'a> Session<'a> {
         Ok(Session { app, handle, rx })
     }
     fn writer(&self) -> Result<std::sync::Arc<Mutex<bootleg_link::Writer>>, String> { self.app.state::<Links>().writer(self.handle).ok_or_else(|| "the device disconnected".into()) }
-    fn send(&self, v: &Value) -> Result<(), String> {
+    pub(crate) fn send(&self, v: &Value) -> Result<(), String> {
         let text = v.to_string();
         if text.len() > MAX_MESSAGE { return Err(format!("too much to send in one message ({} MB; the link takes {} MB): choose fewer tracks for this device", text.len() >> 20, MAX_MESSAGE >> 20)) }
         self.writer()?.lock().unwrap().send(&text).map_err(|e| e.to_string())
     }
-    fn send_bin(&self, b: &[u8]) -> Result<(), String> { self.writer()?.lock().unwrap().send_bytes(b).map_err(|e| e.to_string()) }
+    pub(crate) fn send_bin(&self, b: &[u8]) -> Result<(), String> { self.writer()?.lock().unwrap().send_bytes(b).map_err(|e| e.to_string()) }
+    pub(crate) fn recv(&self, limit: Duration) -> Result<Value, String> { self.rx.recv_timeout(limit).map_err(|_| "the device stopped answering".to_string()) }
     fn wait_for(&self, want: &str, limit: Duration, mut on_other: impl FnMut(&Value)) -> Result<Value, String> {
         loop {
             let v = self.rx.recv_timeout(limit).map_err(|_| "the device stopped answering".to_string())?;

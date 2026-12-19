@@ -25,6 +25,8 @@ pub struct Links {
     sessions: Mutex<HashMap<u64, Open>>, next: AtomicU64,
     /// player id → its open session; what each player said about itself (link protocol §6a); where a running Wi-Fi sync wants its replies
     pub(crate) ids: Mutex<HashMap<String, u64>>, pub(crate) info: Mutex<HashMap<String, serde_json::Value>>, pub(crate) inbox: Mutex<HashMap<u64, std::sync::mpsc::Sender<serde_json::Value>>>,
+    /// what each player last said while casting (link_cast.rs): `state` (cast.state), `done` (cast.done) and how many `done`s came
+    pub(crate) casts: Mutex<HashMap<String, serde_json::Value>>,
 }
 
 /// An open session's sending side. Each has its own lock, so a slow write to one device (a Wi-Fi sync) never holds up
@@ -159,53 +161,62 @@ pub enum LinkEvent { Open { name: String }, Message { data: String }, Close { re
 /// Open a session with a paired player (by id): its last address first, else wherever it is announced now.
 #[tauri::command]
 pub async fn link_open(app: AppHandle, id: String, on_event: Channel<LinkEvent>) -> Result<u64, String> {
-    blocking(move || {
-        let ps = peers(&app);
-        if ps.by_id(&id).is_none() { return Err("not paired with this player".into()) }
-        let last = last_addr(&app, &id);
-        let try_all = |tries: &[String]| -> Option<bootleg_link::Handshaken> { tries.iter().find_map(|a| connect_to(a, &identity().ok()?, &hello(&app)).ok().filter(|h| h.peer.id == id).map(|h| { remember_addr(&app, &id, a); h })) };
-        let mut h = try_all(&last.iter().cloned().collect::<Vec<_>>());
-        if h.is_none() {
-            let tries: Vec<String> = discovery::browse(FIND_FOR)?.into_iter().filter(|f| f.id == id).flat_map(|f| f.addrs.into_iter().map(move |ip| SocketAddr::new(ip, f.port).to_string())).collect();
-            h = try_all(&tries);
-        }
-        // a player last reached by cable: any Android device on USB that is in accessory mode already may be it
-        if h.is_none() && last.as_deref().is_some_and(|a| a.starts_with(link_usb::PREFIX)) {
-            let tries: Vec<String> = link_usb::find().into_iter().filter(|u| u.accessory).map(|u| format!("{}{}", link_usb::PREFIX, u.serial)).collect();
-            h = try_all(&tries);
-        }
-        let mut h = h.ok_or("the player isn't on the network or a USB cable (is its Remote on?)")?;
-        // a player id we paired must show the key we stored; anything else is refused (SAFE-POD-011)
-        if !check_player(&ps, &h)? { return Err("this player isn't paired with this computer any more; pair it again".into()) }
-        h.conn.set_read_timeout(Some(Duration::from_secs(10)));
-        let v: Verdict = serde_json::from_str(&h.conn.recv().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        if !v.ok { return Err(format!("the player refused: {}", v.reason.unwrap_or_default())) }
-        h.conn.set_read_timeout(None);
-        let name = h.peer.name.clone();
-        let (mut reader, writer) = h.conn.split();
-        let links = app.state::<Links>();
-        let handle = links.add(writer)?;
-        links.ids.lock().unwrap().insert(id.clone(), handle);
-        let _ = on_event.send(LinkEvent::Open { name });
-        let (app2, id2) = (app.clone(), id.clone());
-        std::thread::Builder::new().name("link-session".into()).spawn(move || {
-            let links = app2.state::<Links>();
-            let reason = loop {
-                let data = match reader.recv() { Ok(d) => d, Err(e) => break e.to_string() };
-                // the player's description and Wi-Fi sync replies stay here (link_sync.rs); the rest is the remote, for the page
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&data) {
-                    let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                    if ty == "device" { links.info.lock().unwrap().insert(id2.clone(), v); continue }
-                    if ty.starts_with("sync.") { if let Some(tx) = links.inbox.lock().unwrap().get(&handle) { let _ = tx.send(v); } continue }
+    blocking(move || open_session(&app, &id, move |e| on_event.send(e).is_ok())).await
+}
+
+/// The session itself; `sink` takes what the page would see and says whether to go on (the cast commands have no page).
+pub(crate) fn open_session(app: &AppHandle, id: &str, sink: impl Fn(LinkEvent) -> bool + Send + 'static) -> Result<u64, String> {
+    let (app, id) = (app.clone(), id.to_string());
+    let ps = peers(&app);
+    if ps.by_id(&id).is_none() { return Err("not paired with this player".into()) }
+    let last = last_addr(&app, &id);
+    let try_all = |tries: &[String]| -> Option<bootleg_link::Handshaken> { tries.iter().find_map(|a| connect_to(a, &identity().ok()?, &hello(&app)).ok().filter(|h| h.peer.id == id).map(|h| { remember_addr(&app, &id, a); h })) };
+    let mut h = try_all(&last.iter().cloned().collect::<Vec<_>>());
+    if h.is_none() {
+        let tries: Vec<String> = discovery::browse(FIND_FOR)?.into_iter().filter(|f| f.id == id).flat_map(|f| f.addrs.into_iter().map(move |ip| SocketAddr::new(ip, f.port).to_string())).collect();
+        h = try_all(&tries);
+    }
+    // a player last reached by cable: any Android device on USB that is in accessory mode already may be it
+    if h.is_none() && last.as_deref().is_some_and(|a| a.starts_with(link_usb::PREFIX)) {
+        let tries: Vec<String> = link_usb::find().into_iter().filter(|u| u.accessory).map(|u| format!("{}{}", link_usb::PREFIX, u.serial)).collect();
+        h = try_all(&tries);
+    }
+    let mut h = h.ok_or("the player isn't on the network or a USB cable (is its Remote on?)")?;
+    // a player id we paired must show the key we stored; anything else is refused (SAFE-POD-011)
+    if !check_player(&ps, &h)? { return Err("this player isn't paired with this computer any more; pair it again".into()) }
+    h.conn.set_read_timeout(Some(Duration::from_secs(10)));
+    let v: Verdict = serde_json::from_str(&h.conn.recv().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if !v.ok { return Err(format!("the player refused: {}", v.reason.unwrap_or_default())) }
+    h.conn.set_read_timeout(None);
+    let name = h.peer.name.clone();
+    let (mut reader, writer) = h.conn.split();
+    let links = app.state::<Links>();
+    let handle = links.add(writer)?;
+    links.ids.lock().unwrap().insert(id.clone(), handle);
+    let _ = sink(LinkEvent::Open { name });
+    let (app2, id2) = (app.clone(), id.clone());
+    std::thread::Builder::new().name("link-session".into()).spawn(move || {
+        let links = app2.state::<Links>();
+        let reason = loop {
+            let data = match reader.recv() { Ok(d) => d, Err(e) => break e.to_string() };
+            // the player's description, Wi-Fi sync and casting replies stay here (link_sync.rs, link_cast.rs); the rest is the remote, for the page
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&data) {
+                let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                if ty == "device" { links.info.lock().unwrap().insert(id2.clone(), v); continue }
+                if ty == "cast.state" || ty == "cast.done" {
+                    let mut c = links.casts.lock().unwrap(); let e = c.entry(id2.clone()).or_insert_with(|| serde_json::json!({}));
+                    if ty == "cast.state" { e["state"] = v } else { let n = e["n"].as_u64().unwrap_or(0) + 1; e["done"] = v; e["n"] = n.into() }
+                    continue
                 }
-                if on_event.send(LinkEvent::Message { data }).is_err() { break "page gone".to_string() }
-            };
-            links.close(handle);
-            links.ids.lock().unwrap().retain(|_, h| *h != handle); links.inbox.lock().unwrap().remove(&handle);
-            let _ = on_event.send(LinkEvent::Close { reason });
-        }).map_err(|e| e.to_string())?;
-        Ok(handle)
-    }).await
+                if ty.starts_with("sync.") || ty.starts_with("cast.") { if let Some(tx) = links.inbox.lock().unwrap().get(&handle) { let _ = tx.send(v); } continue }
+            }
+            if !sink(LinkEvent::Message { data }) { break "page gone".to_string() }
+        };
+        links.close(handle);
+        links.ids.lock().unwrap().retain(|_, h| *h != handle); links.inbox.lock().unwrap().remove(&handle);
+        let _ = sink(LinkEvent::Close { reason });
+    }).map_err(|e| e.to_string())?;
+    Ok(handle)
 }
 
 #[tauri::command]
