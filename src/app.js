@@ -31,6 +31,7 @@ import { Libraries, MODES } from '/lib/libraries.js';
 import { LibCache, NullCache } from '/lib/cache.js';
 import { makeNativeTagReader, AUDIO_RE, sourcesFromFiles, sourcesFromDrop, tauriSource, scanFolderTauri, sourcesFromPathsTauri } from '/lib/source.js';
 import { initNowView } from '/lib/now-view.js';
+import { Vocab, TagSync } from '/lib/tags-sync.js'; import { initTagsPage } from '/lib/tags-page.js';
 import { initDeck } from '/lib/deck-ui.js';
 import { VizDock } from '/lib/viz-dock.js';
 import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
@@ -65,7 +66,7 @@ const SELF = window.__BOOTLEG_SELFTEST || null, mem = new Map();    // self-test
 const store = SELF ? { get: (k, d) => (mem.has(k) ? JSON.parse(mem.get(k)) : d), set: (k, v) => { mem.set(k, JSON.stringify(v)); } } : { get: (k, d) => { try { const v = localStorage.getItem('bootleg.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('bootleg.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 
 // ------------------------------------------------------------------ views
-let view = 'tracks', devices = null, offline = null;      // devices: the Devices page; offline: the offline store (both set up once the notes store exists)
+let view = 'tracks', devices = null, offline = null, tagsPage = null, tagVocab = null;      // devices: the Devices page; offline: the offline store (both set up once the notes store exists)
 // The visualizer stage sits over the Now playing tile or the Visualizer page, or floats as a mini player elsewhere (viz-dock.js).
 const vizDock = new VizDock({ stage: $('#vizStage'), area: $('#main'), onChange: () => syncViz() });
 // analysing while the stage shows, and on Now playing even with the tile scrolled away (the stem meters use the same analysis)
@@ -79,6 +80,7 @@ function placeViz() {
 function setDrawer(open) { $('#vizDrawer').hidden = !open; $('#vizStage').classList.toggle('drawer', open); $('#vizGear').classList.toggle('on', open); }
 function show(v) {
   view = v; $$('.view').forEach(s => { s.hidden = s.id !== 'view-' + v; }); $$('.nav').forEach(b => b.classList.toggle('on', b.dataset.view === v)); placeViz();
+  tagsPage?.hide(); if (v === 'tags') tagsPage?.show();
   syncViz(); if (v === 'history') statsUI?.renderHistory(); if (v === 'videos') videosUI?.render($('#search').value); if (v === 'shows') showsUI?.render($('#search').value); if (v === 'artists') artistsUI?.render($('#search').value); if (v === 'now') { videosUI?.paintNow(); deckUI?.show(); } if (v === 'settings') { $('#settingsBody').replaceChildren(); paintSettings(); } if (v === 'notes' || v === 'playlists') { $('#noteCards').replaceChildren(); $('#plList').replaceChildren(); notes.paintLists(); } extViews.get(v)?.shown?.(); if (v === 'devices') devices?.shown(); renderAll();
 }
 const navClick = b => { b.onclick = () => show(b.dataset.view); }; $$('.nav').forEach(navClick); $('#np').onclick = () => show('now');
@@ -322,6 +324,7 @@ async function syncConnection(conn, L) {
     // ratings, stars and playlists the server keeps (a failure here never fails the scan itself)
     scan.text = 'Syncing ratings and playlists…'; const tracks = srcs.map(x => { const t = lib._byPath.get(x.path); return t?.kind === 'track' ? { key: trackKey(t), item: x.remote.item } : t?.kind === 'render' && x.remote.item.song ? { key: trackKey(t), item: x.remote.item.song } : null; }).filter(Boolean);      // a server's stem sets: their song carries the grade
     try { await remoteAnn.pull(p, conn.id, ses, tracks); } catch (e) { toast(`${conn.title}: could not sync ratings/playlists (${e.message || e})`, true); }
+    tagVocab?.refresh().catch(() => {});       // the server's tag dictionary (the Tags page and a server's songs use it)
     await tagFiles?.prune().catch(() => {});      // edits the server now agrees with (it re-read files bootleg wrote) are no longer needed
     return { added: Math.max(0, lib.tracks.length - before), removed, total: srcs.length };
   }
@@ -804,6 +807,10 @@ setInterval(async () => {
 }, 10 * 60000);
 const playSync = new PlaySync({ notes: notes.store, history: notes.history, getPlugin: getSource, sessionOf, enabledSince: () => settings.reportPlaysSince || 0, onError: m => console.warn(m) }), playReports = startPlayReporting(playSync, notes.history);
 const remoteAnn = new RemoteAnnotations({ notes: notes.store, kv: store, getPlugin: getSource, sessionOf, playSync, onError: m => toast('Server: ' + m, true) });
+// Tags: one vocabulary (the connected servers' dictionaries), the Tags page, and a server's songs taking the tags typed in the notes
+tagVocab = new Vocab({ kv: store, connections: () => libs.allConnections().map(({ conn }) => ({ plugin: conn.plugin, conn: conn.id })), getPlugin: getSource, sessionOf });
+tagsPage = initTagsPage({ root: $('#view-tags'), h, lib, notes: notes.store, vocab: tagVocab, keyOf: trackKey, play: (ts, i = 0) => acts.now(ts, i, false), enqueue: ts => player.enqueue(ts), toast, plural, getPlugin: getSource, sessionOf });
+new TagSync({ notes: notes.store, lib, keyOf: trackKey, vocab: () => tagVocab.vocab, getPlugin: getSource, sessionOf, onError: m => toast('Server: ' + m, true) });
 
 // ------------------------------------------------------------------ desktop self-test (BOOTLEG_SELFTEST=<music dir> BOOTLEG_SELFTEST_OUT=<file>): proves the packaged app can scan, tag, stream and analyse real files
 // The CD plugin against its simulator (plugin spec §7.3): rip the scratched sample disc with the real native plugin, import
@@ -1031,5 +1038,5 @@ notes.store.addEventListener('change', () => repaintSplitPane());
     if (TAURI) openFromOS().catch(e => toast(String(e), true));        // launched by opening a file: it plays before the library finishes loading
     startLibrary().catch(e => toast(String(e), true));      // and, in every case, the library: from the cache at once, then a look for changes
   }
-  window.__bootleg = { deckUI, navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
+  window.__bootleg = { tagsPage, tagVocab, deckUI, navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
 })();

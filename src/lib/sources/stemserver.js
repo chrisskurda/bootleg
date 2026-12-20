@@ -82,6 +82,16 @@ export const stemserver = {
   async playlists(ses) { if (ses.api < 2) return []; return (await call(ses, 'api/v2/playlists')).map(p => ({ id: p.name, name: p.name, owner: '', items: p.items })); },
   async setRating(ses, id, stars) { if (ses.api < 2) return; await call(ses, `api/v2/songs/${encodeURIComponent(id)}/annotations`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rating: stars }) }); },
   async setStarred(ses, id, on) { if (ses.api < 2) return; await call(ses, `api/v2/songs/${encodeURIComponent(id)}/annotations`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fav: !!on }) }); },
+  // The server's tag dictionary (bootleg-stemserver's contracts/tags.json; the audition server serves it at API 1 too); null when it has none.
+  async vocabulary(ses) { try { const d = await call(ses, ses.api >= 2 ? 'api/v2/tags' : 'api/v1/tags'); return d && typeof d === 'object' && d.tags ? d : null; } catch { return null; } },
+  // Set a song's tags (names or aliases; what they imply is added by the server). `song`: { id, href } — the song's id and the address of
+  // one of its files (API 1 names a render by its folder, which that address holds). Returns the tags the server now has, complete.
+  async setTags(ses, { id, href }, tags) {
+    const init = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tags }) };
+    if (ses.api >= 2) return (await call(ses, `api/v2/songs/${encodeURIComponent(id)}/tags`, init)).tags;
+    const m = /(?:^|\/)renders\/([^/]+)\//.exec(href || ''); if (!m) throw new Error('This render’s folder is not known, so its tags cannot be set');
+    return (await call(ses, `api/v1/renders/${m[1]}/tags`, { ...init, method: 'POST' })).tags;
+  },
   // ask Composer (polling the server) to open a song
   async openInComposer(ses, id) { if (ses.api < 2) throw new Error('Needs a bootleg stem server (API v2)'); return call(ses, 'api/v2/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ song: id, app: 'composer' }) }); },
 };

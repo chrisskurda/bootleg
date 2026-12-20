@@ -19,6 +19,7 @@ export const PAGES = [
   { id: 'page:artists', view: 'artists', name: 'Artists', text: 'A page of artists, with their albums and tracks.' },
   { id: 'page:renders', view: 'renders', name: 'Stem sets', text: 'Music delivered as stems plus a mix, for playing with the parts.' },
   { id: 'page:shows', view: 'shows', name: 'Shows', text: 'Live and studio recordings: setlists, sources, the story, sharing.' },
+  { id: 'page:tags', view: 'tags', name: 'Tags', text: 'Find music by its tags, build playlists from them, tag many at once, find more like a song.' },
   { id: 'page:notes', view: 'notes', name: 'Notes', text: 'Ratings, notes at a moment in a song, tags and where a recording came from, in one feed.' },
   { id: 'page:history', view: 'history', name: 'History', text: 'What you have played, and when.' },
   { id: 'page:viz', view: 'viz', name: 'Visualizer', text: 'Full-window visualizers that react to the music.' },

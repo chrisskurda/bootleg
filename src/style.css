@@ -423,3 +423,17 @@ button.dk-cell { border: 0; padding: 0; font: inherit; font-weight: 700; font-si
 /* Features list and first-run setup (src/lib/features-ui.js) */
 .farea { margin: 14px 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #888); }
 .setupdlg { max-width: 640px; width: 92vw; max-height: 86vh; overflow-y: auto; }
+
+/* the Tags page (tags-page.js) */
+.tagspage { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; padding: 14px 18px; align-items: start; }
+.tagside { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; max-height: calc(100vh - 150px); overflow: auto; padding-right: 6px; }
+.tagin { background: var(--panel2); color: inherit; border: 1px solid var(--line); border-radius: calc(6px * var(--r, 1)); padding: 5px 9px; font: inherit; min-width: 0; } .tagin.wide { width: 100%; box-sizing: border-box; }
+.tagfacet > summary { cursor: pointer; font-weight: 600; padding: 3px 0; } .tagfacet .chips { margin: 4px 0 8px; }
+button.chip.tagpick { cursor: pointer; border: 1px solid var(--line); } button.chip.tagpick .n { color: var(--faint); font-size: 10px; }
+button.chip.tagpick.in { background: var(--sel); color: var(--accent); border-color: var(--accent); } button.chip.tagpick.out { color: var(--bad); border-color: var(--bad-line); text-decoration: line-through; }
+.tagmainpane { min-width: 0; } .tagtop { display: flex; gap: 8px; margin-bottom: 8px; } .tagtop .tagin { flex: 1; }
+.tagnote { margin: 6px 0; padding: 6px 10px; background: var(--panel2); border-radius: calc(6px * var(--r, 1)); } .tagcount { margin: 6px 0; }
+.tagbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); margin-bottom: 4px; } .tagbar .pickinfo { min-width: 90px; } .tagbar .btn[disabled] { opacity: .45; }
+.tagrow { display: flex; gap: 10px; align-items: flex-start; padding: 7px 4px; border-bottom: 1px solid var(--line); } .tagrow.on { background: var(--sel); } .tagrow .tagmain { flex: 1; min-width: 0; } .tagrow .tagtitle { font-weight: 600; }
+button.chip.tag.mine { color: var(--accent); }
+@media (max-width: 760px) { .tagspage { grid-template-columns: 1fr; } .tagside { position: static; max-height: none; } }

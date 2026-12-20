@@ -14,6 +14,16 @@ export function startStemServer({ songs, playlists = [] }) {
       if (p === '/api/v2/info') return json({ api: 2, app: 'bootleg-stemserver', app_version: '0.1.0', contracts: { server_api: 2, song_format: 2 }, engine: false, songs: state.songs.length });
       if (p === '/api/v2/songs') return json(state.songs.map(view));
       if (p === '/api/v2/playlists') return json(state.playlists);
+      if (p === '/api/v2/tags') return json(state.dictionary || { version: 1, tags: {} });
+      let tm = /^\/api\/v2\/songs\/([^/]+)\/tags$/.exec(p);
+      if (tm && req.method === 'PUT') {      // strict like the real server: a word its dictionary lacks is refused; what a tag implies is added
+        const s = state.songs.find(x => x.id === tm[1]); if (!s) return json({ error: 'no such song' }, 404);
+        const dict = (state.dictionary || { tags: {} }).tags, b = JSON.parse(body), out = new Set(), todo = [];
+        const word = w => Object.keys(dict).find(n => n === String(w).toLowerCase() || (dict[n].aliases || []).some(a => a.toLowerCase() === String(w).toLowerCase()));
+        for (const w of b.tags || []) { const n = word(w); if (!n) return json({ error: `${w}: not in the tag dictionary` }, 400); todo.push(n); }
+        while (todo.length) { const n = todo.pop(); if (!out.has(n)) { out.add(n); todo.push(...(dict[n].implies || [])); } }
+        s.manifest = { ...s.manifest, tags: [...out].sort() }; state.writes.push({ id: s.id, tags: b.tags }); return json({ id: s.id, tags: s.manifest.tags, tags_from: 'edited' });
+      }
       if (p === '/api/v2/open' && req.method === 'POST') { state.opens.push(JSON.parse(body)); return json({ ok: true }); }
       let m = /^\/api\/v2\/songs\/([^/]+)\/annotations$/.exec(p);
       if (m && req.method === 'PUT') { const s = state.songs.find(x => x.id === m[1]); if (!s) return json({ error: 'no such song' }, 404); const b = JSON.parse(body); state.writes.push([s.id, b]); s.annotations = { ...s.annotations, ...b }; return json(view(s).annotations); }
