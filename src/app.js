@@ -51,6 +51,7 @@ import { startRemoteLinks } from '/lib/remote-link.js';
 import { initShows } from '/lib/shows-ui.js';
 import { initArtists } from '/lib/artists-ui.js';
 import { createFeatures, PAGES } from '/lib/features.js';
+import { createCastTarget } from '/lib/cast-target.js';
 import { featureRows, openSetup } from '/lib/features-ui.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -243,11 +244,12 @@ $('#search').oninput = () => { gridLimit = 300; renderAll(); };
 const libs = new Libraries(store), secrets = new Secrets({ invoke: TAURI ? (c, a) => TAURI.core.invoke(c, a) : null, store, explain: (retry, moving) => { store.set('permissionsExplained', true); return explainKeychain(h, retry, moving); } }); lib.scope = libs.active; player.hooks.loadClips = r => lib.loadClips(r);
 let metaChosen; try { metaChosen = new Chosen(SELF || !window.indexedDB ? new MapKV() : new IdbKV('bootleg-metadata', ['chosen'])); } catch { metaChosen = new Chosen(new MapKV()); }      // the release chosen for each album (metadata.js)
 if (TAURI) lib.nativeReader = makeNativeTagReader(() => [...lib._covers.keys()]); else lib.tagPool = makeTagPool();      // desktop: tags are read in Rust; web: in workers
-const DEFAULTS = { ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true, nowPanel: 'standard', deckRange: 8, deckTime: 'elapsed', deckDisc: false, deckJog: 'dial', deckJogFast: false, deckLed: 'amber', deckAutoPause: false, deckAutoCue: false, deckAutoCueDb: -48, deckFollow: 'auto' };
+const DEFAULTS = { castTarget: false, ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, transition: 'gapless', matchTempo: false, djFade: 6, spectro: 'all', vizFloat: false, vizVideo: true, miniOnMinimize: true, tagWrite: false, tagWriteHours: 0, includeRenders: true, stemsLoad: 'visualizer', albumView: 'grid', cacheEnabled: true, scanOnStart: true, rescanMinutes: 0, tagConcurrency: 6, useNfo: true, nfoFill: true, usePerf: true, perfFill: true, nowPanel: 'standard', deckRange: 8, deckTime: 'elapsed', deckDisc: false, deckJog: 'dial', deckJogFast: false, deckLed: 'amber', deckAutoPause: false, deckAutoCue: false, deckAutoCueDb: -48, deckFollow: 'auto' };
 const settings = { ...DEFAULTS, ...store.get('settings', {}) };
 const themes = initThemes({ h, store, toast, get: () => settings.theme, set: id => { settings.theme = id; applySettings(); } });      // Settings → Appearance
 let cache; try { cache = SELF ? new LibCache('bootleg-selftest-' + Date.now()) : settings.cacheEnabled ? new LibCache() : new NullCache(); } catch { cache = new NullCache(); }
-function applySettings() { const inc = lib.includeRenders; lib.includeRenders = settings.includeRenders !== false; if (inc !== lib.includeRenders) lib._changed(); player.stemPolicy = settings.stemsLoad; applyTransition(); lib.concurrency = Math.max(1, Math.min(32, +settings.tagConcurrency || 6)); lib.setNfoOptions({ useNfo: settings.useNfo, nfoFill: settings.nfoFill }); lib.setPerfOptions({ usePerf: settings.usePerf !== false, perfFill: settings.perfFill !== false }); store.set('settings', settings); armRescan(); }
+let castTarget = null;      // this computer as a cast target (lib/cast-target.js), made once the library and actions exist
+function applySettings() { castTarget?.apply(TAURI && settings.castTarget); const inc = lib.includeRenders; lib.includeRenders = settings.includeRenders !== false; if (inc !== lib.includeRenders) lib._changed(); player.stemPolicy = settings.stemsLoad; applyTransition(); lib.concurrency = Math.max(1, Math.min(32, +settings.tagConcurrency || 6)); lib.setNfoOptions({ useNfo: settings.useNfo, nfoFill: settings.nfoFill }); lib.setPerfOptions({ usePerf: settings.usePerf !== false, perfFill: settings.perfFill !== false }); store.set('settings', settings); armRescan(); }
 function applyTransition() { const t = transitionOf(settings.transition, settings.matchTempo), c = player.transition; if (t.mode !== c.mode || t.seconds !== c.seconds || t.match !== c.match) player.setTransition(t); }
 let rescanTimer = 0; function armRescan() { clearInterval(rescanTimer); rescanTimer = 0; if (TAURI && settings.rescanMinutes > 0) rescanTimer = setInterval(() => syncAll(true), settings.rescanMinutes * 60000); }
 const scan = { on: false, text: '' };
@@ -386,6 +388,14 @@ async function openFromOS() {
   const items = paths.map(p => { const t = lib._byPath.get(p); return t && t.kind === 'track' ? t : lib.renders.find(r => r.mix?.path === p || r.pkgSrc?.path === p); }).filter(Boolean);
   for (let i = 0; i < 100 && items.some(r => r.pkgSrc && !r.pkg && !r.broken); i++) await new Promise(ok => setTimeout(ok, 50));      // a package's parts are read first
   if (items.length) { await acts.now(items); renderAll(); } else toast('bootleg could not open that file', true);
+}
+if (TAURI && !SELF) {
+  castTarget = createCastTarget({ player, toast,
+    itemForPath: p => { const t = lib._byPath.get(p); return t && t.kind === 'track' ? t : lib.renders.find(r => r.mix?.path === p); },
+    addPaths: async paths => { lib.add(await sourcesFromPathsTauri(paths), libs.target().id); },
+    playNow: items => acts.now(items),
+    ask: msg => TAURI.dialog.ask(msg, { title: 'Cast to this computer', kind: 'info', okLabel: 'Yes, pair', cancelLabel: 'No' }) });
+  castTarget.apply(!!settings.castTarget);
 }
 if (TAURI?.event && !SELF) TAURI.event.listen('bootleg://opened', () => openFromOS().catch(e => toast(String(e), true)));
 
@@ -659,6 +669,8 @@ async function paintSettings() {
     row('Add #nowplaying #bootleg', 'Ends each post with these tags.', chk('shareTags')),
     row('Add a link to bootleg', 'Ends each post with a link to bootleg’s page.', chk('shareLink')),
     row('Your Mastodon server', 'Where “Mastodon” opens the post, e.g. mastodon.social.', h('input', { type: 'text', value: settings.mastodon || '', placeholder: 'mastodon.social', onchange: e => { settings.mastodon = e.target.value.trim() || SHARE_DEFAULTS.mastodon; applySettings(); } })),
+    h('h3', {}, 'Casting'),
+    row('Receive casts from players', TAURI ? 'A bootleg-pod handheld or another computer on this network can play music here and control it. The first time, a code shows on both screens and you confirm it here. Off by default; only this network is served.' : 'Desktop app only.', chk('castTarget')),
     h('h3', {}, 'Library scanning'),
     row('Remember the library (cache)', 'Tags, covers and the file list are kept on this device, so the library appears instantly next time. Takes effect after a restart.', chk('cacheEnabled')),
     row('Check for changes on startup', TAURI ? 'Looks for added, changed and removed files in the background.' : 'Desktop app only — a browser cannot see the disk without being given files.', chk('scanOnStart')),

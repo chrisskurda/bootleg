@@ -22,6 +22,7 @@ mod link;
 mod link_usb;
 mod link_sync;
 mod link_cast;
+mod link_target;
 mod audio_out;
 mod perf;
 
@@ -248,7 +249,7 @@ fn plugin_job_cancel(id: u64) -> bool { bootleg_plugin_api::jobs().cancel(id) }
 
 fn main() {
     let selftest = env::var("BOOTLEG_SELFTEST").is_ok();
-    let mut builder = tauri::Builder::default().manage(Opened::default()).manage(link::Links::default());
+    let mut builder = tauri::Builder::default().manage(Opened::default()).manage(link::Links::default()).manage(std::sync::Arc::new(link_target::Target::default()));
     // A second launch (opening a file while bootleg runs, on Windows/Linux) hands its files to the running app and quits.
     // Not for the self-test, which must run beside a bootleg the user may have open.
     if !selftest {
@@ -265,7 +266,7 @@ fn main() {
     #[cfg(feature = "plugin-capture")] { builder = builder.plugin(bootleg_plugin_capture::init()); }
     #[cfg(feature = "plugin-karma")] { builder = builder.plugin(bootleg_plugin_karma::init()); }
     builder
-        .invoke_handler(tauri::generate_handler![allow_path, scan_dir, read_tags_batch, write_tags, screens_list, screen_open, screen_close, open_external, mini_open, mini_close, mini_on_top, main_show, selftest_minimize, lan_share, lan_share_bytes, lan_mime, dlna_discover, dlna_add, dlna_play, dlna_transport, dlna_seek, dlna_volume, dlna_status, take_opened, net_here, selftest_config, selftest_subsonic, selftest_plex, selftest_dlna, selftest_share, selftest_done, plugin_runtime, plugin_job_cancel, devices::devices_list, devices::device_pair, devices::device_unpair, devices::device_settings, devices::device_plan, devices::device_apply, devices::device_cancel, devices::device_outbox, devices::device_outbox_ack, devices::device_write_notes, devices::device_write_eq, audio_out::audio_output, devices::device_owner, devices::device_player_outbox, devices::device_player_outbox_ack, offline::offline_open, offline::offline_info, offline::offline_fetch, offline::offline_cancel, offline::offline_remove, offline::offline_touch, offline::offline_clear_temp, secrets::secret_status, secrets::secret_unlock, secrets::secret_get, secrets::secret_set, secrets::secret_delete, proxy::media_proxy, proxy::media_url, mdns::mdns_browse, perf::perf_write, perf::perf_copy, link::link_browse, link::link_pair, link::link_open, link::link_send, link::link_close, link::link_peers, link::link_forget, link::link_devices, link_cast::cast_send, link_cast::cast_cmd, link_cast::cast_state, link_sync::link_media, devices::device_sources])
+        .invoke_handler(tauri::generate_handler![allow_path, scan_dir, read_tags_batch, write_tags, screens_list, screen_open, screen_close, open_external, mini_open, mini_close, mini_on_top, main_show, selftest_minimize, lan_share, lan_share_bytes, lan_mime, dlna_discover, dlna_add, dlna_play, dlna_transport, dlna_seek, dlna_volume, dlna_status, take_opened, net_here, selftest_config, selftest_subsonic, selftest_plex, selftest_dlna, selftest_share, selftest_done, plugin_runtime, plugin_job_cancel, devices::devices_list, devices::device_pair, devices::device_unpair, devices::device_settings, devices::device_plan, devices::device_apply, devices::device_cancel, devices::device_outbox, devices::device_outbox_ack, devices::device_write_notes, devices::device_write_eq, audio_out::audio_output, devices::device_owner, devices::device_player_outbox, devices::device_player_outbox_ack, offline::offline_open, offline::offline_info, offline::offline_fetch, offline::offline_cancel, offline::offline_remove, offline::offline_touch, offline::offline_clear_temp, secrets::secret_status, secrets::secret_unlock, secrets::secret_get, secrets::secret_set, secrets::secret_delete, proxy::media_proxy, proxy::media_url, mdns::mdns_browse, perf::perf_write, perf::perf_copy, link::link_browse, link::link_pair, link::link_open, link::link_send, link::link_close, link::link_peers, link::link_forget, link::link_devices, link_cast::cast_send, link_cast::cast_cmd, link_cast::cast_state, link_target::cast_target_start, link_target::cast_target_stop, link_target::cast_target_answer, link_target::cast_target_state, link_target::cast_target_done, link_target::cast_target_senders, link_target::cast_target_forget, link_sync::link_media, devices::device_sources])
         .on_window_event(main_window_event)
         .setup(move |app| {
             // Native plugins' permissions, for the player window only, and only for those compiled into this build (§5.4)

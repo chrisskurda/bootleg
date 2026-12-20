@@ -65,17 +65,17 @@ fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 fn unhex(s: &str) -> Option<Vec<u8>> { (0..s.len()).step_by(2).map(|i| s.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok())).collect() }
 
 /// This computer's long-term key, made once and kept in the OS credential store.
-fn identity() -> Result<Identity, String> {
+pub(crate) fn identity() -> Result<Identity, String> {
     if let Some(b) = secrets::get(KEY_SECRET)?.and_then(|s| unhex(&s)).filter(|b| b.len() == 64) { return Ok(Identity { private: b[..32].to_vec(), public: b[32..].to_vec() }) }
     let id = Identity::generate()?;
     secrets::set(KEY_SECRET, &hex(&[id.private.as_slice(), id.public.as_slice()].concat()))?;
     Ok(id)
 }
-fn dir(app: &AppHandle) -> PathBuf {
+pub(crate) fn dir(app: &AppHandle) -> PathBuf {
     if std::env::var("BOOTLEG_SELFTEST").is_ok() { return std::env::temp_dir().join(format!("bootleg-selftest-link-{}", std::process::id())) }
     app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("bootleg-link"))
 }
-fn peers(app: &AppHandle) -> Peers { Peers::load(Some(&dir(app).join("link-peers.json"))) }
+pub(crate) fn peers(app: &AppHandle) -> Peers { Peers::load(Some(&dir(app).join("link-peers.json"))) }
 /// Last address each paired player was reached at (tried before looking on the network again).
 fn addrs_file(app: &AppHandle) -> PathBuf { dir(app).join("link-addrs.json") }
 fn remember_addr(app: &AppHandle, id: &str, a: &str) {
@@ -91,7 +91,7 @@ fn connect_to(addr: &str, me: &Identity, hello: &Hello) -> Result<bootleg_link::
     connect(a, me, hello)
 }
 /// How this computer introduces itself: a random id kept in the app-data folder, and the computer's name.
-fn hello(app: &AppHandle) -> Hello {
+pub(crate) fn hello(app: &AppHandle) -> Hello {
     let f = dir(app).join("link-id.txt");
     let id = std::fs::read_to_string(&f).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1) ^ ((std::process::id() as u128) << 40);
