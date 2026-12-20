@@ -55,6 +55,7 @@ export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, compose
     const facts = [
       it.track ? ['Track', `${it.track}${it.trackTotal ? ' of ' + it.trackTotal : ''}${it.disc ? ` · disc ${it.disc}` : ''}`] : null, it.year ? ['Year', it.year] : null, it.genre ? ['Genre', it.genre] : null,
       it.albumArtist && it.albumArtist !== it.artist ? ['Album artist', it.albumArtist] : null, it.composer ? ['Composer', it.composer] : null, ...audioFacts(it), it.bpm ? ['BPM', String(Math.round(it.bpm))] : null, it.key ? ['Key', it.key] : null,
+      Array.isArray(man.tags) && man.tags.length ? ['Tags', man.tags.join(', ')] : null,
       dur ? ['Length', fmt(dur)] : null, fmtName || size ? ['File', [fmtName, kbps ? `${r?.item?.bitrate ? '' : '≈'}${kbps} kbps` : '', size ? mb(size) : ''].filter(Boolean).join(' · ')] : null,
       it.kind === 'render' ? ['Stem set', `${it.stems.length} stems${it.mix ? ' + mix' : ''}${it.pkgSrc ? (it.project ? ' · Composer song (.bsong)' : ' · .bstem') : ''}`] : null,
       man.recipe?.style ? ['Made with', `${man.recipe.style}${man.recipe.seed != null ? ' · seed ' + man.recipe.seed : ''}`] : null,
