@@ -42,7 +42,7 @@ function audioFacts(it) {
   ];
 }
 
-export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, composer = () => null, connTitle = () => '', search = () => {}, openQueue = () => {}, spectroMode = () => 'all', heat, spectros, isShown = () => true }) {
+export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, tagEditor = null, composer = () => null, connTitle = () => '', search = () => {}, openQueue = () => {}, spectroMode = () => 'all', heat, spectros, isShown = () => true }) {
   const hero = $('#nowHero'), info = $('#nowInfo'), tl = $('#timeline'), plot = $('#tlPlot'), spec = $('#tlSpec'), heatC = $('#tlHeat'), calls = $('#tlCallouts'), ranges = $('#tlRanges'), head = $('#tlHead'), hover = $('#tlHover'), tstat = $('#tlStatus'), scale = $('#tlScale'), next = $('#upNext');
   let item = null, key = null, rec = null, tok = 0;
 
@@ -55,7 +55,7 @@ export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, compose
     const facts = [
       it.track ? ['Track', `${it.track}${it.trackTotal ? ' of ' + it.trackTotal : ''}${it.disc ? ` · disc ${it.disc}` : ''}`] : null, it.year ? ['Year', it.year] : null, it.genre ? ['Genre', it.genre] : null,
       it.albumArtist && it.albumArtist !== it.artist ? ['Album artist', it.albumArtist] : null, it.composer ? ['Composer', it.composer] : null, ...audioFacts(it), it.bpm ? ['BPM', String(Math.round(it.bpm))] : null, it.key ? ['Key', it.key] : null,
-      Array.isArray(man.tags) && man.tags.length ? ['Tags', man.tags.join(', ')] : null,
+      !tagEditor && Array.isArray(man.tags) && man.tags.length ? ['Tags', man.tags.join(', ')] : null,
       dur ? ['Length', fmt(dur)] : null, fmtName || size ? ['File', [fmtName, kbps ? `${r?.item?.bitrate ? '' : '≈'}${kbps} kbps` : '', size ? mb(size) : ''].filter(Boolean).join(' · ')] : null,
       it.kind === 'render' ? ['Stem set', `${it.stems.length} stems${it.mix ? ' + mix' : ''}${it.pkgSrc ? (it.project ? ' · Composer song (.bsong)' : ' · .bstem') : ''}`] : null,
       man.recipe?.style ? ['Made with', `${man.recipe.style}${man.recipe.seed != null ? ' · seed ' + man.recipe.seed : ''}`] : null,
@@ -68,7 +68,8 @@ export function initNowView({ player, notes, keyOf, h, fmt, $, editTags, compose
       h('div', { class: 'kicker' }, player.playing ? 'Now playing' : 'Paused', player.queue.length > 1 ? ` · ${player.index + 1} of ${player.queue.length} in the queue` : ''),
       h('h1', { class: 'nowtitle' }, it.title, it.edited ? h('span', { class: 'chip', title: 'Tags edited in bootleg' }, '✎') : ''),
       h('div', { class: 'nowsub' }, link(it.artist, it.artist), it.artist && it.album ? h('span', { class: 'muted' }, ' · ') : '', link(it.album, it.album), it.year ? h('span', { class: 'muted' }, ` (${it.year})`) : ''),
-      tags.length || nNotes ? h('div', { class: 'nowtags' }, ...tags.map(t => h('span', { class: 'chip' }, t)), nNotes ? h('span', { class: 'chip' }, `${nNotes} note${nNotes === 1 ? '' : 's'}`) : '') : '',
+      tagEditor ? h('div', { class: 'nowtags' }, tagEditor(it), nNotes ? h('span', { class: 'chip' }, `${nNotes} note${nNotes === 1 ? '' : 's'}`) : '')
+        : tags.length || nNotes ? h('div', { class: 'nowtags' }, ...tags.map(t => h('span', { class: 'chip' }, t)), nNotes ? h('span', { class: 'chip' }, `${nNotes} note${nNotes === 1 ? '' : 's'}`) : '') : '',
       h('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { title: v }, v)])),
       h('div', { class: 'cbtns' }, it.kind === 'track' ? h('button', { class: 'btn', onclick: () => editTags([it]) }, '✎ Edit tags') : '', composer(it) ? h('button', { class: 'btn', id: 'openComposer', onclick: composer(it) }, '♫ Open in Composer') : '', it.lyrics ? h('details', { class: 'lyrics' }, h('summary', { class: 'link' }, 'Lyrics'), h('div', {}, it.lyrics)) : ''));
     const c = $('#nowCover'); c.replaceChildren(it.coverUrl ? h('img', { src: it.coverUrl, alt: '' }) : h('div', { class: 'cover ph' }, '♪'));

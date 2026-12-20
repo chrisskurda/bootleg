@@ -23,5 +23,11 @@ A source plugin may offer `vocabulary(session)` and `setTags(session, { id, href
 ## Finding related music
 `TagIndex.related`: cosine similarity of tag vectors; each tag weighs `ln(1 + N/count)` (rarer is stronger) times a facet weight (feature 1.5, mood 1.3, style 1.2, feel 1.1, era 1.0, genre 0.8, form 0.8), and implied tags count half.
 
+## Where tags show up
+- **Main search box:** `#jazz`, `tag:jazz`, `tag:"lo fi"` (or `#lo_fi`) require a tag; `-#jazz` leaves it out. Other words still match title, artist and album. Works on Tracks, Stem sets and Albums (an album matches when one of its tracks does). Code: `src/lib/tag-search.js`, one shared `TagCatalog` (`src/lib/tag-catalog.js`).
+- **Now playing:** an inline editor with type-ahead from the vocabulary; × removes, clicking a tag opens the Tags page on it. Adds and removes go through `src/lib/tag-ops.js`, so a server-owned song is written through like on the Tags page.
+- **Albums and playlists:** the commonest tags of the group, each a link to the Tags page.
+
 ## Not built yet
-Tags in the main search box and on the track, album and playlist views (the Tags page comes first; the owner wants it moved into those places if it works well); tag writing to files or to Subsonic, Jellyfin and Plex; extra facets for commercial music; a tag editor with type-ahead on Now playing.
+- Writing tags to Subsonic, Jellyfin and Plex. Subsonic has no tag-edit API; Jellyfin and Plex would change the media server's own library and need real-server tests, so this waits for the owner's go. Writing tags into files stays with the reviewed Tag files workflow (SAFE-BOOTLEG-006).
+- Extra facets for commercial music: the dictionary lives on the stem server, so adding facets is a data change there (no bootleg rebuild); start with the current seven.

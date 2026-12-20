@@ -66,6 +66,38 @@ try {
   await pg.click('#view-tags .tagnote button'); await settle();
   t('and goes back to the search', await pg.locator('#view-tags .tagnote').count() === 0 && (await rows()).length >= 4);
 
+  // tag words in the main search box
+  await pg.evaluate(() => window.__bootleg.show('tracks')); await pg.fill('#search', '#dnb'); await settle();
+  const trackRows = () => pg.locator('#trackList .row').allInnerTexts();
+  t('#dnb in the search box finds the ripped Drum & Bass track and the dnb stem set, and nothing else', (await trackRows()).length === 2 && (await trackRows()).some(r => /Hyperdrive/.test(r)) && (await trackRows()).some(r => /fixture_render/.test(r)), (await trackRows()).map(r => r.replace(/\s+/g, ' ').slice(0, 30)).join('|'));
+  await pg.fill('#search', '#jazz -#favorite'); await settle();
+  t('-#tag leaves one out, and the other words still apply', (await trackRows()).length === 1 && /So What/.test((await trackRows())[0]), (await trackRows()).map(r => r.replace(/\s+/g, ' ').slice(0, 30)).join('|'));
+  await pg.fill('#search', 'tag:"drum and bass" hyper'); await settle();
+  t('an alias and plain words together', (await trackRows()).length === 1 && /Hyperdrive/.test((await trackRows())[0]));
+  const albumsLess = async () => { await pg.fill('#search', '#jazz'); await settle(); return (await pg.locator('#renderList .rcard').count()) === 0; };
+  await pg.click('.nav[data-view="renders"]'); await pg.fill('#search', '#liquid'); await settle();
+  t('the Stem sets view takes tag words too', await pg.locator('#renderList .rcard').count() === 1 && (await albumsLess()));
+  await pg.click('.nav[data-view="albums"]'); await pg.fill('#search', '#jazz'); await settle();
+  const albumsFor = async q => { await pg.fill('#search', q); await settle(); return pg.evaluate(() => document.querySelectorAll('#albumGrid .card, #albumList .row, #splitList .row, #albumSplit .row').length); };
+  t('albums match when one of their tracks does', await albumsFor('#jazz') > 0 && (await albumsFor('#nothingtagged')) === 0);
+  await pg.fill('#search', ''); await settle();
+
+  // Now playing: the tags of the song, to read and change
+  await pg.evaluate(() => { const b = window.__bootleg; b.player.playList([b.lib.tracks.find(x => x.title === 'Hyperdrive')], 0); }); await pg.click('.nav[data-view="now"]'); await pg.waitForSelector('#nowInfo .tagedit .chip, .nowtags .tagedit .chip'); await settle();
+  const nowTags = () => pg.locator('.nowtags .tagedit .tagname').allTextContents();
+  t('Now playing lists the song’s tags (what its source says, with what that implies left out)', (await nowTags()).join() === 'dnb', (await nowTags()).join());
+  await pg.fill('.nowtags .tagedit input', 'lo fi'); await pg.press('.nowtags .tagedit input', 'Enter'); await settle();
+  t('a tag typed there is added, under its canonical name', (await nowTags()).sort().join() === 'dnb,lo-fi');
+  await pg.locator('.nowtags .tagedit .chip', { hasText: 'lo-fi' }).locator('.tagx').click(); await settle();
+  t('and removed with the ×', (await nowTags()).join() === 'dnb');
+  await pg.locator('.nowtags .tagedit .tagname', { hasText: 'dnb' }).click(); await settle();
+  t('clicking a tag opens the Tags page on it', await pg.locator('#view-tags').isVisible() && (await rows()).includes('Hyperdrive'));
+
+  // the commonest tags of an album and of a playlist
+  await pg.evaluate(async () => { const b = window.__bootleg, ts = b.lib.tracks.filter(x => x.genre === 'Jazz'); await b.notes.store.savePlaylist({ name: 'Two jazz', items: ts.map(x => b.trackKey(x)) }); });
+  await pg.click('.nav[data-view="playlists"]'); await settle(); await settle();
+  t('a playlist shows its commonest tags', await pg.locator('#plList .tagsummary .chip', { hasText: 'jazz' }).count() >= 1 && await pg.locator('#plList .tagsummary .chip', { hasText: 'favorite' }).count() >= 1);
+
   // the page can be hidden like the others
   await pg.evaluate(() => window.__bootleg.show('tracks')); await pg.waitForTimeout(100);
   t('leaving the page stops its work', await pg.locator('#view-tags').isHidden());

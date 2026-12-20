@@ -31,7 +31,7 @@ import { Libraries, MODES } from '/lib/libraries.js';
 import { LibCache, NullCache } from '/lib/cache.js';
 import { makeNativeTagReader, AUDIO_RE, sourcesFromFiles, sourcesFromDrop, tauriSource, scanFolderTauri, sourcesFromPathsTauri } from '/lib/source.js';
 import { initNowView } from '/lib/now-view.js';
-import { Vocab, TagSync } from '/lib/tags-sync.js'; import { initTagsPage } from '/lib/tags-page.js';
+import { Vocab, TagSync } from '/lib/tags-sync.js'; import { initTagsPage } from '/lib/tags-page.js'; import { TagCatalog } from '/lib/tag-catalog.js'; import { tagEditor, tagSummary } from '/lib/tag-chips.js'; import { parseTagTerms, matchingKeys } from '/lib/tag-search.js';
 import { initDeck } from '/lib/deck-ui.js';
 import { VizDock } from '/lib/viz-dock.js';
 import { ListenHeat, SpectroCache, IdbKV, MapKV } from '/lib/listen-heat.js';
@@ -66,7 +66,7 @@ const SELF = window.__BOOTLEG_SELFTEST || null, mem = new Map();    // self-test
 const store = SELF ? { get: (k, d) => (mem.has(k) ? JSON.parse(mem.get(k)) : d), set: (k, v) => { mem.set(k, JSON.stringify(v)); } } : { get: (k, d) => { try { const v = localStorage.getItem('bootleg.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('bootleg.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 
 // ------------------------------------------------------------------ views
-let view = 'tracks', devices = null, offline = null, tagsPage = null, tagVocab = null;      // devices: the Devices page; offline: the offline store (both set up once the notes store exists)
+let view = 'tracks', devices = null, offline = null, tagsPage = null, tagVocab = null, tagCatalog = null;      // devices: the Devices page; offline: the offline store (both set up once the notes store exists)
 // The visualizer stage sits over the Now playing tile or the Visualizer page, or floats as a mini player elsewhere (viz-dock.js).
 const vizDock = new VizDock({ stage: $('#vizStage'), area: $('#main'), onChange: () => syncViz() });
 // analysing while the stage shows, and on Now playing even with the tile scrolled away (the stem meters use the same analysis)
@@ -112,7 +112,7 @@ const trackVL = new VirtualList({ scroller: $('#view-tracks'), container: $('#tr
 // for what a row shows besides the track itself (the ⚠ and 🎬 chips): schedule() alone redraws only after scrolling
 function repaintTrackRows() { if (trackVL.items.length) trackVL.paint(true); }
 function renderTracks() {
-  const q = $('#search').value, hasDef = /(^|\s)has:defects(\s|$)/.test(q), base = hasDef ? lib.sortedTracks().filter(t => damaged.has(trackKey(t))) : lib.sortedTracks();
+  const tt = parseTagTerms($('#search').value), tkeys = matchingKeys(tagCatalog, tt), q = tt.rest, hasDef = /(^|\s)has:defects(\s|$)/.test(q), base0 = hasDef ? lib.sortedTracks().filter(t => damaged.has(trackKey(t))) : lib.sortedTracks(), base = tkeys ? base0.filter(t => tkeys.has(trackKey(t))) : base0;
   const found = lib.search(base, hasDef ? q.replace(/(^|\s)has:defects(\s|$)/, ' ').trim() : q), next = statsUI?.sorted(found) || found; if (next !== shown) { shown = next; trackVL.setItems(shown); } else trackVL.schedule();
   $('#emptyTracks').hidden = lib.visibleItems.length > 0; $('.thead').hidden = !lib.visibleItems.length; readShownFirst();
 }
@@ -140,7 +140,7 @@ function albumActions(a) {
   return h('div', { class: 'cbtns' }, h('button', { class: 'btn primary', onclick: () => acts.now(a.tracks) }, '▶ Play album'),
     h('button', { class: 'btn', onclick: () => acts.now(a.tracks.slice().sort(() => Math.random() - 0.5)) }, 'Shuffle'), h('button', { class: 'btn', onclick: () => { player.enqueue(a.tracks); toast(`Queued ${plural(a.tracks.length, 'track')}`); } }, '+ Queue'), devices?.sendButton(() => a.tracks, 'btn') || '', h('button', { class: 'btn', title: 'Album, artist, year and genre for every track (in bootleg)', onclick: () => editTags(a.tracks, `Edit album — ${a.album}`) }, '✎ Edit album'));
 }
-function albumHead(a) { const i = albumInfo(a); return h('div', { class: 'ahead' }, cover(a.coverUrl, 'cover big'), h('div', {}, h('div', { class: 'big' }, a.album), h('div', { class: 'muted' }, [a.artist, i.year, plural(a.tracks.length, 'track'), i.dur ? hms(i.dur) : ''].filter(Boolean).join(' · ')), albumActions(a))); }
+function albumHead(a) { const i = albumInfo(a); return h('div', { class: 'ahead' }, cover(a.coverUrl, 'cover big'), h('div', {}, h('div', { class: 'big' }, a.album), h('div', { class: 'muted' }, [a.artist, i.year, plural(a.tracks.length, 'track'), i.dur ? hms(i.dur) : ''].filter(Boolean).join(' · ')), tagSum(a.tracks), albumActions(a))); }
 // Grid: an opened album unfolds in a full-width panel under its row (the cards after it backfill the row — CSS
 // grid-auto-flow: dense), so the card you clicked stays where it was and a double-click lands on it again.
 function paintGrid(items) {
@@ -160,8 +160,15 @@ function openGridAlbum(a, e, keep = false) {
     if (r.bottom > v.bottom) scroller.scrollBy({ top: Math.min(r.bottom - v.bottom + 12, r.top - v.top - 8), behavior: 'smooth' });
   }, 450);
 }
+// tags in the views: what tag-ops needs, opening the Tags page on a tag, a group's commonest tags
+function tagCtx() { return { notes: notes.store, vocab: tagVocab, catalog: tagCatalog, keyOf: trackKey, getPlugin: getSource, sessionOf }; }
+function openTag(tag) { tagsPage.with(tag); show('tags'); }
+const tagSum = items => (tagCatalog ? tagSummary({ h, catalog: tagCatalog, items, keyOf: trackKey, open: openTag }) : '');
+const tagEdit = it => tagEditor({ h, item: it, key: trackKey(it), catalog: tagCatalog, vocab: tagVocab, ctx: tagCtx(), open: openTag, toast });
+// the search box for albums: words in the album and artist, and `#tag` words (an album matches when a track of it does)
+function albumFilter() { const tt = parseTagTerms($('#search').value), q = tt.rest.toLowerCase(), keys = matchingKeys(tagCatalog, tt); return a => (!q || (a.album + ' ' + a.artist).toLowerCase().includes(q)) && (!keys || a.tracks.some(x => keys.has(trackKey(x)))); }
 function renderAlbums() {
-  const mode = settings.albumView, q = $('#search').value.toLowerCase(), list = lib.albums().filter(a => !q || (a.album + ' ' + a.artist).toLowerCase().includes(q));
+  const mode = settings.albumView, list = lib.albums().filter(albumFilter());
   $$('#albumMode button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode)); $('#albumGrid').hidden = mode !== 'grid'; $('#albumList').hidden = mode !== 'list'; $('#albumFlow').hidden = mode !== 'flow'; $('#albumSplit').hidden = mode !== 'split'; $('#emptyAlbums').hidden = list.length > 0;
   if (openKey && !list.some(a => a.key === openKey)) openKey = null;
   if (mode === 'split') { $('#albumDetail').hidden = true; renderSplit(list); return; }
@@ -206,16 +213,16 @@ function renderSplit(list) {
   if (splitShown !== list) { splitShown = list; splitVL.setItems(list); } else splitVL.paint(true);
   paintSplitPane(list);
 }
-async function paintSplitPane(list = lib.albums().filter(a => { const q = $('#search').value.toLowerCase(); return !q || (a.album + ' ' + a.artist).toLowerCase().includes(q); })) {
+async function paintSplitPane(list = lib.albums().filter(albumFilter())) {
   const a = list.find(x => x.key === splitKey); if (!a) return; const tok = ++splitToken;
-  const el = await albumPane(a, { libs, lib, loves: notes.loves, store: notes.store, player, h, fmt, toast, cover, acts, editTags, trackStore: t => notes.store.get(trackKey(t)), offline, toDevice: (f, c) => devices?.sendButton(f, c) || '', meta: { providers: listProviders, chosen: metaChosen, lookup: q => lookupAll(q), open: openExternal, repaint: () => paintSplitPane() } });
+  const el = await albumPane(a, { libs, lib, tagSummary: tagSum, loves: notes.loves, store: notes.store, player, h, fmt, toast, cover, acts, editTags, trackStore: t => notes.store.get(trackKey(t)), offline, toDevice: (f, c) => devices?.sendButton(f, c) || '', meta: { providers: listProviders, chosen: metaChosen, lookup: q => lookupAll(q), open: openExternal, repaint: () => paintSplitPane() } });
   if (tok === splitToken) { const pane = $('#splitPane'), keep = pane.scrollTop; pane.replaceChildren(el); pane.scrollTop = keep; }
 }
 $('#view-albums').addEventListener('scroll', () => { const v = $('#view-albums'); if (settings.albumView === 'grid' && $('#albumGrid').dataset.more && v.scrollTop + v.clientHeight > v.scrollHeight - 700) { gridLimit += 300; renderAlbums(); } }, { passive: true });
 $$('#albumMode button').forEach(b => { b.onclick = () => { settings.albumView = b.dataset.mode; applySettings(); renderAlbums(); }; });
 
 function renderRenders() {
-  const list = lib.search(lib.visibleRenders, $('#search').value);
+  const tt = parseTagTerms($('#search').value), tkeys = matchingKeys(tagCatalog, tt), list = lib.search(tkeys ? lib.visibleRenders.filter(r => tkeys.has(trackKey(r))) : lib.visibleRenders, tt.rest);
   $('#renderList').replaceChildren(...list.map(r => h('div', { class: 'rcard', onclick: () => acts.activate([r]) }, cover(r.coverUrl), h('div', {}, h('div', { class: 'big' }, r.title),
     h('div', { class: 'muted small' }, [r.artist, r.bpm && Math.round(r.bpm) + ' BPM', r.key, r.duration && fmt(r.duration)].filter(Boolean).join(' · ')),
     h('div', { class: 'badges' }, h('span', { class: 'badge ok' }, `${r.stems.length} stems`), r.sections.length ? h('span', { class: 'badge' }, `${r.sections.length} sections`) : null, r.clipsSrc ? h('span', { class: 'badge' }, 'sample labels') : null)))));
@@ -744,7 +751,7 @@ async function saveText(name, text, mime, fullPath) {
   if (TAURI?.dialog && TAURI?.fs?.writeTextFile) { const p = await TAURI.dialog.save({ defaultPath: fullPath || name }); if (!p) return; await TAURI.fs.writeTextFile(p, text); toast('Saved ' + p.split('/').pop()); return; }
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }); document.body.append(a); a.click(); a.remove(); toast('Saved ' + name);
 }
-const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0, from = null) => acts.now(ts, i, false, from), shareOpts: () => settings, offline: () => offline });
+const notes = initNotes({ backend: SELF ? new MemoryBackend() : null, tagSummary: tagSum, player, lib, libs, h, fmt, toast, show, saveText, $, playNow: (ts, i = 0, from = null) => acts.now(ts, i, false, from), shareOpts: () => settings, offline: () => offline });
 const trackStats = new TrackStats({ history: notes.history, notes: notes.store });
 statsUI = initStatsUI({ h, $, stats: trackStats, keyOf: trackKey, settings, save: () => store.set('settings', settings), toast, loves: notes.loves, onSortChange: () => renderTracks(), onReporting: () => playReports.soon(), nameOf: e => e.title ? [e.title, e.artist].filter(Boolean).join(' — ') : e.key.split('/').pop().replace(/#\d+$/, '') });
 notes.loves.addEventListener('change', () => { if (view === 'tracks') { renderTracks(); repaintTrackRows(); } });
@@ -764,7 +771,7 @@ devices = initDevices({ eqc, root: $('#view-devices'), h, lib, notes: notes.stor
   nav: navLinks, capture: captureApi, casts: { list: () => outputs.devices, active: () => outputs.active, scan: () => scanOutputs(), onChange: f => outputs.addEventListener('change', f) } });     // players and SD cards (desktop)
 artistsUI = initArtists({ h, $, loves: notes.loves, lib, VirtualList, cover, albumHead, albumTracks, acts, player, toast, plural, sendButton: (g, c) => devices?.sendButton(g, c) || '' });      // the Artists page (artists-ui.js)
 let nowKV; try { nowKV = SELF || !window.indexedDB ? new MapKV() : new IdbKV(); } catch { nowKV = new MapKV(); }
-const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
+const nowView = initNowView({ player, notes: notes.store, keyOf: trackKey, h, fmt, $, editTags, tagEditor: tagEdit, heat: new ListenHeat(nowKV), spectros: new SpectroCache(nowKV), isShown: () => view === 'now',
   connTitle: id => libs.allConnections().find(c => c.conn.id === id)?.conn.title || '', spectroMode: () => settings.spectro,
   composer: it => {      // a stem server song: ask Composer to open it (Composer watches the server for these requests)
     const rm = it?.kind === 'render' && (it.mix || it.stems?.[0]?.src)?.remote, p = rm && getSource(rm.plugin); if (!p?.openInComposer) return null; const ses = sessionOf({ plugin: rm.plugin, conn: rm.conn }), id = it.dir.split('/').pop();
@@ -809,7 +816,9 @@ const playSync = new PlaySync({ notes: notes.store, history: notes.history, getP
 const remoteAnn = new RemoteAnnotations({ notes: notes.store, kv: store, getPlugin: getSource, sessionOf, playSync, onError: m => toast('Server: ' + m, true) });
 // Tags: one vocabulary (the connected servers' dictionaries), the Tags page, and a server's songs taking the tags typed in the notes
 tagVocab = new Vocab({ kv: store, connections: () => libs.allConnections().map(({ conn }) => ({ plugin: conn.plugin, conn: conn.id })), getPlugin: getSource, sessionOf });
-tagsPage = initTagsPage({ root: $('#view-tags'), h, lib, notes: notes.store, vocab: tagVocab, keyOf: trackKey, play: (ts, i = 0) => acts.now(ts, i, false), enqueue: ts => player.enqueue(ts), toast, plural, getPlugin: getSource, sessionOf });
+tagCatalog = new TagCatalog({ lib, notes: notes.store, vocab: tagVocab, keyOf: trackKey });
+tagCatalog.addEventListener('change', () => { if (/(^|\s)(-?#|-?tag:)/i.test($('#search').value)) renderAll(); });      // a search with tag words was drawn from an older index
+tagsPage = initTagsPage({ root: $('#view-tags'), h, catalog: tagCatalog, notes: notes.store, vocab: tagVocab, keyOf: trackKey, play: (ts, i = 0) => acts.now(ts, i, false), enqueue: ts => player.enqueue(ts), toast, plural, getPlugin: getSource, sessionOf });
 new TagSync({ notes: notes.store, lib, keyOf: trackKey, vocab: () => tagVocab.vocab, getPlugin: getSource, sessionOf, onError: m => toast('Server: ' + m, true) });
 
 // ------------------------------------------------------------------ desktop self-test (BOOTLEG_SELFTEST=<music dir> BOOTLEG_SELFTEST_OUT=<file>): proves the packaged app can scan, tag, stream and analyse real files
@@ -1038,5 +1047,5 @@ notes.store.addEventListener('change', () => repaintSplitPane());
     if (TAURI) openFromOS().catch(e => toast(String(e), true));        // launched by opening a file: it plays before the library finishes loading
     startLibrary().catch(e => toast(String(e), true));      // and, in every case, the library: from the cache at once, then a look for changes
   }
-  window.__bootleg = { tagsPage, tagVocab, deckUI, navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
+  window.__bootleg = { trackKey, tagsPage, tagVocab, tagCatalog, deckUI, navLinks, videosUI, videoLinks, metaChosen, listProviders, secrets, mini, remoteAnn, tagFiles, extensions, paintScreens, outputs, sessionOf, libs, settings, cache, syncAll, notes, lib, player, viz, feed, addSources, show };       // for tests and the desktop self-test
 })();

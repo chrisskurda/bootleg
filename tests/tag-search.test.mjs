@@ -1,0 +1,12 @@
+import { parseTagTerms, hasTagTerms, matchingKeys } from '../src/lib/tag-search.js';
+let bad = 0; const t = (n, ok, note = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${note ? '   ' + note : ''}`); if (!ok) bad++; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+t('plain words are left alone', same(parseTagTerms('hello world'), { rest: 'hello world', all: [], none: [] }));
+t('#tag and tag:name are required, -#tag leaves one out', same(parseTagTerms('love #dnb tag:dark -#lofi song'), { rest: 'love song', all: ['dnb', 'dark'], none: ['lofi'] }));
+t('quotes keep a name with spaces together; _ is a space', same(parseTagTerms('tag:"drum and bass" #lo_fi').all, ['drum and bass', 'lo fi']));
+t('a # inside a word is not a tag word', same(parseTagTerms('C# minor a#b'), { rest: 'C# minor a#b', all: [], none: [] }));
+t('a lone # or empty is nothing', same(parseTagTerms('# '), { rest: '#', all: [], none: [] }) && same(parseTagTerms(''), { rest: '', all: [], none: [] }) && same(parseTagTerms(null), { rest: '', all: [], none: [] }));
+t('hasTagTerms', hasTagTerms(parseTagTerms('#a')) && hasTagTerms(parseTagTerms('-#a')) && !hasTagTerms(parseTagTerms('a')));
+const ix = { query: q => [{ key: 'k1' }, { key: 'k2' }].filter(() => q.all[0] === 'dnb') };
+t('matching keys: null with no tag words, no index yet or no catalog; else the keys', matchingKeys({ now: () => ix }, parseTagTerms('x')) === null && matchingKeys({ now: () => null }, parseTagTerms('#dnb')) === null && matchingKeys(null, parseTagTerms('#dnb')) === null && same([...matchingKeys({ now: () => ix }, parseTagTerms('#dnb'))], ['k1', 'k2']));
+if (bad) { console.log(`\n${bad} failed`); process.exit(1); } else console.log('\nall passed');

@@ -26,7 +26,7 @@ export function stars(h, value, onset) {
   return el;
 }
 
-export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, show, saveText, $, playNow = (ts, i = 0, from = null) => player.playList(ts, i, from), shareOpts = () => SHARE_DEFAULTS, offline = () => null }) {
+export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, show, saveText, $, playNow = (ts, i = 0, from = null) => player.playList(ts, i, from), shareOpts = () => SHARE_DEFAULTS, offline = () => null, tagSummary = () => '' }) {
   const drafts = new Map(); let backend = given; if (!backend) try { backend = new IdbBackend(); } catch { backend = new MemoryBackend(); }
   const store = new NotesStore(backend), history = new PlayHistory(backend instanceof IdbBackend ? new IdbHistoryBackend() : new MemoryHistoryBackend()), loves = new Loves(store); let cur = null, curKey = null, rangeFrom = null;
   store.addEventListener('rekey', e => history.rekey(e.detail).catch(err => toast('Play history: ' + (err.message || err), true)));
@@ -189,6 +189,7 @@ export function initNotes({ backend: given, player, lib, libs, h, fmt, toast, sh
           h('span', { class: 'facts2' }, h('button', { class: 'mini', onclick: () => playPlaylist(p) }, '▶ play'), offline()?.keepButton({ type: 'playlist', id: p.id, name: p.name }) || '', h('button', { class: 'mini', onclick: () => exportM3U(p) }, 'export M3U'),
             p.server ? h('button', { class: 'mini', title: hid ? 'Show it in this list again' : 'Hide it from this list (it stays on the server)', onclick: () => { hid ? hidden.delete(p.id) : hidden.add(p.id); lsSet('hiddenPlaylists', [...hidden]); paintPlaylists(); } }, hid ? 'unhide' : 'hide') : del)),
         h('div', { class: 'plsum muted small', onclick: toggle }, sum.artists || (p.items.length ? 'None of its tracks are in the library right now.' : 'Empty.')),
+        tagSummary(ts),
         q && hits.length && !isOpen ? h('div', { class: 'plhits small', onclick: toggle }, h('b', {}, `${hits.length} matching: `), hits.slice(0, 4).map(t => `${t.title}${t.artist ? ' — ' + t.artist : ''}`).join(' · ') + (hits.length > 4 ? ' …' : '')) : '',
         isOpen ? h('ol', { class: 'pltracks' }, ...ts.map((t, i) => h('li', { class: q && hit.has(t) ? 'hit' : '', title: 'Play from here', ondblclick: () => playNow(ts, i, plFrom(p)), onclick: () => playNow(ts, i, plFrom(p)) }, h('span', { class: 'tt' }, t.title), h('span', { class: 'muted' }, t.artist || ''), h('span', { class: 'muted mono small' }, t.duration ? fmt(t.duration) : '')))) : '');
     }), found.length > shown.length ? h('button', { class: 'btn', onclick: () => { plLimit += 100; paintPlaylists(); } }, `Show more (${(found.length - shown.length).toLocaleString()} left)`) : '',

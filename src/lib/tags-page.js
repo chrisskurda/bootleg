@@ -3,29 +3,17 @@
 // through one vocabulary (taxonomy.js). Pick tags on the left (click once to require one, again to leave it out), narrow with
 // words, then play the result, save it as a playlist, tag it in bulk, or ask for more like one of its recordings.
 import { TagIndex, FACETS, OTHER } from './taxonomy.js';
-import { shownTags, keepLove } from './love-merge.js';
-import { writeTags, tagHome } from './tags-sync.js';
+import { addTag, removeTag } from './tag-ops.js';
 
 const FACET_TITLE = { genre: 'Genre', style: 'Style', mood: 'Mood', era: 'Era', feature: 'Feature', form: 'Form', feel: 'Feel', [OTHER]: 'Mine' };
 const PAGE = 200, CHIPS = 40;
 
-export function initTagsPage({ root, h, lib, notes, vocab, keyOf, play, enqueue, toast, plural, getPlugin, sessionOf, onTagged = () => {} }) {
+export function initTagsPage({ root, h, catalog, notes, vocab, keyOf, play, enqueue, toast, plural, getPlugin, sessionOf, onTagged = () => {} }) {
   const st = { sel: new Map(), text: '', any: false, untagged: false, like: null, picked: new Set(), shown: PAGE, find: '', sort: 'library', open: new Set(['genre', 'style', 'mood']) };
-  let index = null, built = '', notesVer = 0, mine = new Map(), live = false, timer = 0, busy = null;
-
-  const items = () => [...lib.visibleTracks, ...lib.visibleRenders];
-  async function ensure() {
-    const sig = `${lib.ver}|${notesVer}|${vocab.vocab.size}|${vocab.at}`;
-    if (index && sig === built) return index;
-    if (busy) return busy;
-    return (busy = (async () => {
-      mine = new Map((await notes.b.all()).filter(x => x.key.startsWith('t:')).map(x => [x.value.key, shownTags(x.value.tags)]));
-      index = new TagIndex({ items: items(), keyOf, mine, vocab: vocab.vocab }); built = sig; return index;
-    })().finally(() => { busy = null; }));
-  }
+  let live = false, timer = 0;
+  const ensure = () => catalog.ready();
   const later = () => { if (!live) return; clearTimeout(timer); timer = setTimeout(() => render(), 250); };
-  notes.addEventListener('change', e => { if (e.detail !== 'playlist') { notesVer++; later(); } });
-  lib.addEventListener('change', later); vocab.addEventListener('change', () => { notesVer++; later(); });
+  catalog.addEventListener('change', later);
 
   const names = () => [...st.sel].filter(([, v]) => v === 'in').map(([n]) => n), outs = () => [...st.sel].filter(([, v]) => v === 'out').map(([n]) => n);
   const cycle = name => { const v = st.sel.get(name); if (!v) st.sel.set(name, 'in'); else if (v === 'in') st.sel.set(name, 'out'); else st.sel.delete(name); st.shown = PAGE; st.like = null; render(); };
@@ -85,23 +73,17 @@ export function initTagsPage({ root, h, lib, notes, vocab, keyOf, play, enqueue,
   const targets = () => (st.picked.size ? pickedItems() : rowsOf).map(e => e.item);
 
   async function bulk(add, word) {
-    const ix = await ensure(), name = vocab.vocab.canon(word); if (!name) { toast('Type a tag first', true); return; }
-    const es = pickedItems(); if (!es.length) return; let done = 0, kept = [];
-    for (const e of es) {
-      const key = e.key, rec = await notes.get(key), have = shownTags(rec.tags).map(w => vocab.vocab.canon(w)), eff = ix.tagsOf(key).get(name);
-      if (add) { if (!have.includes(name)) { await notes.setTags(key, keepLove([...shownTags(rec.tags), name], rec)); done++; } continue; }
-      if (have.includes(name)) { await notes.setTags(key, keepLove(shownTags(rec.tags).filter(w => vocab.vocab.canon(w) !== name), rec)); done++; }
-      if (eff?.src && tagHome(e.item, getPlugin)) {        // its server keeps it: the whole list is set again without it
-        try { const list = (e.item.manifest?.tags || []).filter(t => t !== name); await writeTags({ item: e.item, tags: list, getPlugin, sessionOf }); done++; } catch (err) { toast(String(err.message || err), true); }
-      } else if (eff?.src) kept.push(e.item.title);
-    }
-    notesVer++; onTagged(); await render();
-    toast(add ? `Tagged ${plural ? plural(done, 'recording') : done + ' recordings'} “${name}”` : done ? `Removed “${name}” from ${done}` : 'Nothing to remove');
-    if (!add && kept.length) toast(`“${name}” comes from the source of ${kept.length} recording${kept.length > 1 ? 's' : ''} and stays there`, true);
+    const es = pickedItems(); if (!es.length) return; const ctx = { notes, vocab, catalog, keyOf, getPlugin, sessionOf };
+    if (!vocab.vocab.canon(word)) { toast('Type a tag first', true); return; }
+    if (add) { const r = await addTag(ctx, es.map(e => e.item), word); onTagged(); await catalog.ready(); await render(); toast(`Tagged ${r.changed} recording${r.changed === 1 ? '' : 's'} “${r.name}”`); return; }
+    const r = await removeTag(ctx, es.map(e => e.item), word); onTagged(); await catalog.ready(); await render();
+    toast(r.changed ? `Removed “${r.name}” from ${r.changed}` : 'Nothing to remove');
+    if (r.stays.length) toast(`“${r.name}” comes from the source of ${r.stays.length} recording${r.stays.length > 1 ? 's' : ''} and stays there`, true);
+    if (r.failed.length) toast(r.failed[0], true);
   }
 
   async function render() {
-    if (!live) return; const ix = await ensure(), res = results(ix); rowsOf = res.slice(0, st.shown);
+    if (!live) return; const ix = await catalog.ready(), res = results(ix); rowsOf = res.slice(0, st.shown);
     const searching = st.like != null, likeEntry = searching ? ix.byKey.get(st.like) : null;
     for (const k of [...st.picked]) if (!ix.byKey.has(k)) st.picked.delete(k);
     const opts = () => ix.vocab.size ? [...ix.vocab.tags.keys()] : [...ix.byTag.keys()];

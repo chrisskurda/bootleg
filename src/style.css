@@ -437,3 +437,9 @@ button.chip.tagpick.in { background: var(--sel); color: var(--accent); border-co
 .tagrow { display: flex; gap: 10px; align-items: flex-start; padding: 7px 4px; border-bottom: 1px solid var(--line); } .tagrow.on { background: var(--sel); } .tagrow .tagmain { flex: 1; min-width: 0; } .tagrow .tagtitle { font-weight: 600; }
 button.chip.tag.mine { color: var(--accent); }
 @media (max-width: 760px) { .tagspage { grid-template-columns: 1fr; } .tagside { position: static; max-height: none; } }
+
+/* tag chips on Now playing, albums and playlists (tag-chips.js) */
+.tagedit .chips { align-items: center; margin: 2px 0; } .tagedit .tagin { width: 130px; padding: 2px 8px; font-size: 12px; }
+.chip.taggy { padding: 0; display: inline-flex; align-items: center; overflow: hidden; }
+.chip.taggy button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 3px 4px 3px 9px; } .chip.taggy button.tagx { padding: 3px 8px 3px 2px; color: var(--faint); } .chip.taggy button:hover { color: var(--accent); }
+.chip.taggy.mine { color: var(--accent); } .tagsummary { margin: 4px 0; } .tagsummary .chip.tag { cursor: pointer; }
