@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **CD, Record and the Equalizer are part of the app, not plugins.** They moved to `src/features/` (Rust parts to `src-tauri/features/`), follow no plugin spec, and are switched in Settings → Features like everything else. What was turned on stays on. Their history is in the old changelogs there; their changes now go here. The plugin spec (`docs/PLUGIN-SPEC.md` §0) now describes only what a third-party plugin would be.
 
 ### Fixed
+- The left navigation panel scrolls when it is taller than the window, instead of running off the bottom of the screen.
 - Tests: the stem mixer's "all muted" check left the hats stem playing, so it passed only while hats read quiet against everything played before it in the run. It now mutes every stem, as its name says.
 
 ## [0.7.2] - 2026-12-12
