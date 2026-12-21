@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
 ### Added
 - **The Tags page** (left pane, *Tags*; can be hidden like the other pages): find music by what it is, from every source at once, and build playlists from it ([docs/TAGS.md](docs/TAGS.md)).
   - Every recording (tracks from files, rips and servers, stem sets) has tags from two layers: what its source says (a stem set's manifest tags, a file's or service's genre) and what you added in the notes. Both are read through one vocabulary, so `Drum & Bass`, `drum-and-bass` and `dnb` are one tag, and a liquid track is also found under dnb. A word the vocabulary does not know is kept as a tag of its own, never dropped.
