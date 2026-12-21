@@ -58,14 +58,25 @@ pub async fn cast_send(app: AppHandle, id: String, path: String, meta: Meta, mod
         // the hash and size name the track: the same file sent twice is sent once
         let tid = format!("{}-{}", &sha[..16], size);
         let s = Session::open(&app, &id)?;
-        s.send(&json!({ "type": "cast.offer", "id": tid, "title": meta.title, "artist": meta.artist, "album": meta.album, "ext": ext, "size": size, "secs": meta.secs.unwrap_or(0.0), "mode": mode }))?;
+        s.send(&json!({ "type": "cast.offer", "id": tid, "title": meta.title, "artist": meta.artist, "album": meta.album, "ext": ext, "size": size, "secs": meta.secs.unwrap_or(0.0), "mode": mode, "stream": true }))?;
         let a = next(&s, "cast.offer")?;
         if a["ok"] != true { return Err(match a["error"].as_str() { Some("off") => "that player has Cast target switched off".into(), Some(e) => format!("the player said: {e}"), None => "the player refused".into() }) }
         if a["have"] == true { return Ok(()) }
         let mut f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        // a guest's track goes only as fast as the player reads it (it says how much it allows: `cast.credit`, spec rev 1.5)
+        let mut credit = if a["stream"] == true { a["credit"].as_u64().unwrap_or(0) } else { u64::MAX };
+        let mut sent = 0u64;
         loop {
-            let n = f.read(&mut buf).map_err(|e| e.to_string())?; if n == 0 { break }
+            while sent >= credit && sent < size {
+                match s.recv(Duration::from_secs(1)) {
+                    Ok(v) => if v["type"] == "cast.credit" { credit = credit.max(v["upto"].as_u64().unwrap_or(0)) },
+                    Err(_) => { if !app.state::<Links>().ids.lock().unwrap().contains_key(&id) { return Err("lost the connection".into()) } }
+                }
+            }
+            let want = (credit - sent).min(buf.len() as u64) as usize;
+            let n = f.read(&mut buf[..want]).map_err(|e| e.to_string())?; if n == 0 { break }
             s.send_bin(&buf[..n]).map_err(|e| format!("lost the connection: {e}"))?;
+            sent += n as u64;
         }
         s.send(&json!({ "type": "cast.end", "id": tid, "sha256": sha }))?;
         let a = next(&s, "cast.end")?;
@@ -80,7 +91,11 @@ pub async fn cast_cmd(app: AppHandle, id: String, cmd: String, value: Option<f64
         ensure(&app, &id)?;
         let mut v = json!({ "type": "cast.cmd", "cmd": cmd });
         if let Some(x) = value { v["value"] = json!(x) }
-        Session::open(&app, &id)?.send(&v)
+        // straight to the connection: a guest's track in flight holds the session's replies, and the controls must still work
+        let l = app.state::<Links>();
+        let handle = *l.ids.lock().unwrap().get(&id).ok_or("the player isn't connected")?;
+        let w = l.writer(handle).ok_or("the player disconnected")?;
+        let r = w.lock().unwrap().send(&v.to_string()).map_err(|e| e.to_string()); r
     }).await.map_err(|e| e.to_string())?
 }
 

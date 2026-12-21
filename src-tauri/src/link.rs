@@ -147,7 +147,7 @@ pub async fn link_pair(app: AppHandle, addr: String, on_code: Channel<PairCode>)
         if !known { let _ = on_code.send(PairCode { code: h.code.clone(), name: h.peer.name.clone() }); }
         h.conn.set_read_timeout(Some(bootleg_link::PAIR_WAIT + Duration::from_secs(5)));
         let v: Verdict = serde_json::from_str(&h.conn.recv().map_err(|e| format!("no answer from the player: {e}"))?).map_err(|e| e.to_string())?;
-        if !v.ok { return Err(match v.reason.as_deref() { Some("refused") => "The player said no (or nobody pressed A in time).".into(), Some("update") => "This bootleg is older than the player needs: update bootleg, then pair again (the pairing code could not be checked against someone in the middle).".into(), Some("busy") => "The player is busy (another computer is connected or pairing).".into(), r => format!("The player refused: {}", r.unwrap_or("?")) }) }
+        if !v.ok { return Err(match v.reason.as_deref() { Some("refused") => "The player said no (or nobody pressed A in time).".into(), Some("update") => "This bootleg is older than the player needs: update bootleg, then pair again (the pairing code could not be checked against someone in the middle).".into(), Some("busy") => "The player is busy (another computer is connected or pairing).".into(), Some("closed") => "That player isn't accepting new pairings: open Allow pairing on it (Settings), then try again.".into(), r => format!("The player refused: {}", r.unwrap_or("?")) }) }
         if v.paired { ps.add(&h.peer_key, &h.peer)?; }
         remember_addr(&app, &h.peer.id, &addr);
         Ok(h.peer.name)

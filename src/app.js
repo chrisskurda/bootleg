@@ -248,7 +248,18 @@ const DEFAULTS = { castTarget: false, ...PLAY_DEFAULTS, ...SHARE_DEFAULTS, trans
 const settings = { ...DEFAULTS, ...store.get('settings', {}) };
 const themes = initThemes({ h, store, toast, get: () => settings.theme, set: id => { settings.theme = id; applySettings(); } });      // Settings → Appearance
 let cache; try { cache = SELF ? new LibCache('bootleg-selftest-' + Date.now()) : settings.cacheEnabled ? new LibCache() : new NullCache(); } catch { cache = new NullCache(); }
-let castTarget = null;      // this computer as a cast target (lib/cast-target.js), made once the library and actions exist
+let castTarget = null;
+function castPairControl() {
+  const b = h('button', { class: 'btn', id: 'castWindow' }, 'Allow for 15 minutes');
+  b.onclick = async () => { if (!castTarget?.on) return toast('Turn on Receive casts first', true); const left = await castTarget.window(b.dataset.open !== '1'); b.dataset.open = left ? '1' : ''; b.textContent = left ? 'Open: ' + Math.ceil(left / 60) + ' min left (click to close)' : 'Allow for 15 minutes'; };
+  castTarget?.windowLeft().then(left => { if (left) { b.dataset.open = '1'; b.textContent = 'Open: ' + Math.ceil(left / 60) + ' min left (click to close)'; } }).catch(() => {});
+  return b;
+}
+function castPairedList() {
+  const box = h('span', { id: 'castPaired' }, '…');
+  castTarget?.senders().then(list => { box.textContent = list.length ? '' : 'None'; for (const p of list) box.append(h('span', { style: 'margin-right:10px' }, p.name + ' '), h('button', { class: 'btn', onclick: async e => { await castTarget.forget(p.id); e.target.previousSibling.remove(); e.target.remove(); } }, 'Forget')); }).catch(() => { box.textContent = 'None'; });
+  return box;
+}      // this computer as a cast target (lib/cast-target.js), made once the library and actions exist
 function applySettings() { castTarget?.apply(TAURI && settings.castTarget); const inc = lib.includeRenders; lib.includeRenders = settings.includeRenders !== false; if (inc !== lib.includeRenders) lib._changed(); player.stemPolicy = settings.stemsLoad; applyTransition(); lib.concurrency = Math.max(1, Math.min(32, +settings.tagConcurrency || 6)); lib.setNfoOptions({ useNfo: settings.useNfo, nfoFill: settings.nfoFill }); lib.setPerfOptions({ usePerf: settings.usePerf !== false, perfFill: settings.perfFill !== false }); store.set('settings', settings); armRescan(); }
 function applyTransition() { const t = transitionOf(settings.transition, settings.matchTempo), c = player.transition; if (t.mode !== c.mode || t.seconds !== c.seconds || t.match !== c.match) player.setTransition(t); }
 let rescanTimer = 0; function armRescan() { clearInterval(rescanTimer); rescanTimer = 0; if (TAURI && settings.rescanMinutes > 0) rescanTimer = setInterval(() => syncAll(true), settings.rescanMinutes * 60000); }
@@ -393,8 +404,7 @@ if (TAURI && !SELF) {
   castTarget = createCastTarget({ player, toast,
     itemForPath: p => { const t = lib._byPath.get(p); return t && t.kind === 'track' ? t : lib.renders.find(r => r.mix?.path === p); },
     addPaths: async paths => { lib.add(await sourcesFromPathsTauri(paths), libs.target().id); },
-    playNow: items => acts.now(items),
-    ask: msg => TAURI.dialog.ask(msg, { title: 'Cast to this computer', kind: 'info', okLabel: 'Yes, pair', cancelLabel: 'No' }) });
+    playNow: items => acts.now(items) });
   castTarget.apply(!!settings.castTarget);
 }
 if (TAURI?.event && !SELF) TAURI.event.listen('bootleg://opened', () => openFromOS().catch(e => toast(String(e), true)));
@@ -670,7 +680,9 @@ async function paintSettings() {
     row('Add a link to bootleg', 'Ends each post with a link to bootleg’s page.', chk('shareLink')),
     row('Your Mastodon server', 'Where “Mastodon” opens the post, e.g. mastodon.social.', h('input', { type: 'text', value: settings.mastodon || '', placeholder: 'mastodon.social', onchange: e => { settings.mastodon = e.target.value.trim() || SHARE_DEFAULTS.mastodon; applySettings(); } })),
     h('h3', {}, 'Casting'),
-    row('Receive casts from players', TAURI ? 'A bootleg-pod handheld or another computer on this network can play music here and control it. The first time, a code shows on both screens and you confirm it here. Off by default; only this network is served.' : 'Desktop app only.', chk('castTarget')),
+    row('Receive casts from players', TAURI ? 'A bootleg-pod handheld or another computer on this network can play music here and control it. A new player can pair only while you allow it below; a code shows on both screens and you confirm it here, as a guest (for hours, nothing kept) or permanently. Off by default; only this network is served.' : 'Desktop app only.', chk('castTarget')),
+    row('Allow a new player to pair', 'Opens for 15 minutes at most and closes after one pairing.', castPairControl()),
+    row('Paired players', 'Players this computer remembers; forgetting one makes it pair again.', castPairedList()),
     h('h3', {}, 'Library scanning'),
     row('Remember the library (cache)', 'Tags, covers and the file list are kept on this device, so the library appears instantly next time. Takes effect after a restart.', chk('cacheEnabled')),
     row('Check for changes on startup', TAURI ? 'Looks for added, changed and removed files in the background.' : 'Desktop app only — a browser cannot see the disk without being given files.', chk('scanOnStart')),

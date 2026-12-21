@@ -3,7 +3,24 @@
 // reports what the player is doing. Off until the user turns it on (Settings → Casting).
 const T = () => window.__TAURI__?.core;
 const nan = x => (Number.isFinite(x) ? x : 0);
-export function createCastTarget({ player, itemForPath, addPaths, playNow, toast, ask }) {
+// The question when a new player asks to pair: the code to compare, and what to grant. Resolves { grant, hours }.
+function choose(name, code, doc = document) {
+  return new Promise(resolve => {
+    const d = doc.createElement('dialog'); d.id = 'castPairDialog';
+    const el = (t, text, attrs = {}) => { const e = doc.createElement(t); if (text) e.textContent = text; Object.assign(e, attrs); return e; };
+    const hours = el('select', '', { id: 'castGuestHours' }); for (const n of [1, 4, 24]) hours.append(el('option', n === 1 ? '1 hour' : n + ' hours', { value: String(n), selected: n === 4 }));
+    const done = (grant) => { d.close(); d.remove(); resolve({ grant, hours: +hours.value }); };
+    const btn = (label, grant, id) => el('button', label, { className: 'btn', id, onclick: () => done(grant) });
+    d.append(el('h3', `“${name}” wants to cast here`), el('p', `Its screen shows the code ${code}. Does that match?`),
+      el('p', 'Guest: it can play music here for a while, and what it plays is not kept. Permanent: this computer remembers it.'),
+      el('p', '', {}), hours, el('div', '', { style: 'margin-top:12px;display:flex;gap:8px' }));
+    d.lastChild.append(btn('Guest', 'guest', 'castGuest'), btn('Permanent', 'permanent', 'castPermanent'), btn('Refuse', 'no', 'castRefuse'));
+    d.addEventListener('cancel', e => { e.preventDefault(); done('no'); });
+    d.addEventListener('close-from-host', () => done('no'));
+    doc.body.append(d); d.showModal();
+  });
+}
+export function createCastTarget({ player, itemForPath, addPaths, playNow, toast }) {
   let on = false, timer = null, lastId = null, ids = new Map();      // ids: item → the sender's track id
   const state = () => {
     const it = player.item, id = it && ids.get(it) || null;
@@ -28,8 +45,9 @@ export function createCastTarget({ player, itemForPath, addPaths, playNow, toast
     const ch = new (window.__TAURI__.core.Channel)();
     ch.onmessage = async e => {
       try {
-        if (e.kind === 'pair') { const yes = await ask(`“${e.name}” wants to cast to this computer.\nIts screen shows the code ${e.code}. Does that match?`); T().invoke('cast_target_answer', { yes }); }
-        else if (e.kind === 'pairend') ask.close?.();
+        if (e.kind === 'pair') { const { grant, hours } = await choose(e.name, e.code); T().invoke('cast_target_answer', { grant, hours }); }
+        else if (e.kind === 'pairend') document.getElementById('castPairDialog')?.dispatchEvent(new Event('close-from-host'));
+        else if (e.kind === 'gone') { for (let i = player.queue.length - 1; i >= 0; i--) { const id = ids.get(player.queue[i]); if (id && e.ids.includes(id)) { if (i === player.index) player.pause(); player.remove(i); } } toast('A guest left; what it cast is gone'); }
         else if (e.kind === 'track') await track(e);
         else if (e.kind === 'cmd') cmd(e.cmd, e.value);
         else if (e.kind === 'sender') toast(e.connected ? `${e.name} is casting here` : `${e.name} disconnected`);
@@ -39,5 +57,5 @@ export function createCastTarget({ player, itemForPath, addPaths, playNow, toast
     player.addEventListener('change', report); timer = setInterval(() => { if (player.playing) report(); }, 1000);
   }
   function stop() { if (!on) return; on = false; clearInterval(timer); player.removeEventListener('change', report); T()?.invoke('cast_target_stop').catch(() => {}); }
-  return { apply: want => (want ? start() : stop()), get on() { return on; }, senders: () => T().invoke('cast_target_senders'), forget: id => T().invoke('cast_target_forget', { id }) };
+  return { apply: want => (want ? start() : stop()), get on() { return on; }, senders: () => T().invoke('cast_target_senders'), window: open => T().invoke('cast_target_window', { open }), windowLeft: () => T().invoke('cast_target_window_left'), forget: id => T().invoke('cast_target_forget', { id }) };
 }
