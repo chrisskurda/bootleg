@@ -17,6 +17,20 @@ use std::time::{Duration, Instant};
 /// A new player can pair only while the window is open, at most this long (bootleg-pod SAFE-POD-018)
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 
+/// A limit that counts the running clock and the wall clock both (a sleeping computer's running clock may stand still),
+/// over when either is. Only this computer's clocks; a sender's is never read.
+#[derive(Clone, Copy, Debug)]
+pub struct Deadline { mono: Instant, wall: std::time::SystemTime }
+impl Deadline {
+    pub fn after(d: Duration) -> Deadline { Deadline { mono: Instant::now() + d, wall: std::time::SystemTime::now() + d } }
+    pub fn left(&self) -> Option<Duration> {
+        let m = self.mono.checked_duration_since(Instant::now())?;
+        let w = self.wall.duration_since(std::time::SystemTime::now()).ok()?;
+        let d = m.min(w); if d.is_zero() { None } else { Some(d) }
+    }
+    pub fn passed(&self) -> bool { self.left().is_none() }
+}
+
 /// What the person grants a player that asks to pair
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Grant { No, /** hours, by this computer's own running clock; forgotten when bootleg closes */ Guest(u32), Permanent }
@@ -44,8 +58,8 @@ pub struct Target {
     run: Mutex<Option<Running>>,
     answer: Mutex<Option<mpsc::Sender<Grant>>>,
     /// until when new players may pair (this computer's clock), and the guests (key, until)
-    window: Mutex<Option<Instant>>,
-    guests: Mutex<Vec<(Vec<u8>, Instant)>>,
+    window: Mutex<Option<Deadline>>,
+    guests: Mutex<Vec<(Vec<u8>, Deadline)>>,
     /// a guest's tracks (id → file): temporary, removed when over or when the guest leaves
     temps: Mutex<std::collections::HashMap<String, PathBuf>>,
     /// the connected sender's writer (state and done go to it), and the latest state the page reported
@@ -53,13 +67,13 @@ pub struct Target {
     state: Mutex<Value>,
 }
 impl Target {
-    pub(crate) fn set_window(&self, open: bool) { *self.window.lock().unwrap() = if open { Some(Instant::now() + WINDOW) } else { None } }
+    pub(crate) fn set_window(&self, open: bool) { *self.window.lock().unwrap() = if open { Some(Deadline::after(WINDOW)) } else { None } }
     pub(crate) fn window_left(&self) -> Option<u64> {
         let mut w = self.window.lock().unwrap();
-        match *w { Some(u) if u > Instant::now() => Some((u - Instant::now()).as_secs()), Some(_) => { *w = None; None } None => None }
+        match *w { Some(d) => { let l = d.left().map(|d| d.as_secs().max(1)); if l.is_none() { *w = None } l } None => None }
     }
-    fn guest_until(&self, key: &[u8]) -> Option<Instant> {
-        let mut g = self.guests.lock().unwrap(); g.retain(|(_, u)| *u > Instant::now());
+    fn guest_until(&self, key: &[u8]) -> Option<Deadline> {
+        let mut g = self.guests.lock().unwrap(); g.retain(|(_, u)| !u.passed());
         g.iter().find(|(k, _)| k.as_slice() == key).map(|(_, u)| *u)
     }
 }
@@ -155,7 +169,7 @@ fn session(ctx: &Ctx, stream: std::net::TcpStream, ip: IpAddr, me: &bootleg_link
     let send = |h: &mut bootleg_link::Handshaken, v: &Verdict| h.conn.send(&serde_json::to_string(v).unwrap_or_default()).map_err(|e| e.to_string());
     let mut peers = Peers::load(Some(&ctx.senders));
     // a permanent pairing, a guest whose time is not up, or (window open) a new player the person confirms
-    let mut until: Option<Instant> = t.guest_until(&h.peer_key);
+    let mut until: Option<Deadline> = t.guest_until(&h.peer_key);
     let verdict = if peers.known(&h.peer_key).is_some() || until.is_some() { Verdict::ok() } else {
         if t.window_left().is_none() { return send(&mut h, &Verdict::no("closed")) }
         if !gate.lock().unwrap().allows(ip) { return Err("too many refused pairings; ignored for now".into()) }
@@ -167,7 +181,7 @@ fn session(ctx: &Ctx, stream: std::net::TcpStream, ip: IpAddr, me: &bootleg_link
         t.answer.lock().unwrap().take(); emit(TargetEvent::PairEnd);
         match grant {
             Grant::No => { gate.lock().unwrap().refused(ip); return send(&mut h, &Verdict::no("refused")) }
-            Grant::Guest(hours) => { let u = Instant::now() + Duration::from_secs(hours as u64 * 3600); t.guests.lock().unwrap().push((h.peer_key.clone(), u)); until = Some(u); }
+            Grant::Guest(hours) => { let u = Deadline::after(Duration::from_secs(hours as u64 * 3600)); t.guests.lock().unwrap().push((h.peer_key.clone(), u)); until = Some(u); }
             Grant::Permanent => peers.add(&h.peer_key, &h.peer)?,
         }
         // one pairing per opening
@@ -194,7 +208,7 @@ fn session(ctx: &Ctx, stream: std::net::TcpStream, ip: IpAddr, me: &bootleg_link
     // a guest ends by this computer's own clock
     let guest = until.is_some();
     if let Some(u) = until { let (w, a, stop) = (writer.clone(), alive.clone(), stop.clone()); std::thread::spawn(move || {
-        while a.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) && Instant::now() < u { std::thread::sleep(Duration::from_millis(250)); }
+        while a.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) && !u.passed() { std::thread::sleep(Duration::from_millis(250)); }
         if a.load(Ordering::Relaxed) { w.lock().unwrap().shutdown() }
     }); }
     let mut mine: Vec<String> = vec![];
@@ -381,7 +395,7 @@ mod tests {
         h.conn.set_read_timeout(Some(Duration::from_secs(5)));
         let v: Verdict = serde_json::from_str(&h.conn.recv().unwrap()).unwrap(); assert!(v.ok && !v.paired, "{v:?}");
         // time up (the receiver's clock): turned away
-        t.guests.lock().unwrap().iter_mut().for_each(|g| g.1 = Instant::now() - Duration::from_secs(1));
+        t.guests.lock().unwrap().iter_mut().for_each(|g| g.1 = Deadline { mono: Instant::now(), wall: std::time::SystemTime::now() });
         drop(h);
         let mut h = connect(addr, &id, &Hello::new("pod", "Handheld", "bootleg-pod")).unwrap();
         h.conn.set_read_timeout(Some(Duration::from_secs(5)));
